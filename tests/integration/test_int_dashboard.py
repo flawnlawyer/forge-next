@@ -70,3 +70,20 @@ def test_unknown_resource_404_json_without_traceback(dash):
     status, _, body = d.request("GET", "/api/runs/run-does-not-exist")
     assert status == 404
     assert b"Traceback" not in body
+
+
+def test_authorised_cancel_via_http(tmp_path):
+    """Positive path of the only mutating endpoint: same-origin POST with the token cancels a job."""
+    f = open_forge_or_skip(make_config(tmp_path), start_runtime=False)
+    d = start_dashboard(f)
+    try:
+        job = f.submit_task("draw a red square")
+        status, _, body = d.request("POST", "/api/jobs/%s/cancel" % job.id,
+                                    headers={"Origin": "http://%s:%d" % (d.host, d.port)})
+        assert status == 200, (status, body[:300])
+        assert f.job(job.id).state.value == "cancelled"
+        status, _, _ = d.request("POST", "/api/jobs/%s/cancel" % job.id, auth=False)
+        assert status == 403
+    finally:
+        d.stop()
+        f.close()
