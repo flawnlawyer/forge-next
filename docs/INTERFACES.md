@@ -1,0 +1,182 @@
+# FORGE module interfaces (contract v1, binding for all agents)
+
+`src/forge/contracts/` defines types and protocols. This file fixes the **public names,
+constructor signatures and registry factory signatures** each module must export, so modules
+built in parallel compose without seeing each other's code. Anything not listed is private.
+
+## Registry factories (`forge.contracts.registry.REGISTRY`)
+
+Each module registers its built-ins **at import time of the package** (`forge/<module>/__init__.py`).
+
+| kind | names | factory signature | returns |
+|---|---|---|---|
+| `monitor` | `default` | `f(config: ForgeConfig)` | `ResourceMonitor` |
+| `provider` | `ollama`, `scripted` | `f(config: ForgeConfig)` | `ModelProvider` |
+| `sandbox` | `playwright`, `fake` | `f(config: ForgeConfig, *, artifacts: ArtifactStore, limiter: ProcessLimiter \| None = None)` | `Sandbox` |
+| `evaluator` | `default` | `f(config: ForgeConfig, *, artifacts: ArtifactStore)` | `Evaluator` |
+| `reward` | `weighted`, `gated` | `f(config: ForgeConfig)` | `RewardFunction` |
+| `optimizer` | `single`, `best_of_n`, `refine`, `bandit` | `f(config: ForgeConfig)` | `Optimizer` |
+| `job` | `pipeline.run`, `benchmark.run` | `JobHandler` (registered by `forge.api`) | — |
+
+## forge.resources (A2)
+
+```python
+detect_hardware() -> HardwareProfile                       # cached; never raises
+classify_tier(hw: HardwareProfile) -> str                  # "minimal" | "low" | "standard" | "high"
+class SystemMonitor:                                       # implements ResourceMonitor
+    def __init__(self, *, disk_path: str | None = None): ...
+class TelemetrySampler:                                    # background sampling thread
+    def __init__(self, monitor, interval_s: float = 1.0, *, on_sample=None, history: int = 600): ...
+    def start(self) -> None; def stop(self, timeout: float = 5.0) -> None
+    def history(self) -> list[ResourceSnapshot]; def latest(self) -> ResourceSnapshot | None
+derive_budget(hw: HardwareProfile, base: ResourceBudget | None = None) -> ResourceBudget
+class Governor:                                            # implements AdmissionController
+    def __init__(self, monitor: ResourceMonitor, budget: ResourceBudget): ...
+    def pressure(self) -> str                              # "normal" | "elevated" | "critical"
+    def outstanding(self) -> dict
+# forge.resources.limits
+class LimitedProcess:                                      # long-lived limited child (context manager)
+    popen: subprocess.Popen; pid: int; limits: ProcessLimits
+    def poll(self) -> int | None; def wait(self, timeout: float | None = None) -> int
+    def kill(self, reason: str = "cancel") -> None; def stats(self) -> dict
+    def result(self) -> LimitedRunResult; def close(self) -> None
+def spawn_limited(argv, limits: ProcessLimits, *, cwd=None, env=None, stdin=PIPE, stdout=PIPE,
+                  stderr=PIPE, text=True) -> LimitedProcess
+def default_limiter() -> ProcessLimiter                    # Windows Job Object or POSIX rlimit+supervisor
+def limits_supported() -> dict                             # {"memory": bool, "cpu_time": bool, "cpu_rate": bool, "platform": str, "notes": [...]}
+```
+
+`ProcessLimits.wall_timeout_s` is the child's **lifetime** limit. Long-lived workers pass a large
+value and enforce per-request deadlines themselves.
+
+## forge.storage (A1)
+
+```python
+class SQLiteStore:                                         # implements Store; ":memory:" supported
+    def __init__(self, path: str): ...
+def open_store(config: ForgeConfig) -> SQLiteStore         # <home>/<db_name>, creates dirs
+```
+
+## forge.artifacts (A4)
+
+```python
+class FileArtifactStore:                                   # implements ArtifactStore
+    def __init__(self, root: str, *, store: Store | None = None, max_bytes: int = 32 * 2**20): ...
+```
+
+## forge.models (A3)
+
+```python
+class OllamaProvider:    def __init__(self, base_url="http://127.0.0.1:11434", *, timeout_s=300.0, keep_alive_s=300.0, allow_remote=False)
+class ScriptedProvider:  def __init__(self, responses=None, *, latency_s=0.0, name="scripted")
+    # responses: None (built-in demo JS generator), list[str] (cycled), or callable(GenerationRequest)->str
+class ModelManager:      def __init__(self, provider: ModelProvider, *, admission: AdmissionController | None = None,
+                                      store: Store | None = None, max_loaded: int = 1)
+    def ensure_loaded(self, model: str) -> ModelInfo; def unload_all(self) -> None
+def estimate_memory(info: ModelInfo, context_tokens: int = 4096) -> int
+def select_model(models: list[ModelInfo], *, available_bytes: int, capability: str = "code") -> ModelInfo | None
+CATALOG: list[ModelInfo]                                   # known CPU-friendly models; values marked approximate
+```
+
+## forge.sandbox (A4)
+
+```python
+class PlaywrightSandbox:  def __init__(self, config: SandboxConfig, *, artifacts: ArtifactStore, limiter=None)
+class FakeSandbox:        def __init__(self, *, artifacts: ArtifactStore | None = None, behaviour=None)
+    # behaviour: callable(SandboxRequest) -> SandboxResult; default: ok=True, all checks pass,
+    # screenshot = deterministic PNG derived from sha256(code)
+def build_harness(request: SandboxRequest) -> str          # the HTML page
+```
+
+**Harness page contract** (used by task checks in A5 suites):
+- canvas `<canvas id="forge-canvas" width=W height=H>`; `document.body` margin 0, background `#ffffff`.
+- `window.__forge.canvas`, `window.__forge.pixel(x, y) -> [r, g, b, a]`,
+  `window.__forge.colorFraction("#rrggbb", tolerance=24) -> 0..1` (fraction of canvas pixels within tolerance),
+  `window.__forge.errors` (array of strings).
+- `Math.random` seeded (mulberry32, `SandboxRequest.seed`); network APIs stubbed; real enforcement
+  by request interception (all non-harness requests aborted and listed in `blocked_requests`).
+
+## forge.pipeline (A4)
+
+```python
+class GenerationPipeline:                                  # implements Generator
+    def __init__(self, *, provider: ModelProvider, sandbox: Sandbox, evaluator: Evaluator,
+                 reward: RewardFunction, config: ForgeConfig, model: str | None = None,
+                 admission: AdmissionController | None = None, sink: EventSink | None = None,
+                 cancel: Callable[[], bool] | None = None): ...
+def build_prompt(task: GenerativeTask, *, feedback=None, variant=None) -> tuple[str, str]  # (system, prompt)
+def extract_code(text: str, *, max_bytes: int = 256 * 1024) -> str                          # raises CodeExtractionError
+PROMPT_VARIANTS: dict[str, str]                            # variant name -> template id
+```
+
+## forge.evaluation (A5)
+
+```python
+class DefaultEvaluator:   def __init__(self, *, artifacts: ArtifactStore | None = None, reward: RewardFunction | None = None)
+class WeightedReward:     def __init__(self, weights: dict[str, float] | None = None)
+class GatedReward:        def __init__(self, gate: str = "executed", inner: RewardFunction | None = None)
+@dataclass class BenchmarkSuite: name: str; version: str; description: str; tasks: list[GenerativeTask]; references: dict[str, str]
+def load_suite(name_or_path: str) -> BenchmarkSuite        # built-ins: "smoke", "canvas-basic"
+def list_suites() -> list[str]
+def capture_environment(provider: ModelProvider | None = None) -> dict   # software versions
+def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Store | None = None,
+              optimizer: Optimizer | None = None, budget: int = 1, repetitions: int = 1,
+              name: str = "", config: dict | None = None, hardware: HardwareProfile | None = None,
+              model_info: ModelInfo | None = None, simulated: bool = False,
+              results_dir: str | None = None, sink: EventSink | None = None,
+              cancel: Callable[[], bool] | None = None) -> ExperimentRecord
+def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b) -> dict
+# forge.evaluation.stats: mean, stdev, median, percentile, bootstrap_ci, pass_at_k, paired_bootstrap
+# forge.evaluation.image: decode_png(bytes) -> Image(width, height, rgba bytes); pure-python fallback when Pillow absent
+```
+
+Component names produced by `DefaultEvaluator` (reward weights refer to these):
+`executed`, `checks`, `visual`, `safety`, `efficiency` — all in [0, 1].
+
+## forge.optimize (A6)
+
+```python
+class SingleShot; class BestOfN(n_default=4, threshold=0.99); class IterativeRefinement(max_rounds=3, threshold=0.99, patience=1)
+class PromptBandit(variants: list[str] | None = None, algorithm="ucb1", seed=0)
+def build_feedback(candidate: Candidate, *, max_chars: int = 1200) -> str
+def group_advantages(rewards: list[float], eps: float = 1e-6) -> list[float]
+def export_grpo_dataset(runs: list[PipelineRun], path: str) -> int   # JSONL rows written
+```
+
+## forge.runtime (A1)
+
+```python
+class Runtime:
+    def __init__(self, store: Store, *, admission: AdmissionController | None = None,
+                 config: RuntimeConfig | None = None, sink: EventSink | None = None): ...
+    def register_handler(self, kind: str, handler: JobHandler) -> None
+    def start(self) -> None; def stop(self, *, wait: bool = True, timeout: float = 30.0) -> None
+    def submit(self, spec: JobSpec) -> JobRecord; def cancel(self, job_id: str) -> JobRecord
+    def wait(self, job_id: str, timeout: float | None = None) -> JobRecord
+    def run_until_idle(self, timeout: float = 60.0) -> None
+    def recover(self) -> list[str]                         # ids of jobs re-queued after a crash
+```
+
+## forge.api (A1) — composition root, stable public API
+
+```python
+class Forge:
+    def __init__(self, config: ForgeConfig | None = None, *, store=None, provider=None, sandbox=None,
+                 monitor=None, admission=None, artifacts=None, start_runtime: bool = True): ...
+    def health(self) -> dict; def hardware(self) -> HardwareProfile; def resources(self) -> ResourceSnapshot
+    def models(self) -> list[ModelInfo]
+    def run_task(self, task: GenerativeTask | str, *, strategy=None, budget=None, model=None) -> PipelineRun
+    def submit_task(self, task, *, strategy=None, budget=None, model=None) -> JobRecord
+    def jobs(self, **filters) -> list[JobRecord]; def job(self, job_id) -> JobRecord
+    def cancel(self, job_id) -> JobRecord; def wait(self, job_id, timeout=None) -> JobRecord
+    def runs(self, **filters) -> list[PipelineRun]; def run(self, run_id) -> PipelineRun
+    def events(self, **filters) -> list[Event]
+    def benchmark(self, suite: str, *, strategy=None, budget=1, repetitions=1, model=None) -> ExperimentRecord
+    def experiments(self) -> list[ExperimentRecord]
+    def close(self) -> None                                # also context manager
+def open_forge(config_path: str | None = None, **overrides) -> Forge
+```
+
+Missing optional pieces degrade: no Ollama → `health()["models"]["ok"] is False` and `run_task` raises
+`ModelUnavailable` (unless provider is `scripted`); no Playwright → sandbox `fake` is NOT substituted
+silently — `SandboxUnavailable` is raised unless config selects `fake`.
