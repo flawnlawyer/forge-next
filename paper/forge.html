@@ -143,22 +143,7 @@ develop the modules in parallel against fakes and to swap implementations later 
 their consumers.</p>
 
 <figure>
-<div class="arch">                 forge.api.Forge  (stable Python API, composition root)
-     CLI ──────────►  submit · jobs · runs · models · resources · benchmark · events  ◄────── Dashboard (local HTTP)
-                         │                │                  │                │
-                   forge.runtime    forge.resources     forge.models     forge.storage (SQLite)
-                   jobs, DAG,       monitor, budget,    Ollama /         jobs, events, runs,
-                   cancel, ckpt,    admission,          scripted         experiments, artifacts,
-                   recovery, lock   process limits ◄─┐  providers        config history
-                         │                ▲          │        ▲
-                         ▼                │          │        │
-                   forge.optimize ─► forge.pipeline  │        │
-                   single · best-of-N   prompt → generate → extract → sandbox → evaluate → reward
-                   refine · bandit                            │                    │
-                                                              ▼                    ▼
-                                            forge.sandbox (Chromium worker   forge.evaluation
-                                            inside a Job Object) ─► artifacts (checks, image metrics,
-                                                                     sha256 store)  rewards, statistics)</div>
+<img src="figures/fig_architecture.svg" alt="FORGE architecture: clients, Forge facade, runtime/resources/models/storage, and the six-stage pipeline.">
 <figcaption><b>Figure 1.</b> FORGE modules and their dependencies. All arrows go through protocols
 defined in <code>forge.contracts</code>; only <code>forge.api</code> constructs concrete components.</figcaption>
 </figure>

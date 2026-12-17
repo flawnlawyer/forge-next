@@ -134,3 +134,59 @@ if __name__ == "__main__":
     fig_per_task(runs)
     print("cpu overshoot (m0, forge):", fig_cpu_overshoot())
     print("figures written to", OUT)
+
+
+def fig_architecture():
+    """Vector architecture diagram (Figure 1); boxes and arrows only, no data."""
+    from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+    fig, ax = plt.subplots(figsize=(6.3, 3.5))
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 58)
+    ax.axis("off")
+
+    def box(x, y, w, h, title, sub="", fill="#f4f4f4", edge=TEXT2, bold=False):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4,rounding_size=1.2",
+                                    facecolor=fill, edgecolor=edge, linewidth=0.8))
+        ax.text(x + w / 2, y + h - 2.6, title, ha="center", va="center", fontsize=7.4,
+                fontweight="bold" if bold else "normal", color=TEXT)
+        if sub:
+            ax.text(x + w / 2, y + h / 2 - 1.8, sub, ha="center", va="center", fontsize=6.1, color=TEXT2,
+                    linespacing=1.15)
+
+    def arrow(x0, y0, x1, y1):
+        ax.add_patch(FancyArrowPatch((x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=7,
+                                     color=TEXT2, linewidth=0.7))
+
+    # clients
+    for x, t in ((6, "CLI"), (40, "Python SDK"), (74, "Dashboard")):
+        box(x, 50, 20, 6, t)
+        arrow(x + 10, 50, x + 10, 46.5)
+    box(4, 40, 92, 6, "forge.api.Forge", "stable API · composition root", fill="#e8f0fb", edge=SERIES["single"], bold=True)
+    # services row
+    services = [("forge.runtime", "jobs · DAG · cancel\ncheckpoints · lock"), ("forge.resources", "monitor · budget\nadmission · limits"),
+                ("forge.models", "Ollama · scripted\ncatalog · manager"), ("forge.storage", "SQLite: jobs, events,\nruns, experiments")]
+    for i, (t, sub) in enumerate(services):
+        x = 4 + i * 23.5
+        box(x, 27, 21, 9.5, t, sub)
+        arrow(x + 10.5, 40, x + 10.5, 36.9)
+    # pipeline row
+    stages = ["prompt", "generate", "extract", "sandbox", "evaluate", "reward"]
+    ax.text(50, 22.2, "forge.optimize  (single · best-of-N · refine · bandit)  drives  forge.pipeline:",
+            ha="center", fontsize=6.6, color=TEXT)
+    for i, st in enumerate(stages):
+        x = 4 + i * 15.6
+        hl = st == "sandbox"
+        box(x, 11, 13, 7, st, fill="#e8f0fb" if hl else "#f4f4f4", edge=SERIES["single"] if hl else TEXT2)
+        if i:
+            arrow(x - 2.4, 14.5, x - 0.2, 14.5)
+    ax.text(4 + 3 * 15.6 + 6.5, 6.6, "Chromium worker in a\nWindows Job Object", ha="center", fontsize=6.1,
+            color=SERIES["single"], linespacing=1.15)
+    ax.text(4 + 4.5 * 15.6 + 6.5, 6.6, "checks · image metrics\nweighted reward", ha="center", fontsize=6.1,
+            color=TEXT2, linespacing=1.15)
+    arrow(50, 27, 50, 23.8)
+    fig.savefig(os.path.join(OUT, "fig_architecture.svg"), bbox_inches="tight")
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    fig_architecture()
