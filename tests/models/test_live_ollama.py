@@ -1,6 +1,7 @@
 """Live tests against a real local Ollama. Opt-in: FORGE_LIVE_OLLAMA=1.
 
-Uses ``llama3.2`` (override with FORGE_LIVE_MODEL, keep it <= 3B), num_predict <= 64, one
+Uses the first installed of ``llama3.2`` / ``qwen2.5-coder:1.5b`` (override with
+FORGE_LIVE_MODEL, keep it <= 3B; never a 7B+ model), num_predict <= 64, one
 request at a time, and unloads the model at the end. Never pulls models: if the model is not
 installed the generation tests SKIP (a skip is not a pass).
 """
@@ -18,7 +19,8 @@ pytestmark = [
 ]
 
 URL = os.environ.get("FORGE_OLLAMA_URL", "http://127.0.0.1:11434")
-MODEL = os.environ.get("FORGE_LIVE_MODEL", "llama3.2")
+APPROVED_SMALL = ("llama3.2", "qwen2.5-coder:1.5b")
+MODEL_OVERRIDE = os.environ.get("FORGE_LIVE_MODEL", "")
 
 
 def _norm(name: str) -> str:
@@ -36,11 +38,13 @@ def provider():
 @pytest.fixture(scope="module")
 def model(provider):
     names = {m.name for m in provider.list_models()}
-    if _norm(MODEL) not in names and MODEL not in names:
-        pytest.skip("%s not installed (installed: %s); FORGE never pulls models"
-                    % (MODEL, sorted(names)))
-    yield MODEL
-    provider.unload(MODEL)
+    wanted = (MODEL_OVERRIDE,) if MODEL_OVERRIDE else APPROVED_SMALL
+    chosen = next((w for w in wanted if _norm(w) in names or w in names), None)
+    if chosen is None:
+        pytest.skip("none of %s installed (installed: %s); FORGE never pulls models"
+                    % (list(wanted), sorted(names)))
+    yield chosen
+    provider.unload(chosen)
 
 
 def test_live_health(provider):

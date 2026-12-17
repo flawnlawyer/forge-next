@@ -276,3 +276,27 @@ def test_prompt_not_logged_above_debug(fake_ollama, caplog):
         GenerationRequest(model="qwen2.5-coder:1.5b", prompt="SECRET-PROMPT-TEXT"))
     assert "SECRET-PROMPT-TEXT" not in caplog.text
     assert "Hello, world" not in caplog.text
+
+
+def test_unload_waits_until_ps_clears(fake_ollama):
+    """Regression: real Ollama 0.13.3 still lists a model in /api/ps right after keep_alive 0."""
+    fake_ollama.ps = [{"name": "qwen2.5-coder:1.5b"}]
+    polls = {"n": 0}
+
+    def ps(h, b):
+        polls["n"] += 1
+        h._send(200, {"models": [{"name": "qwen2.5-coder:1.5b"}] if polls["n"] < 3 else []})
+
+    fake_ollama.overrides["/api/ps"] = ps
+    fake_ollama.overrides["/api/generate"] = lambda h, b: h._send(
+        200, {"done": True, "done_reason": "unload"})
+    OllamaProvider(fake_ollama.url).unload("qwen2.5-coder:1.5b")
+    assert polls["n"] == 3
+
+
+def test_unload_wait_bounded(fake_ollama):
+    fake_ollama.overrides["/api/ps"] = lambda h, b: h._send(200, {"models": [{"name": "m"}]})
+    fake_ollama.overrides["/api/generate"] = lambda h, b: h._send(200, {"done": True})
+    t0 = time.perf_counter()
+    OllamaProvider(fake_ollama.url).unload("m", wait_s=0.3)
+    assert 0.25 <= time.perf_counter() - t0 < 2.0

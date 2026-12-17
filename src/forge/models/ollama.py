@@ -106,6 +106,7 @@ class OllamaProvider:
         self.timeout_s = float(timeout_s)
         self.keep_alive_s = keep_alive_s
         self.allow_remote = allow_remote
+        self.unload_wait_s = 10.0
         # Explicitly no proxies: environment HTTP(S)_PROXY must not intercept local traffic.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -398,9 +399,29 @@ class OllamaProvider:
             payload["keep_alive"] = _keep_alive(ka)
         self._json("/api/generate", payload, model=model)
 
-    def unload(self, model: str) -> None:
+    def unload(self, model: str, wait_s: Optional[float] = None) -> None:
+        """Request unload (keep_alive 0) and wait up to ``wait_s`` (default
+        ``self.unload_wait_s``) until the model leaves /api/ps.
+
+        Measured on Ollama 0.13.3: the request returns before the runner has exited, so
+        /api/ps still lists the model briefly. Waiting makes "unloaded" mean memory freed
+        (as far as Ollama reports), which ModelManager/admission rely on.
+        """
         self._json("/api/generate", {"model": model, "prompt": "", "stream": False,
                                      "keep_alive": 0}, model=model)
+        wait = self.unload_wait_s if wait_s is None else float(wait_s)
+        deadline = time.perf_counter() + max(0.0, wait)
+        while True:
+            try:
+                still = model in self.loaded_models()
+            except ModelError:
+                return
+            if not still:
+                return
+            if time.perf_counter() >= deadline:
+                log.warning("model %s still listed in /api/ps %.1fs after unload", model, wait)
+                return
+            time.sleep(0.1)
 
     def loaded_models(self) -> List[str]:
         data = self._json("/api/ps")
