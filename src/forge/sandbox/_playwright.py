@@ -1,0 +1,699 @@
+"""Host side of the Playwright sandbox: manages the limited worker process.
+
+Layers of defence (see docs/modules/sandbox.md):
+  1. Separate worker process (never the host interpreter) placed under ``forge.resources.limits``
+     (Windows Job Object / POSIX rlimits): memory cap, job-wide CPU time, kill-on-close.
+  2. Host-enforced per-request deadline: a reader thread delivers worker output; if the reply does
+     not arrive by ``timeout_s + GRACE_S`` the whole worker tree is killed and restarted lazily.
+  3. Inside Chromium: OS sandbox when available, fresh offline BrowserContext per request,
+     every request aborted by interception, CSP ``default-src 'none'``, API stubs, V8 heap cap.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import dataclasses
+import glob
+import importlib.util
+import json
+import os
+import queue
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import weakref
+from collections import deque
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional, Tuple
+
+import forge
+from forge.contracts.config import SandboxConfig
+from forge.contracts.errors import (ForgeError, LimitsUnavailable, SandboxError, SandboxTimeout,
+                                    SandboxUnavailable, ValidationError)
+from forge.contracts.types import (ArtifactRef, CheckResult, LimitedRunResult, ProcessLimits, SandboxRequest,
+                                   SandboxResult)
+from forge.sandbox._png import PNG_SIGNATURE
+
+GRACE_S = 2.0                      # host deadline = request.timeout_s + GRACE_S
+STARTUP_TIMEOUT_S = 60.0           # cold start of python + playwright driver + Chromium
+WORKER_LIFETIME_S = 6 * 3600.0     # ProcessLimits.wall_timeout_s for the long-lived worker
+RECYCLE_FRACTION = 0.7             # restart before the job-wide CPU / lifetime limit is reached
+MAX_REQUESTS_PER_WORKER = 500
+MAX_LINE_BYTES = 64 * 1024 * 1024
+MAX_LIST = 200
+_SECRET_ENV = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|AUTH)", re.I)
+_EOF = object()
+
+
+# ======================================================================= discovery
+def _browsers_root() -> Optional[Path]:
+    env = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if env == "0":
+        spec = importlib.util.find_spec("playwright")
+        if spec is None or not spec.submodule_search_locations:
+            return None
+        return Path(list(spec.submodule_search_locations)[0]) / "driver" / "package" / ".local-browsers"
+    if env:
+        return Path(env)
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA")
+        return Path(base) / "ms-playwright" if base else None
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "ms-playwright"
+    return Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "ms-playwright"
+
+
+def _channel_candidates(channel: str) -> List[str]:
+    family = channel.split("-")[0]
+    if sys.platform == "win32":
+        roots = [os.environ.get(k) for k in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA")]
+        rel = {"msedge": r"Microsoft\Edge\Application\msedge.exe",
+               "chrome": r"Google\Chrome\Application\chrome.exe"}.get(family)
+        return [str(Path(r) / rel) for r in roots if r and rel]
+    names = {"msedge": ["microsoft-edge", "microsoft-edge-stable"],
+             "chrome": ["google-chrome", "google-chrome-stable"]}.get(family, [])
+    found = [shutil.which(n) for n in names]
+    mac = {"msedge": "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+           "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}.get(family)
+    return [f for f in found if f] + ([mac] if mac else [])
+
+
+def find_browser(channel: str = "") -> Optional[str]:
+    """Locate a Chromium executable without starting Playwright (cheap filesystem checks)."""
+    if channel:
+        for c in _channel_candidates(channel):
+            if os.path.isfile(c):
+                return c
+        return None
+    root = _browsers_root()
+    if root is None or not root.is_dir():
+        return None
+    patterns = ["chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell*",
+                "chromium-*/chrome-*/chrome.exe", "chromium-*/chrome-*/chrome",
+                "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"]
+    for pat in patterns:
+        for hit in sorted(glob.glob(str(root / pat))):
+            if os.path.isfile(hit):
+                return hit
+    return None
+
+
+_AVAILABLE_CACHE: Dict[str, Tuple[bool, str]] = {}
+
+
+def probe_available(channel: str = "") -> Tuple[bool, str]:
+    """(available, executable-or-reason). Cached per channel; never starts a process."""
+    if channel in _AVAILABLE_CACHE:
+        return _AVAILABLE_CACHE[channel]
+    if not _has_pkg("playwright"):
+        res = (False, "playwright is not installed (pip install forge-next[browser])")
+    else:
+        exe = find_browser(channel)
+        res = (True, exe) if exe else (False, "no Chromium executable found for channel %r "
+                                               "(run `playwright install chromium`)" % (channel or "bundled"))
+    _AVAILABLE_CACHE[channel] = res
+    return res
+
+
+def _has_pkg(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+# ======================================================================= worker handle
+def _child_env() -> Dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
+    src_root = str(Path(forge.__file__).resolve().parent.parent)
+    env["PYTHONPATH"] = src_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill a process and all its descendants (fallback when no Job Object owns the tree)."""
+    if proc.poll() is None:
+        try:
+            if sys.platform == "win32":
+                taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+                subprocess.run([taskkill, "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=15,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            else:
+                os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    elif sys.platform != "win32":
+        try:  # parent gone: still reap the session's stragglers
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            pass
+    try:
+        proc.wait(timeout=10)
+    except Exception:
+        pass
+
+
+def _stat(stats: Dict[str, Any], *names: str) -> Optional[float]:
+    for n in names:
+        v = stats.get(n)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v
+    return None
+
+
+_CPU_KEYS = ("cpu_s", "cpu_seconds", "cpu_time_s", "job_cpu_s")
+_PEAK_KEYS = ("peak_memory_bytes", "peak_job_memory_bytes", "peak_process_memory_bytes", "peak_rss")
+
+
+class _WorkerHandle:
+    def __init__(self, argv: List[str], limits: ProcessLimits) -> None:
+        self.limits = limits
+        self.lp: Any = None
+        self.applied: Dict[str, Any] = {}
+        self.started = time.monotonic()
+        self.requests = 0
+        self.ready: Dict[str, Any] = {}
+        self.q: "queue.Queue[Any]" = queue.Queue()
+        self.stderr_tail: Deque[str] = deque(maxlen=30)
+        env = _child_env()
+        spawn_limited = None
+        try:
+            from forge.resources.limits import spawn_limited  # type: ignore[no-redef]
+        except ImportError:
+            self.applied["fallback"] = "no forge.resources"
+        if spawn_limited is not None:
+            try:
+                self.lp = spawn_limited(argv, limits, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=False)
+                self.proc = self.lp.popen
+                self.applied.update({"mode": "spawn_limited", "limits": limits.to_dict()})
+            except LimitsUnavailable as exc:
+                self.lp = None
+                self.applied["fallback"] = "limits unavailable: %s" % exc.message
+        if self.lp is None:
+            kw: Dict[str, Any] = {}
+            if sys.platform == "win32":
+                kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                                       | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            else:
+                kw["start_new_session"] = True
+            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, env=env, **kw)
+            self.applied.setdefault("mode", "subprocess")
+            self.applied["host_wall_timeout"] = True
+        self.pid = self.proc.pid
+        self._out_t = threading.Thread(target=self._read_out, name="forge-sandbox-out-%d" % self.pid, daemon=True)
+        self._err_t = threading.Thread(target=self._read_err, name="forge-sandbox-err-%d" % self.pid, daemon=True)
+        self._out_t.start()
+        self._err_t.start()
+
+    def _read_out(self) -> None:
+        stream = self.proc.stdout
+        try:
+            while True:
+                line = stream.readline(MAX_LINE_BYTES + 1)
+                if not line:
+                    break
+                if len(line) > MAX_LINE_BYTES:
+                    while line and not line.endswith(b"\n"):  # discard the rest of the oversize line
+                        line = stream.readline(MAX_LINE_BYTES)
+                    self.q.put({"event": "oversize"})
+                    continue
+                try:
+                    obj = json.loads(line.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                if isinstance(obj, dict):
+                    self.q.put(obj)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.q.put(_EOF)
+
+    def _read_err(self) -> None:
+        try:
+            for raw in iter(lambda: self.proc.stderr.readline(65536), b""):
+                self.stderr_tail.append(raw.decode("utf-8", "replace").rstrip()[:300])
+        except (OSError, ValueError):
+            pass
+
+    def tail(self) -> str:
+        return "\n".join(list(self.stderr_tail)[-10:])[-2000:]
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def send(self, obj: Dict[str, Any]) -> None:
+        data = (json.dumps(obj, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
+        self.proc.stdin.write(data)
+        self.proc.stdin.flush()
+
+    def stats(self) -> Dict[str, Any]:
+        if self.lp is None:
+            return {}
+        try:
+            st = self.lp.stats()
+            return st if isinstance(st, dict) else {}
+        except Exception:
+            return {}
+
+    def cpu_used(self) -> Optional[float]:
+        return _stat(self.stats(), *_CPU_KEYS)
+
+    def kill(self, reason: str = "cancel") -> None:
+        if self.lp is not None:
+            try:
+                self.lp.kill(reason)
+            except Exception:
+                pass
+        _kill_tree(self.proc)
+        self._finish()
+
+    def shutdown(self, timeout: float = 5.0) -> None:
+        if self.alive():
+            try:
+                self.send({"op": "shutdown"})
+                self.proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+            try:
+                self.proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                pass
+        self.kill("cancel")  # no-op for an exited process except reaping stragglers / job close
+
+    def _finish(self) -> None:
+        if self.lp is not None:
+            try:
+                self.lp.close()
+            except Exception:
+                pass
+        for s in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            try:
+                if s is not None:
+                    s.close()
+            except Exception:
+                pass
+        self._out_t.join(timeout=2)
+        self._err_t.join(timeout=2)
+
+
+def _finalize(holder: List[Optional[_WorkerHandle]]) -> None:
+    h = holder[0]
+    holder[0] = None
+    if h is not None:
+        try:
+            h.kill("cancel")
+        except Exception:
+            pass
+
+
+# ======================================================================= sandbox
+def _strlist(v: Any, cap: int = MAX_LIST, n: int = 1000) -> List[str]:
+    if not isinstance(v, list):
+        return []
+    return [(x if isinstance(x, str) else str(x))[:n] for x in v[:cap]]
+
+
+class PlaywrightSandbox:
+    """Implements :class:`forge.contracts.protocols.Sandbox` with headless Chromium in a limited worker."""
+
+    name = "playwright"
+
+    def __init__(self, config: Optional[SandboxConfig] = None, *, artifacts: Any, limiter: Any = None) -> None:
+        self.config = config or SandboxConfig()
+        self.artifacts = artifacts
+        self.limiter = limiter
+        self._lock = threading.Lock()          # one request at a time
+        self._state = threading.Lock()         # guards the worker holder / closed flag
+        self._holder: List[Optional[_WorkerHandle]] = [None]
+        self._closed = False
+        self._seq = 0
+        self._available: Optional[bool] = None
+        self._unavailable_reason = ""
+        self.last_start_s: Optional[float] = None
+        self.starts = 0
+        self._finalizer = weakref.finalize(self, _finalize, self._holder)
+
+    # ------------------------------------------------------------ availability
+    def available(self) -> bool:
+        if self._available is None:
+            ok, info = probe_available(self.config.browser_channel)
+            self._available = ok
+            self._unavailable_reason = "" if ok else info
+        return self._available
+
+    @property
+    def worker_pid(self) -> Optional[int]:
+        h = self._holder[0]
+        return h.pid if h is not None and h.alive() else None
+
+    @property
+    def worker_info(self) -> Dict[str, Any]:
+        h = self._holder[0]
+        return dict(h.ready, applied=dict(h.applied)) if h is not None else {}
+
+    # ------------------------------------------------------------ worker mgmt
+    def _argv(self, once: bool = False) -> List[str]:
+        argv = [sys.executable, "-m", "forge.sandbox._worker"]
+        if self.config.browser_channel:
+            argv += ["--channel", self.config.browser_channel]
+        if not self.config.headless:
+            argv.append("--headed")
+        if not self.config.reuse_browser:
+            argv.append("--fresh-browser")
+        if once:
+            argv.append("--once")
+        return argv
+
+    def _worker_limits(self, limits: ProcessLimits) -> ProcessLimits:
+        return dataclasses.replace(limits, wall_timeout_s=max(float(limits.wall_timeout_s), WORKER_LIFETIME_S),
+                                   kill_on_close=True)
+
+    def _drop_worker(self, h: Optional[_WorkerHandle], *, kill: bool, reason: str = "cancel") -> None:
+        with self._state:
+            if self._holder[0] is h:
+                self._holder[0] = None
+        if h is not None:
+            if kill:
+                h.kill(reason)
+            else:
+                h.shutdown()
+
+    def _needs_recycle(self, h: _WorkerHandle, limits: ProcessLimits) -> bool:
+        if not h.alive() or h.limits != limits:
+            return True
+        if h.requests >= MAX_REQUESTS_PER_WORKER:
+            return True
+        if time.monotonic() - h.started > RECYCLE_FRACTION * h.limits.wall_timeout_s:
+            return True
+        cpu_cap = h.limits.cpu_time_s
+        used = h.cpu_used()
+        return bool(cpu_cap and used is not None and used >= RECYCLE_FRACTION * cpu_cap)
+
+    def _ensure_worker(self, base_limits: ProcessLimits) -> _WorkerHandle:
+        limits = self._worker_limits(base_limits)
+        h = self._holder[0]
+        if h is not None and self._needs_recycle(h, limits):
+            self._drop_worker(h, kill=not h.alive())
+            h = None
+        if h is not None:
+            return h
+        t0 = time.monotonic()
+        try:
+            h = _WorkerHandle(self._argv(), limits)
+        except OSError as exc:
+            raise SandboxUnavailable("cannot start sandbox worker", details={"error": str(exc)[:300]}) from exc
+        with self._state:
+            if self._closed:
+                h.kill("cancel")
+                raise SandboxError("sandbox is closed")
+            self._holder[0] = h
+        deadline = t0 + STARTUP_TIMEOUT_S
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._drop_worker(h, kill=True, reason="wall_timeout")
+                raise SandboxError("sandbox worker did not start within %.0fs" % STARTUP_TIMEOUT_S,
+                                   details={"stderr": h.tail()})
+            try:
+                msg = h.q.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if msg is _EOF:
+                self._drop_worker(h, kill=True)
+                raise SandboxError("sandbox worker exited during startup",
+                                   details={"exit_code": h.proc.poll(), "stderr": h.tail()})
+            if msg.get("event") == "fatal":
+                self._drop_worker(h, kill=True)
+                err = msg.get("error") if isinstance(msg.get("error"), dict) else {}
+                raise SandboxUnavailable(str(err.get("message", "sandbox worker failed to start"))[:500],
+                                         details={"worker": err.get("details", {})})
+            if msg.get("event") == "ready":
+                h.ready = {k: msg.get(k) for k in ("pid", "launch_s", "browser_version", "chromium_sandbox")}
+                break
+        self.last_start_s = time.monotonic() - t0
+        self.starts += 1
+        return h
+
+    # ------------------------------------------------------------ execute
+    def _validate(self, request: Any) -> Optional[SandboxResult]:
+        if not isinstance(request, SandboxRequest):
+            return SandboxResult(ok=False, error=ValidationError(
+                "execute() requires a SandboxRequest", details={"type": type(request).__name__}).to_dict())
+        if not isinstance(request.code, str):
+            return SandboxResult(ok=False, error=ValidationError("code must be a string").to_dict())
+        size = len(request.code.encode("utf-8", "surrogatepass"))
+        if size > self.config.max_code_bytes:
+            return SandboxResult(ok=False, error=ValidationError(
+                "code exceeds max_code_bytes", details={"size": size, "max": self.config.max_code_bytes}).to_dict())
+        if not isinstance(request.checks, list) or not all(isinstance(c, str) for c in request.checks):
+            return SandboxResult(ok=False, error=ValidationError("checks must be a list of strings").to_dict())
+        t = request.timeout_s
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not (0 < t <= 600):
+            return SandboxResult(ok=False, error=ValidationError("timeout_s must be in (0, 600]").to_dict())
+        s = request.settle_ms
+        if isinstance(s, bool) or not isinstance(s, (int, float)) or not (0 <= s <= 600000):
+            return SandboxResult(ok=False, error=ValidationError("settle_ms must be in [0, 600000]").to_dict())
+        from forge.sandbox._harness import harness_config
+        try:
+            harness_config(request)
+        except ValidationError as exc:
+            return SandboxResult(ok=False, error=exc.to_dict())
+        return None
+
+    def execute(self, request: SandboxRequest) -> SandboxResult:
+        bad = self._validate(request)
+        if bad is not None:
+            return bad
+        if not self.available():
+            raise SandboxUnavailable(self._unavailable_reason)
+        with self._lock:
+            if self._closed:
+                raise SandboxError("sandbox is closed")
+            base_limits = request.limits or self.config.worker_limits
+            if self._use_one_shot():
+                return self._execute_one_shot(request, base_limits)
+            cold = self._holder[0] is None
+            try:
+                h = self._ensure_worker(base_limits)
+            except SandboxUnavailable:
+                raise
+            except SandboxError as exc:
+                return SandboxResult(ok=False, error=exc.to_dict())
+            return self._execute_on(h, request, cold)
+
+    def _use_one_shot(self) -> bool:
+        """Limiter (run-to-completion) mode only when the long-lived spawn_limited API is missing."""
+        return self.limiter is not None and not _has_pkg("forge.resources.limits")
+
+    def _payload(self, rid: int, request: SandboxRequest) -> Dict[str, Any]:
+        d = request.to_dict()
+        d.pop("limits", None)
+        return {"op": "execute", "id": rid, "request": d}
+
+    def _execute_on(self, h: _WorkerHandle, request: SandboxRequest, cold: bool) -> SandboxResult:
+        self._seq += 1
+        rid = self._seq
+        h.requests += 1
+        cpu_before = h.cpu_used()
+        t0 = time.monotonic()
+        blocked: List[str] = []
+        applied = dict(h.applied, worker_pid=h.pid, chromium_sandbox=h.ready.get("chromium_sandbox"))
+        if cold:
+            applied["worker_cold_start_s"] = round(self.last_start_s or 0.0, 4)
+        try:
+            h.send(self._payload(rid, request))
+        except (OSError, ValueError):
+            return self._crash_result(h, t0, blocked, applied, "sandbox worker is not accepting requests")
+        deadline = t0 + float(request.timeout_s) + GRACE_S
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return self._timeout_result(h, t0, blocked, applied, request, cpu_before)
+            try:
+                msg = h.q.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if msg is _EOF:
+                return self._crash_result(h, t0, blocked, applied, "sandbox worker exited unexpectedly")
+            if msg.get("event") == "blocked" and msg.get("id") == rid:
+                if len(blocked) < MAX_LIST:
+                    blocked.append(str(msg.get("url"))[:500])
+                continue
+            if msg.get("event") == "oversize":
+                return self._crash_result(h, t0, blocked, applied, "sandbox worker reply exceeded size limit")
+            if msg.get("id") == rid and ("result" in msg or "error" in msg):
+                usage = self._usage(h, t0, applied, cpu_before)
+                if "result" not in msg:
+                    err = msg["error"] if isinstance(msg.get("error"), dict) else SandboxError("worker error").to_dict()
+                    return SandboxResult(ok=False, duration_s=usage.wall_s, error=err, resource_usage=usage)
+                return self._result_from_worker(msg, request, usage)
+
+    def _usage(self, h: _WorkerHandle, t0: float, applied: Dict[str, Any], cpu_before: Optional[float],
+               killed_by: Optional[str] = None) -> LimitedRunResult:
+        st = h.stats()
+        cpu_after = _stat(st, *_CPU_KEYS)
+        cpu = (cpu_after - cpu_before) if (cpu_after is not None and cpu_before is not None) else None
+        peak = _stat(st, *_PEAK_KEYS)
+        if peak is not None:
+            applied = dict(applied, peak_memory_scope="worker lifetime")
+        return LimitedRunResult(exit_code=h.proc.poll(), wall_s=round(time.monotonic() - t0, 4),
+                                cpu_s=round(cpu, 4) if cpu is not None else None,
+                                peak_memory_bytes=int(peak) if peak is not None else None,
+                                killed_by=killed_by, limits_applied=applied)
+
+    def _timeout_result(self, h, t0, blocked, applied, request, cpu_before) -> SandboxResult:
+        usage = self._usage(h, t0, applied, cpu_before, killed_by="wall_timeout")
+        self._drop_worker(h, kill=True, reason="wall_timeout")
+        usage.exit_code = h.proc.poll()
+        usage.wall_s = round(time.monotonic() - t0, 4)
+        err = SandboxTimeout("sandbox request exceeded %.1fs; worker killed and will restart"
+                             % float(request.timeout_s), details={"timeout_s": float(request.timeout_s)})
+        return SandboxResult(ok=False, timed_out=True, duration_s=usage.wall_s, error=err.to_dict(),
+                             blocked_requests=blocked, resource_usage=usage)
+
+    def _crash_result(self, h, t0, blocked, applied, message) -> SandboxResult:
+        if h.alive():
+            try:
+                h.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+        self._drop_worker(h, kill=True)
+        code = h.proc.poll()
+        usage = LimitedRunResult(exit_code=code, wall_s=round(time.monotonic() - t0, 4), limits_applied=applied)
+        err = SandboxError(message, details={"exit_code": code, "stderr": h.tail()})
+        return SandboxResult(ok=False, duration_s=usage.wall_s, error=err.to_dict(), blocked_requests=blocked,
+                             resource_usage=usage)
+
+    def _result_from_worker(self, msg: Dict[str, Any], request: SandboxRequest,
+                            usage: LimitedRunResult) -> SandboxResult:
+        res = msg.get("result") if isinstance(msg.get("result"), dict) else {}
+        raw_checks = res.get("checks") if isinstance(res.get("checks"), list) else []
+        checks = []
+        for c in raw_checks[:len(request.checks)]:
+            if isinstance(c, dict):
+                checks.append(CheckResult(expression=str(c.get("expression", ""))[:2000],
+                                          passed=c.get("passed") is True, value=c.get("value"),
+                                          error=str(c["error"])[:1000] if c.get("error") is not None else None))
+        dom = dict(res["dom_stats"]) if isinstance(res.get("dom_stats"), dict) else {}
+        if isinstance(res.get("duration_s"), (int, float)):
+            dom["worker_duration_s"] = res["duration_s"]
+        error = res.get("error") if isinstance(res.get("error"), dict) else None
+        out = SandboxResult(
+            ok=res.get("ok") is True and error is None,
+            duration_s=usage.wall_s,
+            timed_out=res.get("timed_out") is True,
+            error=error,
+            console=_strlist(res.get("console")),
+            page_errors=_strlist(res.get("page_errors")),
+            blocked_requests=_strlist(res.get("blocked_requests")),
+            checks=checks,
+            dom_stats=dom,
+            resource_usage=usage,
+        )
+        shot = msg.get("screenshot_b64")
+        if request.capture_screenshot and isinstance(shot, str):
+            out.screenshot = self._store_screenshot(shot, request, out)
+        return out
+
+    def _store_screenshot(self, b64: str, request: SandboxRequest, out: SandboxResult) -> Optional[ArtifactRef]:
+        try:
+            png = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            out.dom_stats["screenshot_error"] = "invalid base64"
+            return None
+        if not png.startswith(PNG_SIGNATURE):
+            out.dom_stats["screenshot_error"] = "not a PNG"
+            return None
+        if self.artifacts is None:
+            out.dom_stats["screenshot_error"] = "no artifact store"
+            return None
+        try:
+            return self.artifacts.put_bytes(png, kind="screenshot", mime="image/png",
+                                            meta={"width": int(request.width), "height": int(request.height),
+                                                  "seed": int(request.seed), "sandbox": self.name})
+        except ForgeError as exc:
+            out.dom_stats["screenshot_error"] = exc.message[:300]
+            return None
+
+    # ------------------------------------------------------------ one-shot (limiter) mode
+    def _execute_one_shot(self, request: SandboxRequest, base_limits: ProcessLimits) -> SandboxResult:
+        """One worker process per request, run to completion under ``self.limiter``."""
+        self._seq += 1
+        rid = self._seq
+        limits = dataclasses.replace(base_limits, wall_timeout_s=float(request.timeout_s) + STARTUP_TIMEOUT_S)
+        line = json.dumps(self._payload(rid, request), ensure_ascii=True) + "\n"
+        t0 = time.monotonic()
+        try:
+            run = self.limiter.run(self._argv(once=True), limits, stdin=line, env=_child_env())
+        except ForgeError as exc:
+            return SandboxResult(ok=False, error=SandboxError("limiter failed: %s" % exc.message).to_dict())
+        usage = LimitedRunResult(exit_code=run.exit_code, wall_s=round(time.monotonic() - t0, 4), cpu_s=run.cpu_s,
+                                 peak_memory_bytes=run.peak_memory_bytes, killed_by=run.killed_by,
+                                 limits_applied=dict(run.limits_applied or {}, mode="limiter_one_shot"))
+        blocked: List[str] = []
+        reply = None
+        for raw in (run.stdout or "").splitlines():
+            try:
+                obj = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            if obj.get("event") == "fatal":
+                err = obj.get("error") if isinstance(obj.get("error"), dict) else {}
+                raise SandboxUnavailable(str(err.get("message", "sandbox worker failed to start"))[:500])
+            if obj.get("event") == "blocked" and obj.get("id") == rid:
+                blocked.append(str(obj.get("url"))[:500])
+            elif obj.get("id") == rid and ("result" in obj or "error" in obj):
+                reply = obj
+        if reply is None:
+            timed_out = run.killed_by == "wall_timeout"
+            err = (SandboxTimeout("sandbox request killed (wall_timeout)") if timed_out else
+                   SandboxError("sandbox worker produced no reply",
+                                details={"exit_code": run.exit_code, "killed_by": run.killed_by}))
+            return SandboxResult(ok=False, timed_out=timed_out, duration_s=usage.wall_s, error=err.to_dict(),
+                                 blocked_requests=blocked[:MAX_LIST], resource_usage=usage)
+        if "result" not in reply:
+            err = reply["error"] if isinstance(reply.get("error"), dict) else SandboxError("worker error").to_dict()
+            return SandboxResult(ok=False, duration_s=usage.wall_s, error=err, resource_usage=usage)
+        return self._result_from_worker(reply, request, usage)
+
+    # ------------------------------------------------------------ lifecycle
+    def warm(self) -> float:
+        """Start the worker now (otherwise lazily on first execute). Returns start seconds."""
+        if not self.available():
+            raise SandboxUnavailable(self._unavailable_reason)
+        with self._lock:
+            if self._closed:
+                raise SandboxError("sandbox is closed")
+            self._ensure_worker(self.config.worker_limits)
+            return self.last_start_s or 0.0
+
+    def close(self) -> None:
+        with self._state:
+            if self._closed:
+                return
+            self._closed = True
+            h = self._holder[0]
+            self._holder[0] = None
+        if h is not None:
+            h.shutdown()
+
+    def __enter__(self) -> "PlaywrightSandbox":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
