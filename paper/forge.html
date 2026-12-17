@@ -95,31 +95,36 @@ refinement strategies on a 1.5B model (§5).</li>
 </ol>
 
 <h2>2&nbsp;&nbsp;Background and related work</h2>
-<p><b>Code generation and its evaluation.</b> Functional evaluation of generated code by executing
-it against tests, and the unbiased pass@k estimator, were popularised by Chen et al. [1]. We reuse
-that estimator. Our tasks differ in that the "tests" inspect a rendered image: pixel samples and
-colour-coverage fractions computed inside the page, plus host-side image metrics computed from the
-screenshot.</p>
-<p><b>Inference-time improvement.</b> Sampling several candidates and keeping the best under a
-verifier, and asking a model to revise its output from feedback [2], are the cheapest ways to
-convert extra compute into quality. FORGE implements both, plus a bandit over prompt templates,
-behind one optimiser interface, and stops early when a candidate reaches the reward threshold.</p>
-<p><b>Training-time improvement.</b> Group Relative Policy Optimization (GRPO) [3] removes the
-value network from PPO by normalising rewards within a group of samples, which makes it attractive
-when memory is scarce. Parameter-efficient methods such as LoRA [4] and QLoRA [5] reduce memory
-further. We study whether GRPO is feasible on our target hardware (§6) before adding any training
-code.</p>
-<p><b>Models.</b> We use Qwen2.5-Coder [6] at 1.5B parameters, served by Ollama [7] as a GGUF
+<p><b>Executing generated code to judge it.</b> Functional evaluation by running generated programs
+against tests, with the unbiased pass@k estimator, was popularised by Chen et al. [1]; we reuse that
+estimator. Our tests inspect a rendered image instead of return values: pixel samples and
+colour-coverage fractions computed inside the page, and image metrics computed on the host from the
+screenshot. Closest in spirit are visual code-generation benchmarks that render model-written code
+and compare it with a target: Design2Code [14] for web pages, Plot2Code [15], ChartMimic [16] and
+MatPlotBench [17] for plots. Those benchmarks study model capability on GPUs or hosted APIs; FORGE
+studies how to run the generate-render-score loop safely within a laptop's resource limits, and uses
+a small, fully deterministic suite of its own.</p>
+<p><b>Spending inference compute.</b> Sampling many candidates and selecting with a verifier is the
+core of AlphaCode [2], CodeT [3] and LEVER [4]; repeated sampling scales coverage smoothly with the
+number of samples [8], and adaptive allocation of test-time compute can rival larger models [9].
+Revising an answer from feedback is studied in Self-Refine [5], Self-Debugging [6] and Reflexion [7].
+FORGE's best-of-N and refinement strategies are deliberately simple instances of these ideas. One
+property matters for reading our results: our selector and our feedback use the task's own checks,
+so they are <i>oracle</i> verifiers in the sense of [3, 4] rather than deployable ones (§5.4).</p>
+<p><b>Training-time improvement.</b> GRPO [10] removes PPO's value network by normalising rewards
+within a group of samples; LoRA [11] and QLoRA [12] cut the memory needed for fine-tuning. We only
+estimate, in Appendix A, whether such training is practical on the target machine.</p>
+<p><b>Isolation.</b> Production code-execution services typically isolate untrusted code with
+micro-VMs such as Firecracker [18], user-space kernels such as gVisor [19], or hosted sandboxes such
+as E2B [20]. These assume Linux servers. Our target is a Windows laptop with no virtualisation
+budget, so FORGE composes Windows Job Objects [22], Chromium's process sandbox [23] and browser-level
+request interception through Playwright [24]. None of these parts is new; the contribution is the
+composition, and measurements of what it actually enforces.</p>
+<p><b>Models.</b> We use Qwen2.5-Coder [13] at 1.5B parameters, served by Ollama [21] as a GGUF
 Q4_K_M model on the CPU.</p>
-<p><b>Isolation.</b> Windows Job Objects [8] group processes and apply memory, CPU-time and CPU-rate
-limits to the group. Chromium [9] adds its own process sandbox. Playwright [10] drives the browser.
-None of these components is new; the contribution is how they are composed and verified for this
-workload.</p>
-<p><b>Governance by construction.</b> The first author's Project 69 [11, 12] argues that safety
-constraints should be enforced as architectural invariants rather than filters applied after the
-fact, and evaluates that idea on an AI-governance benchmark. FORGE applies the same principle to
-execution: limits are properties of the process tree and the browser context that generated code
-cannot negotiate with, not checks the code is politely asked to respect (§7).</p>
+<p><b>Prior work by the first author.</b> Project 69 [25, 26] argues, for AI governance, that
+constraints should be enforced as architectural invariants rather than filters applied afterwards.
+FORGE applies the same principle to execution limits (§7).</p>
 
 <h2>3&nbsp;&nbsp;Design</h2>
 <h3>3.1&nbsp;&nbsp;Principles and structure</h3>
@@ -364,7 +369,7 @@ groups, so that training can be evaluated later if measured inference-time strat
 larger, held-out task set.</p>
 
 <h2>7&nbsp;&nbsp;Discussion</h2>
-<p><b>Constraints as architecture.</b> Project 69 [11, 12] argues, in a governance setting, for
+<p><b>Constraints as architecture.</b> Project 69 [25, 26] argues, in a governance setting, for
 invariants embedded in the architecture over filters applied afterwards; its second phase reports
 that keyword-level risk scoring is bypassed by legitimate-context framing, and that structural
 pattern matching reduced the adversarial bypass rate from 24% to 2%. FORGE meets the same pattern in execution. Asking
@@ -420,15 +425,29 @@ claims.</p>
 <h2>References</h2>
 <ol class="refs">
 <li>M. Chen, J. Tworek, H. Jun, et al. Evaluating large language models trained on code. arXiv:2107.03374, 2021.</li>
+<li>Y. Li, D. Choi, J. Chung, et al. Competition-level code generation with AlphaCode. <i>Science</i> 378(6624), 2022. arXiv:2203.07814.</li>
+<li>B. Chen, F. Zhang, A. Nguyen, et al. CodeT: Code generation with generated tests. arXiv:2207.10397, 2022.</li>
+<li>A. Ni, S. Iyer, D. Radev, et al. LEVER: Learning to verify language-to-code generation with execution. arXiv:2302.08468, 2023.</li>
 <li>A. Madaan, N. Tandon, P. Gupta, et al. Self-Refine: Iterative refinement with self-feedback. arXiv:2303.17651, 2023.</li>
+<li>X. Chen, M. Lin, N. Schärli, D. Zhou. Teaching large language models to self-debug. arXiv:2304.05128, 2023.</li>
+<li>N. Shinn, F. Cassano, E. Berman, et al. Reflexion: Language agents with verbal reinforcement learning. arXiv:2303.11366, 2023.</li>
+<li>B. Brown, J. Juravsky, R. Ehrlich, et al. Large language monkeys: Scaling inference compute with repeated sampling. arXiv:2407.21787, 2024.</li>
+<li>C. Snell, J. Lee, K. Xu, A. Kumar. Scaling LLM test-time compute optimally can be more effective than scaling model parameters. arXiv:2408.03314, 2024.</li>
 <li>Z. Shao, P. Wang, Q. Zhu, et al. DeepSeekMath: Pushing the limits of mathematical reasoning in open language models. arXiv:2402.03300, 2024.</li>
 <li>E. J. Hu, Y. Shen, P. Wallis, et al. LoRA: Low-rank adaptation of large language models. arXiv:2106.09685, 2021.</li>
 <li>T. Dettmers, A. Pagnoni, A. Holtzman, L. Zettlemoyer. QLoRA: Efficient finetuning of quantized LLMs. arXiv:2305.14314, 2023.</li>
 <li>B. Hui, J. Yang, Z. Cui, et al. Qwen2.5-Coder technical report. arXiv:2409.12186, 2024.</li>
+<li>C. Si, Y. Zhang, Z. Yang, R. Liu, D. Yang. Design2Code: How far are we from automating front-end engineering? arXiv:2403.03163, 2024.</li>
+<li>C. Wu, Y. Ge, Q. Guo, et al. Plot2Code: A comprehensive benchmark for evaluating multi-modal large language models in code generation from scientific plots. arXiv:2405.07990, 2024.</li>
+<li>C. Yang, C. Shi, Y. Liu, et al. ChartMimic: Evaluating LMM's cross-modal reasoning capability via chart-to-code generation. arXiv:2406.09961, 2024.</li>
+<li>Z. Yang, Z. Zhou, S. Wang, et al. MatPlotAgent: Method and evaluation for LLM-based agentic scientific data visualization. arXiv:2402.11453, 2024.</li>
+<li>A. Agache, M. Brooker, A. Florescu, et al. Firecracker: Lightweight virtualization for serverless applications. In <i>NSDI</i>, 2020.</li>
+<li>Google. gVisor: An application kernel for containers. https://gvisor.dev</li>
+<li>E2B. Sandboxed cloud environments for AI-generated code. https://e2b.dev</li>
 <li>Ollama. Local large language model runtime, version 0.13.3. https://ollama.com</li>
 <li>Microsoft. Job Objects. Win32 API documentation. https://learn.microsoft.com/windows/win32/procthread/job-objects</li>
 <li>The Chromium Projects. Sandbox design. https://chromium.googlesource.com/chromium/src/+/main/docs/design/sandbox.md</li>
-<li>Microsoft. Playwright for Python, version 1.62. https://playwright.dev/python</li>
+<li>Microsoft. Playwright for Python, version 1.62 (Chromium 151.0.7922.34). https://playwright.dev/python</li>
 <li>A. Ojha. Project 69: A self-governed artificial intelligence framework. Preprint, Zenodo, 2026. https://doi.org/10.5281/zenodo.19107134</li>
 <li>A. Ojha. Project 69 Phase 2: Drifter pattern recognition and structural defense against framing attacks in AI governance. Preprint, Zenodo, 2026. https://doi.org/10.5281/zenodo.20519041</li>
 </ol>
