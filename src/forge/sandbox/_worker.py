@@ -1,0 +1,448 @@
+"""Sandbox worker process: ``python -m forge.sandbox._worker [--once] [--channel X] [--headed]``.
+
+Speaks JSON lines (ASCII) on stdin/stdout:
+
+  host → worker  {"op": "execute", "id": N, "request": {...SandboxRequest...}}
+                 {"op": "ping", "id": N} | {"op": "shutdown"}
+  worker → host  {"event": "ready", "pid": ..., "launch_s": ..., "browser_version": ..., "chromium_sandbox": bool}
+                 {"event": "blocked", "id": N, "url": "..."}          (streamed while a request runs)
+                 {"id": N, "result": {...}, "screenshot_b64": "..."} | {"id": N, "error": {...}}
+                 {"event": "fatal", "error": {...}}                   (startup failure)
+
+Runs the generated code only inside Chromium (never in Python). The worker itself is placed in
+a process-limited job by the host; all Chromium processes inherit it.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import math
+import os
+import sys
+import time
+from typing import Any, Dict, List, Optional
+
+from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
+from forge.contracts.types import SandboxRequest
+from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, build_harness, check_js)
+
+CHROMIUM_ARGS = [
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-first-run",
+    "--disable-dev-shm-usage",
+    "--mute-audio",
+    "--js-flags=--max-old-space-size=256",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-domain-reliability",
+    "--disable-client-side-phishing-detection",
+    "--force-color-profile=srgb",
+    "--no-default-browser-check",
+    "--disable-features=Translate,MediaRouter,OptimizationHints",
+]
+
+MAX_CONSOLE = 200
+MAX_CONSOLE_LEN = 500
+MAX_ERRORS = 50
+MAX_BLOCKED = 200
+MAX_CHECK_VALUE_CHARS = 2000
+
+
+def _trunc(s: Any, n: int) -> str:
+    t = s if isinstance(s, str) else str(s)
+    return t if len(t) <= n else t[:n] + "..."
+
+
+def _json_safe(v: Any, depth: int = 0) -> Any:
+    if v is None or isinstance(v, (bool, int, str)):
+        return v if not isinstance(v, str) else _trunc(v, MAX_CHECK_VALUE_CHARS)
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if depth > 4:
+        return _trunc(repr(v), 200)
+    if isinstance(v, list):
+        return [_json_safe(x, depth + 1) for x in v[:64]]
+    if isinstance(v, dict):
+        return {str(k)[:100]: _json_safe(x, depth + 1) for k, x in list(v.items())[:64]}
+    return _trunc(repr(v), 200)
+
+
+class _Out:
+    """Protocol writer on a private dup of the original stdout (fd 1 is redirected to stderr)."""
+
+    def __init__(self) -> None:
+        fd = os.dup(1)
+        self._fh = os.fdopen(fd, "wb", buffering=0)
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
+
+    def send(self, obj: Dict[str, Any]) -> None:
+        line = json.dumps(obj, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
+        self._fh.write(line.encode("ascii"))
+
+
+class Worker:
+    def __init__(self, out: _Out, *, channel: str = "", headless: bool = True, fresh_browser: bool = False) -> None:
+        self.out = out
+        self.channel = channel
+        self.headless = headless
+        self.fresh_browser = fresh_browser
+        self.pw = None
+        self.browser = None
+        self.chromium_sandbox = False
+        self.browser_version = ""
+
+    # ------------------------------------------------------------ lifecycle
+    def start(self) -> float:
+        t0 = time.monotonic()
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise SandboxUnavailable("playwright is not installed (pip install forge-next[browser])") from exc
+        self.pw = sync_playwright().start()
+        self._launch()
+        return time.monotonic() - t0
+
+    def _launch(self) -> None:
+        kw: Dict[str, Any] = dict(headless=self.headless, args=list(CHROMIUM_ARGS), timeout=60000,
+                                  handle_sigint=False, handle_sigterm=False, handle_sighup=False)
+        if self.channel:
+            kw["channel"] = self.channel
+        errors = []
+        # Prefer Chromium's own OS-level sandbox; fall back if the platform refuses it.
+        for sandbox_on in (True, False):
+            try:
+                self.browser = self.pw.chromium.launch(chromium_sandbox=sandbox_on, **kw)
+                self.chromium_sandbox = sandbox_on
+                self.browser_version = self.browser.version
+                return
+            except Exception as exc:  # playwright Error
+                errors.append(_trunc(exc, 300))
+        raise SandboxUnavailable("cannot launch Chromium", details={"errors": errors})
+
+    def ensure_browser(self) -> None:
+        if self.browser is None or not self.browser.is_connected():
+            self.browser = None
+            self._launch()
+
+    def stop(self) -> None:
+        try:
+            if self.browser is not None:
+                self.browser.close()
+        except Exception:
+            pass
+        try:
+            if self.pw is not None:
+                self.pw.stop()
+        except Exception:
+            pass
+        self.browser = None
+        self.pw = None
+
+    # ------------------------------------------------------------ request
+    def execute(self, req_id: Any, req: SandboxRequest) -> Dict[str, Any]:
+        from playwright.sync_api import Error as PWError
+        from playwright.sync_api import TimeoutError as PWTimeout
+
+        t0 = time.monotonic()
+        timeout_s = float(req.timeout_s)
+        deadline = t0 + timeout_s
+        harness = build_harness(req)  # validates width/height/seed
+
+        def remaining_ms(reserve: float = 0.0) -> float:
+            return max(1.0, (deadline - time.monotonic() - reserve) * 1000.0)
+
+        if self.fresh_browser and self.browser is not None:
+            try:
+                self.browser.close()
+            except Exception:
+                pass
+            self.browser = None
+        self.ensure_browser()
+
+        blocked: List[str] = []
+        console: List[str] = []
+        page_errors: List[str] = []
+        state = {"console_dropped": 0, "crashed": False, "navigated": [], "popups": 0, "dialogs": 0,
+                 "harness_loaded": False}
+
+        def add_blocked(entry: str) -> None:
+            if len(blocked) < MAX_BLOCKED:
+                entry = _trunc(entry, 500)
+                blocked.append(entry)
+                try:
+                    self.out.send({"event": "blocked", "id": req_id, "url": entry})
+                except Exception:
+                    pass
+
+        def on_route(route) -> None:
+            try:
+                add_blocked(route.request.url)
+            finally:
+                try:
+                    route.abort("blockedbyclient")
+                except Exception:
+                    pass
+
+        def on_console(msg) -> None:
+            try:
+                text = msg.text
+            except Exception:
+                return
+            if text.startswith(BLOCKED_MARKER):
+                add_blocked("api:" + text[len(BLOCKED_MARKER):].strip())
+                return
+            if "Content Security Policy" in text:
+                add_blocked("csp:" + text)
+            if len(console) >= MAX_CONSOLE:
+                state["console_dropped"] += 1
+                return
+            console.append(_trunc("%s: %s" % (msg.type, text), MAX_CONSOLE_LEN))
+
+        def on_pageerror(err) -> None:
+            if len(page_errors) < MAX_ERRORS:
+                page_errors.append(_trunc(getattr(err, "message", None) or err, 500))
+
+        def on_dialog(dialog) -> None:
+            state["dialogs"] += 1
+            try:
+                dialog.dismiss()
+            except Exception:
+                pass
+
+        def on_crash(_page) -> None:
+            state["crashed"] = True
+
+        result: Dict[str, Any] = {"ok": False, "timed_out": False, "error": None, "checks": [],
+                                  "dom_stats": {}}
+        shot_b64: Optional[str] = None
+        ctx = None
+        try:
+            ctx = self.browser.new_context(
+                viewport={"width": int(req.width), "height": int(req.height)}, device_scale_factor=1,
+                offline=True, accept_downloads=False, service_workers="block", java_script_enabled=True,
+                permissions=[], bypass_csp=False, color_scheme="light", reduced_motion="reduce",
+                locale="en-US", timezone_id="UTC")
+            ctx.set_default_timeout(remaining_ms())
+            ctx.route("**/*", on_route)
+            if hasattr(ctx, "route_web_socket"):
+                def on_ws(ws) -> None:
+                    add_blocked("websocket:" + ws.url)
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                try:
+                    ctx.route_web_socket("**/*", on_ws)
+                except Exception:
+                    pass
+            page = ctx.new_page()
+
+            def on_popup(p) -> None:
+                if p is page:
+                    return
+                state["popups"] += 1
+                add_blocked("popup:" + _trunc(p.url, 300))
+                try:
+                    p.close()
+                except Exception:
+                    pass
+
+            ctx.on("page", on_popup)
+            page.on("console", on_console)
+            page.on("pageerror", on_pageerror)
+            page.on("dialog", on_dialog)
+            page.on("crash", on_crash)
+            page.on("filechooser", lambda fc: None)
+
+            def on_nav(frame) -> None:
+                # same-document changes (hash, pushState) keep the about:blank URL; ignore them
+                if frame == page.main_frame and state["harness_loaded"] and not frame.url.startswith("about:blank"):
+                    state["navigated"].append(_trunc(frame.url, 300))
+                    add_blocked("navigation:" + _trunc(frame.url, 300))
+
+            page.on("framenavigated", on_nav)
+
+            page.set_content(harness, wait_until="load", timeout=remaining_ms())
+            state["harness_loaded"] = True
+            ran = page.evaluate(RUN_USER_CODE_JS, req.code)
+            if ran is not True:
+                raise SandboxError("harness runner unavailable")
+            settle = max(0.0, min(float(req.settle_ms), remaining_ms(reserve=min(1.5, timeout_s * 0.3))))
+            if settle > 0:
+                page.wait_for_timeout(settle)
+
+            if not state["navigated"]:
+                for expr in list(req.checks):
+                    try:
+                        r = page.evaluate(check_js(str(expr)))
+                        if not isinstance(r, dict):
+                            r = {"ok": False, "error": "check returned a non-object"}
+                    except PWError as exc:
+                        r = {"ok": False, "error": _trunc(exc, 300)}
+                        if state["crashed"]:
+                            raise
+                    result["checks"].append({
+                        "expression": str(expr), "passed": bool(r.get("ok") and r.get("passed")),
+                        "value": _json_safe(r.get("value")), "error": None if r.get("ok") else _trunc(r.get("error"), 500)})
+                try:
+                    st = page.evaluate(READ_STATE_JS)
+                except PWError:
+                    if state["crashed"]:
+                        raise
+                    st = None
+                    # __forge is non-configurable: if it is gone, the harness document was replaced
+                    state["navigated"].append("harness lost")
+                if isinstance(st, dict):
+                    inpage = st.get("console")
+                    if isinstance(inpage, list):
+                        for line in inpage[:MAX_CONSOLE]:
+                            if len(console) >= MAX_CONSOLE:
+                                state["console_dropped"] += 1
+                            else:
+                                console.append(_trunc(line, MAX_CONSOLE_LEN))
+                    stats = st.get("stats") if isinstance(st.get("stats"), dict) else {}
+                    dropped = stats.get("consoleDropped")
+                    if isinstance(dropped, int) and dropped > 0:
+                        state["console_dropped"] += dropped
+                    if isinstance(stats.get("dialogs"), int):
+                        state["dialogs"] += stats["dialogs"]
+                    for k_src, k_dst in (("elements", "element_count"), ("canvases", "canvas_count")):
+                        if isinstance(st.get(k_src), int):
+                            result["dom_stats"][k_dst] = st[k_src]
+                    errs = st.get("errors")
+                    if isinstance(errs, list):
+                        result["dom_stats"]["inpage_errors"] = [_trunc(e, 300) for e in errs[:10]]
+            else:
+                for expr in list(req.checks):
+                    result["checks"].append({"expression": str(expr), "passed": False, "value": None,
+                                             "error": "harness navigated away"})
+
+            if req.capture_screenshot:
+                png = page.screenshot(type="png", timeout=remaining_ms(), animations="disabled", caret="hide",
+                                      clip={"x": 0, "y": 0, "width": int(req.width), "height": int(req.height)})
+                shot_b64 = base64.b64encode(png).decode("ascii")
+
+            if state["navigated"]:
+                result["error"] = SandboxViolation("generated code navigated the harness page away",
+                                                   details={"urls": state["navigated"][:5]}).to_dict()
+            result["ok"] = not page_errors and not state["navigated"]
+        except PWTimeout as exc:
+            result["timed_out"] = True
+            result["error"] = SandboxTimeout("sandbox request exceeded %.1fs" % timeout_s,
+                                             details={"where": _trunc(exc, 200)}).to_dict()
+        except PWError as exc:
+            if state["crashed"] or "crash" in str(exc).lower():
+                result["error"] = SandboxError("page crashed (likely out of memory)",
+                                               details={"detail": _trunc(exc, 300)}).to_dict()
+            elif "Timeout" in str(exc):
+                result["timed_out"] = True
+                result["error"] = SandboxTimeout("sandbox request exceeded %.1fs" % timeout_s).to_dict()
+            else:
+                result["error"] = SandboxError("browser error", details={"detail": _trunc(exc, 300)}).to_dict()
+        except SandboxError as exc:
+            result["error"] = exc.to_dict()
+        finally:
+            if ctx is not None:
+                try:
+                    ctx.close()
+                except Exception:
+                    pass
+        if state["crashed"] and result["error"] is None:
+            result["error"] = SandboxError("page crashed (likely out of memory)").to_dict()
+        if result["error"] is not None:
+            result["ok"] = False
+        result["dom_stats"].update({"console_dropped": state["console_dropped"], "dialogs": state["dialogs"],
+                                    "popups": state["popups"], "crashed": state["crashed"],
+                                    "chromium_sandbox": self.chromium_sandbox})
+        result["duration_s"] = round(time.monotonic() - t0, 4)
+        result["console"] = console
+        result["page_errors"] = page_errors
+        result["blocked_requests"] = blocked
+        resp: Dict[str, Any] = {"id": req_id, "result": result}
+        if shot_b64 is not None:
+            resp["screenshot_b64"] = shot_b64
+        return resp
+
+
+def _parse_request(obj: Dict[str, Any]) -> SandboxRequest:
+    raw = obj.get("request")
+    if not isinstance(raw, dict):
+        raise ValidationError("request must be an object")
+    req = SandboxRequest.from_dict(raw)
+    if not isinstance(req.code, str):
+        raise ValidationError("code must be a string")
+    if not isinstance(req.checks, list) or not all(isinstance(c, str) for c in req.checks):
+        raise ValidationError("checks must be a list of strings")
+    t = req.timeout_s
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or not (0 < t <= 600):
+        raise ValidationError("timeout_s must be in (0, 600]")
+    s = req.settle_ms
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not (0 <= s <= 600000):
+        raise ValidationError("settle_ms must be in [0, 600000]")
+    return req
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(prog="forge.sandbox._worker")
+    ap.add_argument("--once", action="store_true", help="serve one request then exit")
+    ap.add_argument("--channel", default="")
+    ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--fresh-browser", action="store_true", help="new browser per request")
+    args = ap.parse_args(argv)
+    out = _Out()
+    stdin = sys.stdin.buffer
+    worker = Worker(out, channel=args.channel, headless=not args.headed, fresh_browser=args.fresh_browser)
+    try:
+        launch_s = worker.start()
+    except Exception as exc:
+        err = exc.to_dict() if isinstance(exc, SandboxError) else SandboxUnavailable(_trunc(exc, 300)).to_dict()
+        out.send({"event": "fatal", "error": err})
+        worker.stop()
+        return 2
+    out.send({"event": "ready", "pid": os.getpid(), "launch_s": round(launch_s, 4),
+              "browser_version": worker.browser_version, "chromium_sandbox": worker.chromium_sandbox})
+    try:
+        while True:
+            line = stdin.readline()
+            if not line:
+                break
+            try:
+                obj = json.loads(line.decode("utf-8"))
+                if not isinstance(obj, dict):
+                    raise ValueError("not an object")
+            except ValueError:
+                out.send({"id": None, "error": ValidationError("malformed request line").to_dict()})
+                continue
+            op = obj.get("op")
+            req_id = obj.get("id")
+            if op == "shutdown":
+                break
+            if op == "ping":
+                out.send({"id": req_id, "pong": True})
+                continue
+            if op != "execute":
+                out.send({"id": req_id, "error": ValidationError("unknown op").to_dict()})
+                continue
+            try:
+                req = _parse_request(obj)
+                resp = worker.execute(req_id, req)
+            except ValidationError as exc:
+                resp = {"id": req_id, "error": exc.to_dict()}
+            except SandboxError as exc:
+                resp = {"id": req_id, "error": exc.to_dict()}
+            except Exception as exc:  # defensive: report instead of dying silently
+                resp = {"id": req_id, "error": SandboxError("worker failure: %s" % _trunc(exc, 300)).to_dict()}
+            out.send(resp)
+            if args.once:
+                break
+    finally:
+        worker.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
