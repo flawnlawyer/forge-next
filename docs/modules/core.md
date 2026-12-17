@@ -84,6 +84,12 @@ sandbox backend raises `SandboxUnavailable`; there is no silent fallback to `fak
 - `budget=None` is passed through to the optimizer, which then uses its own default (v1.1).
 - `run_task` runs synchronously in the caller's thread, not through the queue.
 
+### Client mode
+If `Forge(start_runtime=True)` finds the home's runtime lock held by another process, it
+degrades to a client: jobs are submitted to the store (the lock holder runs them), there is no
+recovery and no telemetry, `client_mode` is True, `runtime_error` holds the `RuntimeLocked`, and
+`health()["runtime"]` is `ok` with `details.mode == "client"` and the holder's info.
+
 ### Events
 Run-level events are `run.start`, `run.end {best_id, best_reward, candidates, cancelled}` and
 `run.error`. Pipeline and optimizer events are tagged with `job_id`/`run_id`, stored, and

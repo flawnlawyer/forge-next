@@ -225,9 +225,17 @@ class Forge:
                                sink=self._broadcast, registry=self.registry)
         self.runtime.register_handler("pipeline.run", self._job_pipeline)
         self.runtime.register_handler("benchmark.run", self._job_benchmark)
+        self.runtime_error: Optional[ForgeError] = None   # set in client mode
         if start_runtime:
-            self.runtime.start()
-        if telemetry if telemetry is not None else start_runtime:
+            from .runtime import RuntimeLocked
+            try:
+                self.runtime.start()
+            except RuntimeLocked as exc:
+                # another process owns this home's runtime: act as a client that only submits
+                # jobs to the store (no execution, no recovery, no duplicate telemetry)
+                self.runtime_error = exc
+                log.warning("runtime client mode: %s", exc.message)
+        if (telemetry if telemetry is not None else start_runtime) and self.runtime_error is None:
             self._start_telemetry()
 
     # ================================================================= building
@@ -431,13 +439,28 @@ class Forge:
         check("sandbox", self._health_sandbox)
         check("evaluation", self._health_evaluation)
         check("optimize", self._health_optimize)
-        check("runtime", lambda: _status(self.runtime.started, None if self.runtime.started else "not started",
-                                         handlers=self.runtime.handler_kinds(), **self.runtime.stats()))
+        check("runtime", self._health_runtime)
         from . import __version__
         out["overall"] = _status(all(out[c]["ok"] for c in COMPONENTS), None, version=__version__,
                                  contract=CONTRACT_VERSION, home=str(self.home),
                                  init_errors=dict(self._init_errors))
         return out
+
+    @property
+    def client_mode(self) -> bool:
+        """True when another process holds this home's runtime lock (jobs are only submitted)."""
+        return self.runtime_error is not None
+
+    def _health_runtime(self) -> Dict[str, Any]:
+        stats = self.runtime.stats()
+        common = dict(handlers=self.runtime.handler_kinds(), lock=self.runtime.lock_path, **stats)
+        if self.client_mode:
+            holder = dict(getattr(self.runtime_error, "details", {}).get("holder") or {})
+            return _status(True, None, mode="client", holder=holder,
+                           note="jobs are executed by the process holding the runtime lock", **common)
+        if self.runtime.started:
+            return _status(True, None, mode="runtime", **common)
+        return _status(False, "not started", mode="stopped", **common)
 
     def _health_storage(self) -> Dict[str, Any]:
         self.store.list_jobs(limit=1)

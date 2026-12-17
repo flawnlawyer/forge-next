@@ -81,6 +81,14 @@ class Cli:
                 self._forge = Forge(cfg, start_runtime=start_runtime, telemetry=telemetry)
         return self._forge
 
+    def runtime_forge(self) -> Any:
+        """Forge that must own the runtime (worker/dashboard): refuse to run in client mode."""
+        f = self.forge(start_runtime=True, telemetry=True)
+        err = getattr(f, "runtime_error", None)
+        if err is not None:
+            raise err
+        return f
+
     def close(self) -> None:
         if self._forge is not None:
             self._forge.close()
@@ -280,7 +288,7 @@ class Cli:
         return 0
 
     def cmd_worker(self) -> int:
-        f = self.forge(start_runtime=True, telemetry=True)
+        f = self.runtime_forge()
         self.err.write("forge worker: processing jobs (Ctrl-C to stop)\n")
         if self.args.until_idle:
             f.runtime.run_until_idle(timeout=self.args.timeout)
@@ -378,7 +386,7 @@ class Cli:
 
     def cmd_dashboard(self) -> int:  # pragma: no cover - blocking server, covered via make_server tests
         from ..dashboard import serve
-        f = self.forge(start_runtime=True, telemetry=True)
+        f = self.runtime_forge()
         host = self.args.host or f.config.dashboard.host
         port = self.args.port if self.args.port is not None else f.config.dashboard.port
         serve(f, host, port, out=self.err)

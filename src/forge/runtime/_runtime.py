@@ -20,6 +20,7 @@ from ..contracts.errors import (DependencyFailed, ForgeError, JobCancelled, JobT
 from ..contracts.protocols import AdmissionController, EventSink, JobHandler, Store
 from ..contracts.registry import REGISTRY, Registry
 from ..contracts.types import Event, JobRecord, JobSpec, JobState, new_id, now
+from ._lock import RuntimeLock, RuntimeLocked, lock_path_for  # noqa: F401  (RuntimeLocked re-exported)
 
 log = logging.getLogger("forge.runtime")
 
@@ -119,8 +120,11 @@ class Runtime:
 
     def __init__(self, store: Store, *, admission: Optional[AdmissionController] = None,
                  config: Optional[RuntimeConfig] = None, sink: Optional[EventSink] = None,
-                 registry: Optional[Registry] = None) -> None:
+                 registry: Optional[Registry] = None, lock_path: Optional[str] = None,
+                 use_lock: bool = True) -> None:
         self._store = store
+        path = lock_path if lock_path is not None else (lock_path_for(store) if use_lock else None)
+        self._lock_file = RuntimeLock(path) if path else None
         self._admission = admission
         self._config = config or RuntimeConfig()
         self._sink = sink
@@ -137,6 +141,7 @@ class Runtime:
         self._started = False
         self._stopping = False
         self._recovered = False
+        self._last_scan = 0.0
 
     # =========================================================== public API
     @property
@@ -154,13 +159,29 @@ class Runtime:
             local = set(self._handlers)
         return sorted(local | set(self._registry.names("job")))
 
+    @property
+    def lock_path(self) -> Optional[str]:
+        return str(self._lock_file.path) if self._lock_file is not None else None
+
+    def _acquire_lock(self) -> None:
+        """Take ``<home>/runtime.lock`` (file stores only); raises ``RuntimeLocked`` if another
+        live runtime holds it, so two processes never recover each other's RUNNING jobs."""
+        if self._lock_file is not None:
+            self._lock_file.acquire()
+
     def start(self) -> None:
         with self._cond:
             if self._started:
                 return
             self._stopping = False
-        if self._config.recover_on_start and not self._recovered:
-            self.recover()
+        self._acquire_lock()
+        try:
+            if self._config.recover_on_start and not self._recovered:
+                self.recover()
+        except BaseException:
+            if self._lock_file is not None:
+                self._lock_file.release()
+            raise
         with self._cond:
             self._started = True
             self._threads = []
@@ -176,6 +197,8 @@ class Runtime:
         INTERRUPTED next start. Queued jobs stay QUEUED in the store."""
         with self._cond:
             if not self._started:
+                if self._lock_file is not None:
+                    self._lock_file.release()   # e.g. taken by a manual recover()
                 return
             self._stopping = True
             self._cond.notify_all()
@@ -199,6 +222,8 @@ class Runtime:
             self._pending.clear()
             self._dependents.clear()
             self._recovered = False
+        if self._lock_file is not None:
+            self._lock_file.release()
 
     def submit(self, spec: JobSpec, *, job_id: Optional[str] = None) -> JobRecord:
         return self.submit_many({job_id or new_id("job-"): spec})[0]
@@ -316,6 +341,7 @@ class Runtime:
         Returns ids of interrupted jobs that were re-queued.
         """
         requeued: List[str] = []
+        self._acquire_lock()
         with self._cond:
             self._recovered = True
             active = self._store.list_jobs(states=[JobState.RUNNING, JobState.INTERRUPTED,
@@ -423,11 +449,32 @@ class Runtime:
         base = self._config.poll_interval_s * 5
         return max(0.01, min([base] + waits))
 
+    def _scan_external(self) -> None:
+        """Index QUEUED/PENDING jobs written to the store by other processes (CLI ``submit``
+        while this process owns the runtime). Called with the lock held, throttled."""
+        t = time.monotonic()
+        if t - self._last_scan < max(0.1, self._config.poll_interval_s * 10):
+            return
+        self._last_scan = t
+        try:
+            recs = self._store.list_jobs(states=[JobState.QUEUED, JobState.PENDING], limit=1000)
+        except ForgeError:
+            return
+        for rec in sorted(recs, key=lambda r: r.created_at):
+            jid = rec.id
+            if jid in self._queued or jid in self._pending or jid in self._running or jid in self._claimed:
+                continue
+            if rec.state is JobState.QUEUED:
+                self._enqueue(jid, rec.spec.priority)
+            else:
+                self._index_pending(rec)
+
     def _worker(self) -> None:
         while True:
             with self._cond:
                 jid = None
                 while not self._stopping:
+                    self._scan_external()
                     jid = self._pick()
                     if jid is not None:
                         break

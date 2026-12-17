@@ -49,10 +49,11 @@ Errors go to stderr as `forge: <code>: <message>`. With `--json`, stdout also re
 `{"error": {...}}`. Tracebacks are printed only when `FORGE_DEBUG=1`. A test checks that every
 `ForgeError` subclass code has a mapping.
 
-## Limitations
-- `submit --wait` and `worker` start a runtime. Its recovery step would treat jobs that are
-  RUNNING in another live runtime process (such as the dashboard) as interrupted, so run only one
-  worker or dashboard per home.
+## Runtime lock
+`worker` and `dashboard` must own the home's runtime lock. If another process holds it, they print
+the holder (pid, host, start time) and exit 8. `submit`, `jobs ...` and other client commands
+never start a runtime. `submit --wait` on a locked home submits the job and waits while the lock
+holder executes it.
 
 ## Tests
 `py -3.13 -m pytest tests/cli -q` → `12 passed`. Every command runs in-process with fakes; covered:
