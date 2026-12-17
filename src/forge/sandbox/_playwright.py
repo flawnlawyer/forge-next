@@ -129,8 +129,28 @@ def _has_pkg(name: str) -> bool:
 
 
 # ======================================================================= worker handle
+# E9: ALLOWLIST of what Python, the Playwright driver and Chromium need. Anything else (database
+# URLs, personal access tokens, cookies, cloud credentials) never reaches the sandbox worker.
+_ENV_ALLOW = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "OS", "USERNAME", "USER",
+    "LANG", "LANGUAGE", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+    "VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONUTF8", "SSL_CERT_FILE",
+}
+_ENV_ALLOW_PREFIX = ("PLAYWRIGHT_", "LC_", "XDG_", "FONTCONFIG_", "FORGE_SANDBOX_")
+
+
+def _env_allowed(name: str) -> bool:
+    up = name.upper()
+    if _SECRET_ENV.search(up):
+        return False
+    return up in _ENV_ALLOW or up.startswith(_ENV_ALLOW_PREFIX)
+
+
 def _child_env() -> Dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
+    env = {k: v for k, v in os.environ.items() if _env_allowed(k)}
     src_root = str(Path(forge.__file__).resolve().parent.parent)
     env["PYTHONPATH"] = src_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PYTHONUNBUFFERED"] = "1"

@@ -39,7 +39,6 @@ def test_e2_terminal_job_state_cannot_be_overwritten(tmp_path):
 
 
 # --------------------------------------------------------------- E5 (open)
-@open_defect("E5", "forge.config.redact masks only str values; ints and dicts nested under secret keys leak")
 def test_e5_redact_masks_non_string_and_nested_secret_values():
     from forge.config import redact
     out = json.dumps(redact({"extra": {"token": 12345678, "password": {"value": "pw-nested-QA-1"},
@@ -50,7 +49,6 @@ def test_e5_redact_masks_non_string_and_nested_secret_values():
 
 
 # --------------------------------------------------------------- E9 (open)
-@open_defect("E9", "sandbox child env uses a secret-name denylist; credential-bearing vars pass through")
 def test_e9_sandbox_child_env_drops_credential_bearing_variables(monkeypatch):
     pw = pytest.importorskip("forge.sandbox._playwright")
     monkeypatch.setenv("DATABASE_URL", "postgres://qa:dbpw-QA-3@127.0.0.1/db")
