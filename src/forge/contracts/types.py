@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Type, TypeVar
 
-CONTRACT_VERSION = "1.2"
+CONTRACT_VERSION = "1.3"
 
 T = TypeVar("T")
 
@@ -479,6 +479,7 @@ class ExperimentRecord(Serializable):
     config: Dict[str, Any] = field(default_factory=dict)
     hardware: Optional[HardwareProfile] = None
     software: Dict[str, str] = field(default_factory=dict)
+    model: Dict[str, Any] = field(default_factory=dict)   # name, provider, quantization, digest, options
     dataset: str = ""
     dataset_version: str = ""
     procedure: str = ""
