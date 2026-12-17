@@ -1,0 +1,93 @@
+# FORGE CI (A7 QA). No secrets are used or required. Live Ollama tests never run here.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: compileall (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Byte-compile sources, tests and tools
+        run: python -m compileall -q src tests tools
+      - name: Core imports with the standard library only
+        env:
+          PYTHONPATH: src
+        run: python -c "import forge, forge.contracts; print(forge.__version__, forge.CONTRACT_VERSION)"
+
+  policy:
+    name: static security policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Policy scan (stdlib only, no install needed)
+        run: python tools/policy_scan.py src/forge
+
+  test:
+    name: tests ${{ matrix.os }} py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install package with all extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[all,dev]"
+      - name: Install Chromium (Linux, with system deps)
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Install Chromium (Windows)
+        if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - name: Policy scan
+        run: python tools/policy_scan.py src/forge
+      - name: Tests (everything except live Ollama)
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python -m pytest -m "not live" -q --junitxml=junit-${{ matrix.os }}-${{ matrix.python }}.xml
+      - name: Strict contract edge cases (informational)
+        if: always()
+        continue-on-error: true
+        env:
+          FORGE_QA_STRICT_CONTRACTS: "1"
+        run: python -m pytest tests/regression/test_contract_edges.py -q
+      - name: Upload JUnit XML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.os }}-${{ matrix.python }}
+          path: junit-*.xml
+          if-no-files-found: warn
