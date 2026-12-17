@@ -285,9 +285,10 @@ records the hardware, operating system, software versions, model digest, dataset
 repetitions and raw per-trial rows.</p>
 
 <h3>5.2&nbsp;&nbsp;Correctness and isolation</h3>
-<p>The integrated system has 960 automated tests, run against real Chromium and real Job
-Objects on the target machine (final run: 954 passed, 6 skipped, 0 failed; 83 of the tests drive a real browser, and the six
-skips are four opt-in tests against a live model server and two checks that apply only to Linux). The security suites exercise the sandbox with
+<p>The integrated system has 962 automated tests, run against real Chromium and real Job
+Objects on the target machine. The final run passed 956 and skipped 6 with no failures; the skips
+are four opt-in tests against a live model server and two checks that apply only to Linux, and the
+full log is committed with the results. The security suites exercise the sandbox with
 seventeen network-escape vectors against a local canary server; the canary received no connection
 in any of them, and every attempt was recorded as blocked. A further corpus of 29 hostile samples
 covers infinite loops (synchronous and timer-driven), memory exhaustion, deep recursion, tampering
