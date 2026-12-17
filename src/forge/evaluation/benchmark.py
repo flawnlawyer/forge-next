@@ -1,0 +1,584 @@
+"""Benchmark runner, experiment comparison and Markdown reports.
+
+Integrity rules implemented here (see BENCHMARKS.md):
+  * every trial is recorded as a raw row, including failures (reward 0, error recorded);
+  * the results file records hardware, OS, software versions, model config, dataset name +
+    version + sha256, procedure text, repetitions, raw rows, summary and limitations;
+  * runs with a scripted provider or fake sandbox are marked ``is_simulated`` prominently.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import tempfile
+import time
+from collections import OrderedDict
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+
+from forge.contracts.errors import ForgeError, JobCancelled, ValidationError
+from forge.contracts.protocols import EventSink, Generator, Optimizer, Store
+from forge.contracts.types import (Candidate, Event, ExperimentRecord, GenerativeTask,
+                                   HardwareProfile, ModelInfo, PipelineRun, TrialRecord, new_id)
+
+from . import stats
+from .tasks import BenchmarkSuite
+from .tracking import ExperimentTracker, capture_environment, capture_hardware
+
+__all__ = ["run_suite", "compare_experiments", "render_markdown", "RESULTS_SCHEMA",
+           "summarize_trials"]
+
+RESULTS_SCHEMA = "forge.benchmark.results/1"
+SIMULATED_BANNER = ("SIMULATED RESULT: produced with a scripted model provider and/or fake "
+                    "sandbox. These numbers do not measure any real model and must not be "
+                    "reported as model performance.")
+PASS_AT_K = (1, 3, 5, 10)
+BOOTSTRAP_RESAMPLES = 2000
+BOOTSTRAP_SEED = 0
+
+
+# ----------------------------------------------------------------- helpers
+def _emit(sink: Optional[EventSink], kind: str, data: Mapping[str, Any]) -> None:
+    if sink is None:
+        return
+    try:
+        sink.emit(Event(kind=kind, data=dict(data), stage="benchmark"))
+    except Exception:  # observability must never break a benchmark
+        pass
+
+
+def _err(exc: BaseException) -> Dict[str, Any]:
+    if isinstance(exc, ForgeError):
+        return exc.to_dict()
+    return {"code": "internal_error", "message": "%s: %s" % (type(exc).__name__, exc)}
+
+
+def _finite(v: Any) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _best_candidate(run: PipelineRun) -> Optional[Candidate]:
+    best = run.best
+    if best is None and run.candidates:
+        best = max(run.candidates, key=lambda c: c.reward)
+    return best
+
+
+def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: float,
+                   n_candidates: int, seed: Optional[int],
+                   error: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    m: Dict[str, Any] = OrderedDict()
+    ev = cand.evaluation if cand is not None else None
+    m["reward"] = float(ev.score) if ev is not None else 0.0
+    m["passed"] = bool(ev.passed) if ev is not None else False
+    m["components"] = dict(ev.components) if ev is not None else {}
+    m["category"] = task.category
+    m["task_weight"] = task.weight
+    m["seed"] = seed
+    m["candidates"] = n_candidates
+    m["wall_s"] = round(wall_s, 6)
+    stages: Dict[str, float] = {}
+    if cand is not None:
+        for st in cand.stages:
+            stages[st.name] = round(stages.get(st.name, 0.0) + float(st.duration_s or 0.0), 6)
+    m["stage_durations_s"] = stages
+    gen = cand.generation if cand is not None else None
+    m["model"] = (gen.model if gen is not None else (cand.model if cand is not None else "")) or ""
+    m["provider"] = gen.provider if gen is not None else ""
+    m["generation_s"] = _finite(gen.total_s) if gen is not None else None
+    m["generation_tokens_per_s"] = _finite(gen.tokens_per_s) if gen is not None else None
+    m["prompt_tokens"] = gen.prompt_tokens if gen is not None else None
+    m["completion_tokens"] = gen.completion_tokens if gen is not None else None
+    sb = cand.sandbox if cand is not None else None
+    m["sandbox_ok"] = bool(sb.ok) if sb is not None else None
+    m["sandbox_duration_s"] = _finite(sb.duration_s) if sb is not None else None
+    m["sandbox_timed_out"] = bool(sb.timed_out) if sb is not None else None
+    m["error"] = error
+    if error is None and ev is not None and isinstance(ev.details, dict) and "error" in ev.details:
+        m["error"] = ev.details["error"]
+    return m
+
+
+def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence[GenerativeTask]] = None,
+                     *, seed: int = BOOTSTRAP_SEED) -> Dict[str, Any]:
+    """Aggregate raw rows (dicts with task_id, repetition, metrics) into a summary.
+
+    Unit of analysis is the task: rewards are averaged over repetitions per task, then
+    across tasks; bootstrap CIs resample tasks.
+    """
+    per_task: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+    for r in rows:
+        m = r["metrics"]
+        d = per_task.setdefault(r["task_id"], {"rewards": [], "passes": 0, "n": 0,
+                                               "category": m.get("category", ""), "errors": 0})
+        d["rewards"].append(float(m.get("reward", 0.0)))
+        d["passes"] += 1 if m.get("passed") else 0
+        d["n"] += 1
+        d["errors"] += 1 if m.get("error") else 0
+    summary: Dict[str, Any] = OrderedDict()
+    summary["n_trials"] = sum(d["n"] for d in per_task.values())
+    summary["n_tasks"] = len(per_task)
+    summary["n_errors"] = sum(d["errors"] for d in per_task.values())
+    if not per_task:
+        summary.update({"mean_reward": None, "reward_ci95": None, "pass_rate": None,
+                        "pass_rate_ci95": None, "pass_at_k": {}, "per_task": {},
+                        "per_category": {}})
+        return summary
+    task_means = [stats.mean(d["rewards"]) for d in per_task.values()]
+    task_pass = [d["passes"] / d["n"] for d in per_task.values()]
+    ci = stats.bootstrap_ci(task_means, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
+    pci = stats.bootstrap_ci(task_pass, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
+    summary["mean_reward"] = ci.estimate
+    summary["reward_ci95"] = [ci.low, ci.high]
+    summary["reward_stdev_across_tasks"] = stats.stdev(task_means)
+    summary["median_task_reward"] = stats.median(task_means)
+    weights = {t.id: t.weight for t in (tasks or [])}
+    wsum = math.fsum(weights.get(k, 1.0) for k in per_task)
+    summary["weighted_mean_reward"] = math.fsum(
+        weights.get(k, 1.0) * m for k, m in zip(per_task, task_means)) / wsum
+    summary["pass_rate"] = pci.estimate
+    summary["pass_rate_ci95"] = [pci.low, pci.high]
+    n_min = min(d["n"] for d in per_task.values())
+    summary["pass_at_k"] = {str(k): stats.mean([stats.pass_at_k(d["n"], d["passes"], k)
+                                                for d in per_task.values()])
+                            for k in PASS_AT_K if k <= n_min}
+    summary["per_task"] = OrderedDict(
+        (k, {"mean_reward": stats.mean(d["rewards"]), "passes": d["passes"], "n": d["n"],
+             "errors": d["errors"], "category": d["category"]}) for k, d in per_task.items())
+    cats: Dict[str, List[float]] = OrderedDict()
+    for k, d in per_task.items():
+        cats.setdefault(d["category"], []).append(stats.mean(d["rewards"]))
+    summary["per_category"] = {c: {"mean_reward": stats.mean(v), "n_tasks": len(v)}
+                               for c, v in cats.items()}
+    walls = [float(r["metrics"]["wall_s"]) for r in rows if _finite(r["metrics"].get("wall_s"))
+             is not None]
+    if walls:
+        summary["trial_wall_s"] = {"mean": stats.mean(walls), "median": stats.median(walls),
+                                   "p95": stats.percentile(walls, 95), "total": math.fsum(walls)}
+    tps = [v for v in (_finite(r["metrics"].get("generation_tokens_per_s")) for r in rows)
+           if v is not None]
+    if tps:
+        summary["generation_tokens_per_s"] = {"mean": stats.mean(tps), "median": stats.median(tps),
+                                              "n": len(tps)}
+    sbd = [v for v in (_finite(r["metrics"].get("sandbox_duration_s")) for r in rows) if v is not None]
+    if sbd:
+        summary["sandbox_duration_s"] = {"mean": stats.mean(sbd), "median": stats.median(sbd)}
+    return summary
+
+
+def _slug(name: str) -> str:
+    s = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")
+    return (s or "benchmark")[:80]
+
+
+def _write_json_atomic(path: str, payload: Mapping[str, Any]) -> None:
+    d = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".json", dir=d)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(payload, fh, indent=1, sort_keys=False, allow_nan=False, default=str)
+            fh.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _results_path(results_dir: str, name: str, started: float) -> str:
+    os.makedirs(results_dir, exist_ok=True)
+    stamp = datetime.fromtimestamp(started, tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    base = os.path.join(results_dir, "%s-%s" % (stamp, _slug(name)))
+    path, i = base + ".json", 1
+    while os.path.exists(path):
+        i += 1
+        path = "%s-%d.json" % (base, i)
+    return path
+
+
+def _model_config(model_info: Optional[ModelInfo], config: Mapping[str, Any],
+                  observed: Iterable[Tuple[str, str]]) -> Dict[str, Any]:
+    if model_info is not None:
+        mc = {"name": model_info.name, "provider": model_info.provider,
+              "quantization": model_info.quantization, "digest": model_info.digest,
+              "parameter_size": model_info.parameter_size, "family": model_info.family,
+              "context_length": model_info.context_length, "source": "model_info"}
+    else:
+        mc = {"name": str(config.get("model", "")), "provider": str(config.get("provider", "")),
+              "quantization": str(config.get("quantization", "")),
+              "digest": str(config.get("digest", "")), "source": "config"}
+    obs = sorted(set(o for o in observed if any(o)))
+    mc["observed"] = [{"model": m, "provider": p} for m, p in obs]
+    if not mc["name"] and obs:
+        mc["name"], mc["provider"] = obs[0]
+        mc["source"] = "observed"
+    for k in ("quantization", "digest"):
+        if not mc.get(k):
+            mc[k] = "unknown"
+    return mc
+
+
+# ------------------------------------------------------------------ runner
+def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[Store] = None,
+              optimizer: Optional[Optimizer] = None, budget: int = 1, repetitions: int = 1,
+              name: str = "", config: Optional[dict] = None,
+              hardware: Optional[HardwareProfile] = None, model_info: Optional[ModelInfo] = None,
+              simulated: bool = False, results_dir: Optional[str] = None,
+              sink: Optional[EventSink] = None,
+              cancel: Optional[Callable[[], bool]] = None) -> ExperimentRecord:
+    """Run every task of ``suite`` ``repetitions`` times and record an experiment.
+
+    Without an optimizer each trial is ``generator.generate_candidate(task, seed=rep)``;
+    with one, ``optimizer.optimize(task, generator, budget=budget, ...)`` and the run's best
+    candidate is scored. Generator/optimizer failures become failed rows (reward 0), never
+    an aborted benchmark. ``cancel()`` is checked before each trial; a cancelled experiment
+    has status "cancelled" and its summary covers completed trials only.
+    """
+    if not isinstance(repetitions, int) or repetitions < 1:
+        raise ValidationError("repetitions must be an integer >= 1")
+    if not isinstance(budget, int) or budget < 1:
+        raise ValidationError("budget must be an integer >= 1")
+    if not suite.tasks:
+        raise ValidationError("suite has no tasks")
+    cfg: Dict[str, Any] = dict(config or {})
+    name = name or "%s-%s" % (suite.name, cfg.get("model") or (model_info.name if model_info else "run"))
+    hw = hardware if hardware is not None else capture_hardware()
+    provider = getattr(generator, "provider", None)
+    software = capture_environment(provider if callable(getattr(provider, "health", None)) else None)
+    opt_name = getattr(optimizer, "name", type(optimizer).__name__) if optimizer else "none"
+    sim_reasons: List[str] = []
+    if simulated:
+        sim_reasons.append("caller marked the run as simulated")
+    if str(cfg.get("provider", "")).lower() == "scripted" or (
+            model_info is not None and model_info.provider == "scripted"):
+        sim_reasons.append("model provider is 'scripted'")
+    if str(cfg.get("sandbox", "")).lower() == "fake":
+        sim_reasons.append("sandbox is 'fake'")
+
+    total = repetitions * len(suite.tasks)
+    procedure = (
+        "For each of %d repetition(s), every task of suite '%s' v%s (sha256 %s, %d tasks) was run "
+        "once, in suite order (repetition-major). %s Each candidate's JavaScript runs in the "
+        "configured sandbox; the generator's evaluator scores components executed/checks/visual/"
+        "safety/efficiency in [0,1] and its reward function combines them. Failures are kept as "
+        "rows with reward 0. Aggregation: mean over repetitions per task, then across tasks; "
+        "95%% CIs are percentile bootstrap over tasks (%d resamples, seed %d); pass@k uses the "
+        "unbiased estimator of Chen et al. (2021) over repetitions."
+        % (repetitions, suite.name, suite.version, suite.sha256 or "unknown", len(suite.tasks),
+           ("Candidates came from optimizer '%s' with budget %d; the run's best candidate was "
+            "scored." % (opt_name, budget)) if optimizer else
+           ("A single candidate per trial was generated with seed = repetition index"
+            " (budget ignored)." if budget > 1 else
+            "A single candidate per trial was generated with seed = repetition index."),
+           BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED))
+    limitations = [
+        "Checks are pixel probes and colour-coverage heuristics; they test the specified "
+        "drawing, not code quality or visual aesthetics.",
+        "Timings were measured on a shared, non-isolated machine; background load is not "
+        "controlled.",
+    ]
+    if len(suite.tasks) < 30:
+        limitations.append("Small dataset (%d tasks): confidence intervals are wide."
+                           % len(suite.tasks))
+    if repetitions == 1:
+        limitations.append("One repetition per task: no within-task variance estimate; pass@k "
+                           "only for k=1.")
+    if optimizer is None and budget > 1:
+        limitations.append("budget=%d ignored because no optimizer was given." % budget)
+    if any("fallback hardware profile" in n for n in (hw.notes or [])):
+        limitations.append("Hardware profile is a platform-module fallback (memory/tier not "
+                           "measured).")
+
+    run_config = dict(cfg)
+    run_config.update({"optimizer": opt_name, "budget": budget, "repetitions": repetitions,
+                       "suite": suite.name, "suite_version": suite.version,
+                       "suite_sha256": suite.sha256})
+    tracker = ExperimentTracker(store)
+    exp = tracker.start(name, config=run_config, hardware=hw, software=software,
+                        dataset=suite.name, dataset_version=suite.version, procedure=procedure,
+                        repetitions=repetitions, is_simulated=bool(sim_reasons),
+                        limitations=limitations)
+    started = exp.created_at
+    _emit(sink, "benchmark.start", {"experiment_id": exp.id, "suite": suite.name,
+                                    "trials": total})
+    status = "completed"
+    observed: List[Tuple[str, str]] = []
+    done = 0
+    try:
+        for rep in range(repetitions):
+            for task in suite.tasks:
+                if cancel is not None and cancel():
+                    status = "cancelled"
+                    break
+                t0 = time.perf_counter()
+                cand: Optional[Candidate] = None
+                error = None
+                n_cands = 0
+                run_id = None
+                try:
+                    if optimizer is not None:
+                        run_id = new_id("run-")
+                        run = optimizer.optimize(task, generator, budget=budget, run_id=run_id,
+                                                 sink=sink)
+                        n_cands = len(run.candidates)
+                        cand = _best_candidate(run)
+                        if store is not None:
+                            store.put_run(run)
+                    else:
+                        cand = generator.generate_candidate(task, seed=rep)
+                        n_cands = 1
+                except JobCancelled:
+                    status = "cancelled"
+                    break
+                except Exception as exc:
+                    error = _err(exc)
+                wall = time.perf_counter() - t0
+                metrics = _trial_metrics(task, cand, wall, n_cands, rep, error)
+                if metrics["provider"] == "scripted" and \
+                        "model provider is 'scripted'" not in sim_reasons:
+                    sim_reasons.append("model provider is 'scripted'")
+                observed.append((metrics["model"], metrics["provider"]))
+                tracker.trial(task.id, rep, metrics,
+                              candidate_id=cand.id if cand is not None else None, run_id=run_id)
+                done += 1
+                _emit(sink, "benchmark.trial", {"experiment_id": exp.id, "task_id": task.id,
+                                                "repetition": rep, "reward": metrics["reward"],
+                                                "passed": metrics["passed"], "done": done,
+                                                "total": total})
+            if status == "cancelled":
+                break
+    except BaseException:
+        tracker.finish({"n_trials": done}, status="failed")
+        raise
+
+    rows = [t.to_dict() for t in tracker.trials]
+    summary = summarize_trials(rows, suite.tasks)
+    summary["trials_planned"] = total
+    summary["trials_completed"] = done
+    summary["is_simulated"] = bool(sim_reasons)
+    final_limits: List[str] = []
+    if status == "cancelled":
+        final_limits.append("Cancelled after %d of %d trials; the summary covers completed "
+                            "trials only." % (done, total))
+    if sim_reasons:
+        final_limits.insert(0, SIMULATED_BANNER + " Reasons: " + "; ".join(sim_reasons) + ".")
+    exp.is_simulated = bool(sim_reasons)
+    model_cfg = _model_config(model_info, cfg, observed)
+    exp.config["model_config"] = model_cfg
+    path = None
+    if results_dir:
+        path = _results_path(results_dir, name, started)
+        summary["results_file"] = path
+    exp = tracker.finish(summary, status=status, limitations=final_limits)
+    if path:
+        payload = build_results_payload(exp, tracker.trials, suite, model_cfg, sim_reasons)
+        _write_json_atomic(path, payload)
+        md_path = path[:-5] + ".md"
+        with open(md_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_markdown(exp, tracker.trials))
+    _emit(sink, "benchmark.end", {"experiment_id": exp.id, "status": status,
+                                  "mean_reward": summary.get("mean_reward"),
+                                  "results_file": path, "is_simulated": exp.is_simulated})
+    return exp
+
+
+def build_results_payload(exp: ExperimentRecord, trials: Sequence[TrialRecord],
+                          suite: BenchmarkSuite, model_cfg: Mapping[str, Any],
+                          sim_reasons: Sequence[str]) -> Dict[str, Any]:
+    hw = exp.hardware.to_dict() if exp.hardware is not None else None
+    sw = dict(exp.software)
+    payload: Dict[str, Any] = OrderedDict()
+    payload["schema"] = RESULTS_SCHEMA
+    payload["is_simulated"] = exp.is_simulated
+    if exp.is_simulated:
+        payload["SIMULATED"] = SIMULATED_BANNER
+        payload["simulated_reasons"] = list(sim_reasons)
+    payload["experiment_id"] = exp.id
+    payload["name"] = exp.name
+    payload["status"] = exp.status
+    payload["created_at_utc"] = datetime.fromtimestamp(exp.created_at, tz=timezone.utc).isoformat()
+    payload["finished_at_utc"] = (datetime.fromtimestamp(exp.finished_at, tz=timezone.utc).isoformat()
+                                  if exp.finished_at else None)
+    payload["hardware"] = hw
+    payload["os"] = {"system": sw.get("os", (hw or {}).get("os", "")),
+                     "release": sw.get("os_release", ""),
+                     "version": sw.get("os_version", (hw or {}).get("os_version", "")),
+                     "platform": sw.get("platform", "")}
+    payload["software"] = sw
+    payload["model"] = dict(model_cfg)
+    payload["dataset"] = {"name": suite.name, "version": suite.version, "sha256": suite.sha256,
+                          "n_tasks": len(suite.tasks), "source": suite.source}
+    payload["config"] = exp.config
+    payload["procedure"] = exp.procedure
+    payload["repetitions"] = exp.repetitions
+    payload["summary"] = exp.summary
+    payload["limitations"] = list(exp.limitations)
+    payload["rows"] = [t.to_dict() for t in trials]
+    return _jsonable(payload)
+
+
+def _jsonable(v: Any) -> Any:
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, dict):
+        return OrderedDict((str(k), _jsonable(x)) for k, x in v.items())
+    if isinstance(v, (list, tuple)):
+        return [_jsonable(x) for x in v]
+    return v
+
+
+# --------------------------------------------------------------- comparing
+def _rows(trials: Iterable[Union[TrialRecord, Mapping[str, Any]]]) -> List[Dict[str, Any]]:
+    out = []
+    for t in trials:
+        out.append(t.to_dict() if isinstance(t, TrialRecord) else dict(t))
+    return out
+
+
+def _task_means(trials) -> "OrderedDict[str, Tuple[float, float]]":
+    acc: "OrderedDict[str, List[Tuple[float, bool]]]" = OrderedDict()
+    for r in _rows(trials):
+        m = r.get("metrics", {})
+        acc.setdefault(r["task_id"], []).append((float(m.get("reward", 0.0)), bool(m.get("passed"))))
+    return OrderedDict((k, (stats.mean([x for x, _ in v]), sum(p for _, p in v) / len(v)))
+                       for k, v in acc.items())
+
+
+def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b, *,
+                        seed: int = BOOTSTRAP_SEED, tol: float = 1e-9) -> Dict[str, Any]:
+    """Paired comparison of B against A over tasks present in both.
+
+    ``diff`` is mean(B - A) of per-task mean rewards; CI is a paired bootstrap over tasks;
+    ``sign_test_p`` is an exact two-sided sign test (ties within ``tol`` dropped).
+    """
+    ma, mb = _task_means(trials_a), _task_means(trials_b)
+    common = [k for k in ma if k in mb]
+    warnings: List[str] = []
+    if a.dataset != b.dataset or a.dataset_version != b.dataset_version:
+        warnings.append("experiments used different datasets/versions (%s@%s vs %s@%s)"
+                        % (a.dataset, a.dataset_version, b.dataset, b.dataset_version))
+    sha_a, sha_b = a.config.get("suite_sha256"), b.config.get("suite_sha256")
+    if sha_a and sha_b and sha_a != sha_b:
+        warnings.append("suite content hashes differ")
+    if a.is_simulated or b.is_simulated:
+        warnings.append("at least one experiment is SIMULATED; the comparison does not measure "
+                        "real models")
+    ha = a.hardware.to_dict() if a.hardware else {}
+    hb = b.hardware.to_dict() if b.hardware else {}
+    if (ha.get("cpu_model"), ha.get("mem_total")) != (hb.get("cpu_model"), hb.get("mem_total")):
+        warnings.append("experiments ran on different hardware; timing comparisons are invalid")
+    dropped = sorted(set(ma) ^ set(mb))
+    if dropped:
+        warnings.append("%d task(s) not present in both experiments were excluded" % len(dropped))
+    result: Dict[str, Any] = OrderedDict()
+    result["a"] = {"id": a.id, "name": a.name}
+    result["b"] = {"id": b.id, "name": b.name}
+    result["n_pairs"] = len(common)
+    result["excluded_tasks"] = dropped
+    result["warnings"] = warnings
+    if not common:
+        result.update({"mean_a": None, "mean_b": None, "diff": None, "diff_ci95": None,
+                       "sign_test_p": None, "effect_size_dz": None})
+        return result
+    ra = [ma[k][0] for k in common]
+    rb = [mb[k][0] for k in common]
+    ci = stats.paired_bootstrap(rb, ra, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
+    wins_b = sum(1 for x, y in zip(rb, ra) if x - y > tol)
+    wins_a = sum(1 for x, y in zip(rb, ra) if y - x > tol)
+    result["mean_a"] = stats.mean(ra)
+    result["mean_b"] = stats.mean(rb)
+    result["diff"] = ci.estimate
+    result["diff_ci95"] = [ci.low, ci.high]
+    result["wins_b"] = wins_b
+    result["wins_a"] = wins_a
+    result["ties"] = len(common) - wins_a - wins_b
+    result["sign_test_p"] = stats.sign_test_counts(wins_b, wins_a)
+    result["effect_size_dz"] = stats.paired_effect_size(rb, ra) if len(common) > 1 else None
+    result["pass_rate_a"] = stats.mean([ma[k][1] for k in common])
+    result["pass_rate_b"] = stats.mean([mb[k][1] for k in common])
+    result["per_task"] = OrderedDict((k, {"a": ma[k][0], "b": mb[k][0], "diff": mb[k][0] - ma[k][0]})
+                                     for k in common)
+    return _jsonable(result)
+
+
+# ---------------------------------------------------------------- markdown
+def _f(v: Any, nd: int = 3) -> str:
+    if v is None:
+        return "n/a"
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    if isinstance(v, float):
+        return ("%%.%df" % nd) % v
+    return str(v)
+
+
+def render_markdown(exp: ExperimentRecord, trials) -> str:
+    """Human-readable report of one experiment (all numbers come from ``exp``/``trials``)."""
+    rows = _rows(trials)
+    s = exp.summary or {}
+    out: List[str] = []
+    out.append("# Benchmark: %s" % exp.name)
+    out.append("")
+    if exp.is_simulated:
+        out.append("> **%s**" % SIMULATED_BANNER)
+        out.append("")
+    hw = exp.hardware.to_dict() if exp.hardware else {}
+    mc = exp.config.get("model_config", {})
+    out.append("| Field | Value |")
+    out.append("|---|---|")
+    fields = [
+        ("Experiment id", exp.id), ("Status", exp.status), ("Simulated", exp.is_simulated),
+        ("Dataset", "%s v%s" % (exp.dataset, exp.dataset_version)),
+        ("Dataset sha256", exp.config.get("suite_sha256", "")),
+        ("Model", "%s (%s)" % (mc.get("name", ""), mc.get("provider", ""))),
+        ("Quantization / digest", "%s / %s" % (mc.get("quantization", ""), mc.get("digest", ""))),
+        ("Optimizer / budget", "%s / %s" % (exp.config.get("optimizer"), exp.config.get("budget"))),
+        ("Repetitions", exp.repetitions),
+        ("Hardware", "%s, %s logical CPUs, %s bytes RAM" % (hw.get("cpu_model", "?"),
+                                                           hw.get("cpu_logical", "?"),
+                                                           hw.get("mem_total", "?"))),
+        ("OS", "%s %s" % (exp.software.get("os", hw.get("os", "")), exp.software.get("os_release", ""))),
+        ("Python / forge", "%s / %s" % (exp.software.get("python", ""), exp.software.get("forge", ""))),
+        ("Trials", "%s of %s" % (s.get("trials_completed", len(rows)), s.get("trials_planned", len(rows)))),
+    ]
+    for k, v in fields:
+        out.append("| %s | %s |" % (k, str(_f(v)).replace("|", "\\|")))
+    out.append("")
+    out.append("## Summary")
+    out.append("")
+    ci = s.get("reward_ci95") or [None, None]
+    pci = s.get("pass_rate_ci95") or [None, None]
+    out.append("- Mean reward: %s (95%% CI %s to %s)" % (_f(s.get("mean_reward")), _f(ci[0]), _f(ci[1])))
+    out.append("- Pass rate: %s (95%% CI %s to %s)" % (_f(s.get("pass_rate")), _f(pci[0]), _f(pci[1])))
+    for k, v in (s.get("pass_at_k") or {}).items():
+        out.append("- pass@%s: %s" % (k, _f(v)))
+    out.append("- Errors: %s" % _f(s.get("n_errors")))
+    if s.get("generation_tokens_per_s"):
+        out.append("- Generation tokens/s (mean): %s" % _f(s["generation_tokens_per_s"].get("mean"), 2))
+    out.append("")
+    out.append("## Per task")
+    out.append("")
+    out.append("| Task | Category | Mean reward | Passes | n |")
+    out.append("|---|---|---|---|---|")
+    for tid, d in (s.get("per_task") or {}).items():
+        out.append("| %s | %s | %s | %s | %s |" % (tid, d.get("category", ""), _f(d.get("mean_reward")),
+                                                d.get("passes"), d.get("n")))
+    out.append("")
+    out.append("## Procedure")
+    out.append("")
+    out.append(exp.procedure)
+    out.append("")
+    out.append("## Limitations")
+    out.append("")
+    for item in exp.limitations:
+        out.append("- %s" % item)
+    out.append("")
+    return "\n".join(out)
