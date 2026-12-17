@@ -288,3 +288,23 @@ def test_render_markdown(tmp_path):
     assert "SIMULATED RESULT" in md
     assert "| t0 |" in md and "Mean reward" in md and "## Limitations" in md
     assert "Test CPU" in md
+
+
+def test_repetitions_with_optimizer_use_distinct_seeds_regression_m1(tmp_path):
+    """Regression (paper review M1): repetitions through an optimizer must be independent samples.
+
+    SingleShot used seed 0 for every repetition, so 'outcome-stable repetitions' held by construction
+    and the recorded seed (0/1/2) misreported what was sent to the model.
+    """
+    from forge.optimize import SingleShot
+    gen = FakeGenerator(lambda task, seed: (1.0, True))
+    opt = SingleShot()
+    exp = run_suite(gen, tiny_suite(2), optimizer=opt, repetitions=3, name="seeds",
+                    results_dir=str(tmp_path))
+    seeds_sent = sorted({s for _, s in gen.calls})
+    assert seeds_sent == [0, 1, 2], gen.calls
+    assert opt.seed == 0, "optimizer seed must be restored after the run"
+    import glob
+    import json
+    rows = json.load(open(glob.glob(str(tmp_path / "*.json"))[0], encoding="utf-8"))["rows"]
+    assert all(r["metrics"]["seed"] == r["metrics"]["repetition_seed"] == r["repetition"] for r in rows)

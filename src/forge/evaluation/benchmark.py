@@ -80,7 +80,9 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
     m["components"] = dict(ev.components) if ev is not None else {}
     m["category"] = task.category
     m["task_weight"] = task.weight
-    m["seed"] = seed
+    # record the seed ACTUALLY used for the selected candidate (review M1), not the repetition index
+    m["repetition_seed"] = seed
+    m["seed"] = cand.seed if (cand is not None and cand.seed is not None) else seed
     m["candidates"] = n_candidates
     m["wall_s"] = round(wall_s, 6)
     stages: Dict[str, float] = {}
@@ -326,8 +328,19 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 try:
                     if optimizer is not None:
                         run_id = new_id("run-")
-                        run = optimizer.optimize(task, generator, budget=budget, run_id=run_id,
-                                                 sink=sink)
+                        # Repetitions must be independent samples (review M1): give the optimizer a
+                        # per-repetition seed. Before this fix every repetition of SingleShot used
+                        # seed 0, so repetitions were identical by construction.
+                        seed_attr = next((a for a in ("seed", "base_seed") if hasattr(optimizer, a)), None)
+                        saved_seed = getattr(optimizer, seed_attr) if seed_attr else None
+                        if seed_attr:
+                            setattr(optimizer, seed_attr, rep)
+                        try:
+                            run = optimizer.optimize(task, generator, budget=budget, run_id=run_id,
+                                                     sink=sink)
+                        finally:
+                            if seed_attr:
+                                setattr(optimizer, seed_attr, saved_seed)
                         n_cands = len(run.candidates)
                         cand = _best_candidate(run)
                         if store is not None:
