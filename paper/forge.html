@@ -267,13 +267,14 @@ records the hardware, operating system, software versions, model digest, dataset
 repetitions and raw per-trial rows.</p>
 
 <h3>5.2&nbsp;&nbsp;Correctness and isolation</h3>
-<p>The integrated system has {{TEST_TOTAL}} automated tests, run against real Chromium and real Job
-Objects on the target machine ({{TEST_RESULT}}). The security suites exercise the sandbox with
+<p>The integrated system has 960 automated tests, run against real Chromium and real Job
+Objects on the target machine (final run: 954 passed, 6 skipped, 0 failed; 83 of the tests drive a real browser, and the six
+skips are four opt-in tests against a live model server and two checks that apply only to Linux). The security suites exercise the sandbox with
 seventeen network-escape vectors against a local canary server; the canary received no connection
-in any of them, and every attempt was recorded as blocked. A further corpus of 25 hostile samples
+in any of them, and every attempt was recorded as blocked. A further corpus of 29 hostile samples
 covers infinite loops (synchronous and timer-driven), memory exhaustion, deep recursion, tampering
-with the measurement helpers, <code>&lt;/script&gt;</code> injection, dialog floods and navigation
-attempts. Infinite loops were stopped within the timeout plus three seconds, and after every
+with the measurement helpers, <code>&lt;/script&gt;</code> injection, dialog floods, navigation and reload
+attempts, microtask starvation and a canvas resized to 16384 × 16384 pixels. Infinite loops were stopped within the timeout plus three seconds, and after every
 hostile sample the next request ran normally. A two-process memory test confirmed that the
 whole-tree cap stops a process tree that each per-process cap alone would allow.</p>
 
@@ -392,6 +393,9 @@ polling and are weaker than on Windows.</li>
 process boundary of the sandbox.</li>
 <li>Timings were taken on a machine in ordinary use and are indicative, not controlled.</li>
 <li>Chromium sandbox escapes and timing side channels are outside the threat model.</li>
+<li>Known open defects are listed with the release: a sandbox memory-cap hit is reported as a generic
+failure rather than resource exhaustion, and a request can overrun its timeout by up to about
+2.5 s while the worker is killed and restarted.</li>
 </ul>
 
 <h2>9&nbsp;&nbsp;Conclusion</h2>

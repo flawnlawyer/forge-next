@@ -6,20 +6,22 @@ Status markers: **done** = merged and tested on main · **rc** = in the 0.1.0 re
 
 - Contracts v1, module interfaces, ADRs — **done**
 - Resource intelligence: hardware discovery, telemetry, budgets, admission, Windows Job Object
-  limits ported from M0 evidence — **rc**
+  limits ported from M0 evidence — **done (rc)**
 - Execution runtime: jobs, DAG, priorities, cancellation, timeouts, retries, checkpoints, crash
-  recovery, SQLite persistence — **rc**
-- Models: Ollama provider (stdlib HTTP), scripted provider, catalog, memory estimates, manager — **rc**
-- Generative execution: prompt → code → Playwright sandbox → screenshot artifact — **rc**
-- Evaluation: pure-python PNG metrics, evaluators, rewards, built-in suites, stats, benchmark runner — **rc**
-- Optimisation: single, best-of-N, refinement, prompt bandit; GRPO dataset export and feasibility study — **rc**
-- CLI, Python API, local dashboard — **rc**
-- QA: static policy scan, integration and security suites, CI definition, acceptance matrix — **rc**
+  recovery, SQLite persistence — **done (rc)**
+- Models: Ollama provider (stdlib HTTP), scripted provider, catalog, memory estimates, manager — **done (rc)**
+- Generative execution: prompt → code → Playwright sandbox → screenshot artifact — **done (rc)**
+- Evaluation: pure-python PNG metrics, evaluators, rewards, built-in suites, stats, benchmark runner — **done (rc)**
+- Optimisation: single, best-of-N, refinement, prompt bandit; GRPO dataset export and feasibility study — **done (rc)**
+- CLI, Python API, local dashboard — **done (rc)**
+- QA: static policy scan, integration and security suites, CI definition, acceptance matrix — **done (rc)**
 
 ## 0.2.0 — measured baselines
 
-- Owner-approved pull of `qwen2.5-coder:1.5b` (Q4_K_M) and the first real benchmark on
-  `canvas-basic` (scripted vs model; single vs best-of-N vs refine), published in BENCHMARKS.md.
+- ~~Owner-approved pull of `qwen2.5-coder:1.5b` and the first real benchmark on `canvas-basic`
+  (single vs best-of-N vs refine)~~ — **done in 0.1.0rc1** (BENCHMARKS.md).
+- A larger, held-out task suite (enough tasks for significance at the observed effect size).
+- Close the known issues listed in CHANGELOG.md (P2-2, P2-3, E3, E4, E7/E8, E10, E11).
 - Linux verification run (cgroup v2 memory limits for the sandbox worker).
 - Vision-model evaluator (optional, LLaVA/moondream) as an extra evaluator component.
 
