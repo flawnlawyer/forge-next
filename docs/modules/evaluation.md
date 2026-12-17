@@ -1,0 +1,101 @@
+# forge.evaluation (owner: A5)
+
+## Purpose
+
+`forge.evaluation` scores sandboxed candidates and turns the scores into rewards. It also
+defines versioned benchmark suites, runs them with full provenance, and does the statistics.
+The core is stdlib-only. Pillow and NumPy are optional accelerators that give identical
+results (tested both ways).
+
+## Public API
+
+```python
+from forge.evaluation import (
+    DefaultEvaluator, CompositeEvaluator,          # Evaluator implementations
+    WeightedReward, GatedReward, DEFAULT_WEIGHTS,  # RewardFunction implementations
+    BenchmarkSuite, load_suite, list_suites,       # suites ("smoke", "canvas-basic")
+    capture_environment, capture_hardware, ExperimentTracker,
+    run_suite, compare_experiments, render_markdown,
+    Image, decode_png, encode_png, stats, image)
+```
+
+- `DefaultEvaluator(*, artifacts=None, reward=None)`: components `executed`, `checks`,
+  `visual`, `safety`, `efficiency` (definitions in `evaluators.py` and BENCHMARKS.md). It
+  never raises.
+- `CompositeEvaluator(evaluators_or_(evaluator, weight), *, reward=None)`.
+- `WeightedReward(weights=None)`, `GatedReward(gate="executed", inner=None)`.
+- `load_suite(name_or_path)`, `list_suites()`. `BenchmarkSuite` has the contract fields
+  plus `sha256` and `source` (both defaulted).
+- `run_suite(generator, suite, *, store, optimizer, budget, repetitions, name, config,
+  hardware, model_info, simulated, results_dir, sink, cancel) -> ExperimentRecord`
+- `compare_experiments(a, b, trials_a, trials_b) -> dict` (B - A, paired by task)
+- `forge.evaluation.stats`: `mean, stdev, median, percentile, bootstrap_ci, pass_at_k,
+  paired_bootstrap, sign_test, sign_test_counts, cohen_d, paired_effect_size`
+- `forge.evaluation.image`: `decode_png, decode_png_pure, encode_png, is_flat, is_blank,
+  distinct_colors, color_coverage, mean_abs_diff, resize_nearest, edge_density`
+
+Registry (registered on import): `evaluator/default` `f(config, *, artifacts)`,
+`reward/weighted` `f(config)`, `reward/gated` `f(config)`. Factory options are read from
+`config.extra`: `reward_weights` and `reward_gate`. The default evaluator uses the reward
+named by `config.pipeline.reward`.
+
+## Design decisions
+
+- **Partial credit everywhere, a strict `passed`.** Rewards need a gradient for optimisers,
+  so components give partial credit. `passed` needs everything fully met.
+- **Vacuous components are 1.0.** A task with no checks or no visual expectation is not
+  penalised. `details` says the component was vacuous.
+- **Colours are compared after compositing onto white.** This matches the screenshot of a
+  harness page with a white background. A transparent canvas counts as white, not black.
+- **Canonical suite hash.** The sha256 is computed over sorted-key compact JSON, so CRLF
+  checkouts do not change it. Hashes are pinned per version in
+  `tests/evaluation/suite_hashes.json`.
+- **Unit of analysis is the task.** Bootstrap resamples tasks, not trials, so repetitions
+  are not treated as independent tasks.
+- **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
+  the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
+- **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller
+  says so, the config names the `scripted` provider or the `fake` sandbox, or any trial's
+  `GenerationResult.provider` is `scripted`.
+- **Hardware:** `forge.resources.detect_hardware()` is imported lazily. If it is missing,
+  a platform-module profile is used, labelled in `notes`, and a limitation is added.
+
+## Limitations / known gaps
+
+- The pure PNG decoder rejects interlaced, 16-bit and sub-8-bit greyscale images with
+  `EvaluationError`. Pillow handles those when installed.
+- The pure-Python decoder and metrics loop over every pixel, so they are much slower than
+  the Pillow/NumPy paths. Install `forge[vision]` for speed. No benchmark has been recorded.
+- Suite checks were validated only against the harness **test double**. An integration
+  test against A4's real harness (`build_harness`) is still needed (A7/A4). The double
+  implements `colorFraction` as a per-channel (Chebyshev) tolerance after compositing onto
+  white. If A4 uses a Euclidean distance or raw RGBA, re-validate the coverage checks.
+- `efficiency` uses sandbox wall time only. Model latency is recorded in the rows but not
+  scored.
+- `ExperimentRecord` has no dedicated field for model config, so it is stored in
+  `config["model_config"]`. The results file has a top-level `model`.
+
+## Tests
+
+`py -3.13 -m pytest tests/evaluation -q`. Browser tests are marked `browser`; they start one
+headless Chromium per module and close it afterwards.
+
+## Contract change requests
+
+1. `docs/INTERFACES.md` harness contract: specify the alpha handling and the distance metric
+   of `colorFraction` (proposal: composite onto white, per-channel max-abs ≤ tolerance).
+   Also specify that `pixel` returns raw canvas RGBA. Suite thresholds depend on this.
+2. Optional: an `ExperimentRecord.model: Dict[str, Any]` field. This would replace
+   `config["model_config"]`.
+3. Optional: `BenchmarkSuite` in INTERFACES.md should list the extra defaulted fields
+   `sha256` and `source`.
+4. The A4 pipeline should expose `provider` as an attribute on `GenerationPipeline`.
+   `run_suite` then records the provider version (for example Ollama) through
+   `capture_environment(provider)` automatically.
+
+## Dependencies
+
+- stdlib only (zlib, struct, json, hashlib, random, importlib.resources/metadata)
+- optional: Pillow (fast and complete PNG decoding), NumPy (vectorised metrics), and
+  Playwright (browser validation tests only; one Chromium, at most about 300 MB, closed
+  after each module)
