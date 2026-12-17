@@ -134,8 +134,12 @@ class Optimizer(Protocol):
     name: str
 
     def optimize(self, task: GenerativeTask, generator: Generator, *,
-                 budget: int, run_id: str,
-                 sink: Optional[EventSink] = None) -> PipelineRun: ...
+                 budget: Optional[int], run_id: str,
+                 sink: Optional[EventSink] = None,
+                 cancel: Optional[Callable[[], bool]] = None) -> PipelineRun: ...
+    # Cancellation contract: checked between candidates; a cancelled run is RETURNED (partial),
+    # not raised, with run.config["cancelled"] = True and run.config["stopped_reason"] = "cancelled".
+    # budget=None means "use the optimizer's own default".
 
 
 # =============================================================== storage

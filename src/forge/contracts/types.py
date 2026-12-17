@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Type, TypeVar
 
-CONTRACT_VERSION = "1.0"
+CONTRACT_VERSION = "1.1"
 
 T = TypeVar("T")
 
@@ -440,6 +440,7 @@ class Candidate(Serializable):
     generation: Optional[GenerationResult] = None
     stages: List[StageRecord] = field(default_factory=list)
     parent_id: Optional[str] = None               # refinement lineage
+    prompt_variant: Optional[str] = None          # prompt template used (bandit arm)
 
     @property
     def reward(self) -> float:
