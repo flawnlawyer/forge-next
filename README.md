@@ -109,3 +109,7 @@ FORGE makes **no** efficiency claims relative to other systems.
 
 FORGE M0 (repository `flawnlawyer/forge`) was a Windows feasibility study whose measurements
 shaped the resource-limit design; its evidence is preserved in `evidence/m0/` (ADR 0001).
+
+## License
+
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Ayush Ojha (flawnlawyer) and Mamata Ghimire.

@@ -8,7 +8,8 @@ dynamic = ["version"]
 description = "FORGE: Framework for Optimized Resource-Constrained Generative Execution (CPU-first, offline)"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary - all rights reserved (pending owner decision)" }
+license = { text = "MIT" }
+authors = [{ name = "Ayush Ojha" }, { name = "Mamata Ghimire" }]
 dependencies = []  # core is standard-library only
 
 [project.optional-dependencies]
