@@ -235,30 +235,48 @@ keeps persistent statistics across tasks. Every run can be exported as reward-sc
 offline GRPO; FORGE contains no training loop.</p>
 
 <h2>4&nbsp;&nbsp;Measuring the platform first</h2>
-<p>Before designing the limits, we ran a feasibility study (FORGE M0) on the target laptop, on mains
-power and on battery. Its raw results are preserved in the repository. Table 1 lists what it showed
-and the decision each finding forced.</p>
+<p>Before designing the limits, we ran a feasibility study (FORGE M0) on the target laptop: five
+Windows runs across three harness versions, on mains power and on battery, with single-threaded
+Python children spinning for about 4 s or allocating up to 512 MB. Its raw results are preserved in
+the repository. Table 1 lists what it showed, over all runs, and the decision each finding forced.</p>
 <table>
-<thead><tr><th>Measured behaviour (Windows 11, Ryzen 5 8640HS)</th><th>Consequence in FORGE</th></tr></thead>
+<thead><tr><th>Measured behaviour (Windows 11, Ryzen 5 8640HS; all M0 runs)</th><th>Consequence in FORGE</th></tr></thead>
 <tbody>
-<tr><td>Job Object per-process memory limit is enforced: allocation fails at the cap (child stopped at 240 MB under a 256 MB cap).</td><td>Memory caps use Job Objects; failure is detected as an allocation error, not a kill.</td></tr>
-<tr><td>Per-process CPU-time limit set before assignment never fired; set after assignment it fired in 3 of 5 trials, overshooting by 1.77–1.84 s.</td><td>Per-process CPU-time limits are not used.</td></tr>
-<tr><td>Job-wide CPU-time limit set before assignment was enforced.</td><td>A job-wide limit is applied before the child is resumed.</td></tr>
-<tr><td>Supervisor polling of job accounting at 20 ms stopped a child within one 15.625 ms accounting tick.</td><td>A 20 ms supervisor backs every CPU-time limit.</td></tr>
-<tr><td>CPU-rate hard caps held on average (0.25 → 0.27, 0.50 → 0.52 core-equivalents).</td><td>CPU-rate caps are offered, documented as average-only.</td></tr>
-<tr><td>Polling memory at 50 ms or slower missed 5–20 ms spikes completely.</td><td>Peak memory is read from kernel peak counters, never from polled maxima.</td></tr>
+<tr><td>Job Object per-process memory limit: allocation failed at the cap in all four runs of the fixed harness
+(240 MB reached under a 256 MB cap). The first run was inconclusive because of a harness bug.</td>
+<td>Memory caps use Job Objects; a hit is detected as an allocation failure, not a kill.</td></tr>
+<tr><td>Per-process CPU-time limit (1.0 s): set before assignment it fired in 0 of 4 runs; set after assignment
+it fired in 8 of 12 trials, overshooting by 0.11–1.95 s when it did.</td><td>Not used.</td></tr>
+<tr><td>Job-wide CPU-time limit (1.0 s) set before assignment: fired in 2 of 4 runs, overshooting by 1.27 and
+2.27 s; set after assignment: 0 of 2.</td><td>Applied before the child is resumed, but only as a backstop.</td></tr>
+<tr><td>A supervisor polling job accounting every 20 ms and terminating the job: stopped the child in 4 of 4
+runs with zero measurable overshoot (Windows accounts CPU time in 15.625 ms ticks).</td>
+<td>The supervisor is the primary CPU-time enforcement.</td></tr>
+<tr><td>CPU-rate hard caps held on average (0.25 → 0.27 and 0.50 → 0.52 core-equivalents).</td>
+<td>Offered, documented as average-only.</td></tr>
+<tr><td>Polling memory at 250 ms missed 5–100 ms spikes in every trial; at 50 ms it caught 0–28% of 5 ms
+spikes and 61–100% of 20 ms spikes, depending on the run.</td><td>Peak memory is read from kernel peak
+counters, never from polled maxima.</td></tr>
 </tbody>
-<caption>Table 1. Findings of the preliminary platform study and the design decisions they drove.</caption>
+<caption>Table 1. Findings of the preliminary platform study (all runs) and the design decisions they drove.</caption>
 </table>
-<p>The difference is large in practice (Figure 2). With the per-process limit, a runaway child
-consumed nearly three times its CPU allowance before stopping, when it stopped at all. With the
-job-wide limit applied while the child is still suspended, plus the supervisor, the measured
-overshoot was 0, 15.6 and 0 ms in three self-test runs, that is, at most one accounting tick.</p>
+<p>Figure 2 shows every CPU-time trial. The operating system's own limits were unreliable in both
+directions: they often did not fire at all, and when they fired they let the child run one to two
+seconds past the cap. Precision came entirely from the supervisor. FORGE therefore combines the
+two: a job-wide limit is applied while the child is still suspended, so a supervisor failure cannot
+leave the child unbounded, and the 20 ms supervisor does the actual enforcing. In FORGE's own
+self-test (0.5 s cap, three runs) the measured overshoot was 0, 15.6 and 0 ms.</p>
+<p>This precision applies to the job's CPU budget, not to individual candidates. The sandbox worker is
+a long-lived process whose job-wide CPU limit is a lifetime budget (it is recycled at 70% of it). A
+runaway candidate is stopped by the host-side wall deadline, which kills the worker tree: for a 3 s
+request timeout the host returned after 5.24 s, because of a 2 s grace period and process teardown.
+The tick-level figure should not be read as a per-candidate guarantee.</p>
 <figure>
-<img src="figures/fig_cpu_overshoot.svg" alt="Bar chart: mean CPU-time overshoot 1.812 s for M0 per-process limit versus 0.005 s for FORGE.">
-<figcaption><b>Figure 2.</b> CPU-time overshoot past the configured cap. M0 used a 1.0 s cap
-(three trials in which the limit fired); FORGE's self-test used a 0.5 s cap (three runs). Windows
-accounts CPU time in 15.625 ms ticks, which bounds the achievable precision.</figcaption>
+<img src="figures/fig_cpu_overshoot.svg" alt="Dot plot of CPU-time overshoot per trial for five M0 mechanisms and FORGE.">
+<figcaption><b>Figure 2.</b> CPU time consumed past the cap for every M0 trial (1.0 s cap) and for
+FORGE's self-test (0.5 s cap). Filled markers: the limit fired. Hollow markers: it never fired, and
+the child ran its full ~4 s spin, so the true overshoot of a longer-running child would have been
+unbounded.</figcaption>
 </figure>
 
 <h2>5&nbsp;&nbsp;Evaluation</h2>
