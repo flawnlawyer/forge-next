@@ -215,6 +215,7 @@ def fake_config(home):
 
 def make_forge(home, *, start_runtime=True, optimizers=None, **kw):
     from forge.api import Forge
+    config = kw.pop("config", None) or fake_config(home)
     artifacts = kw.pop("artifacts", None) or FakeArtifacts(Path(home) / "artifacts")
     opts = optimizers or {"single": FakeOptimizer("single"), "best_of_n": FakeOptimizer("best_of_n")}
     defaults = dict(provider=FakeProvider(), sandbox=FakeSandbox(artifacts), monitor=FakeMonitor(),
@@ -222,4 +223,4 @@ def make_forge(home, *, start_runtime=True, optimizers=None, **kw):
                     reward=FakeReward(), optimizers=opts, pipeline_factory=FakePipeline,
                     registry=Registry(), telemetry=False)
     defaults.update(kw)
-    return Forge(kw.pop("config", None) or fake_config(home), start_runtime=start_runtime, **defaults)
+    return Forge(config, start_runtime=start_runtime, **defaults)
