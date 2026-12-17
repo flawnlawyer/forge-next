@@ -28,8 +28,11 @@ This repository is the rebuild. The historical reference is `D:\Projects\forge_m
    another owner's files; `pyproject.toml` and `src/forge/__init__.py` are architect-owned.
 6. **Machine safety.** Dev machine: Ryzen 5 8640HS, 16 GB RAM, no dGPU. Tests must be light:
    ≤1 browser at a time per test process, child allocations ≤512 MB, every wait has a timeout.
-   Live Ollama tests are opt-in (`FORGE_LIVE_OLLAMA=1`), use `llama3.2` or smaller,
-   `num_predict` ≤ 128. Never `ollama pull` without owner approval.
+   Live Ollama tests are opt-in (`FORGE_LIVE_OLLAMA=1`), use `qwen2.5-coder:1.5b` (installed,
+   owner-approved default), `num_predict` ≤ 128, one request at a time. Also installed but too heavy
+   to load during parallel work: `qwen2.5-coder:7b`, `llava:latest` (7B). Never `ollama pull`/`rm`
+   without owner approval. Changing `num_thread` restarts the Ollama runner (cold load) — pick it
+   once per loaded model.
 7. **No secrets in logs.** Redact env/credentials; never log full environment dicts.
 8. **Python 3.11+.** Must run on 3.11 and 3.13. Windows primary, Linux secondary. Use `pathlib`,
    no shell=True, no POSIX-only calls without a guarded branch.
