@@ -1,0 +1,1470 @@
+{
+ "schema": "forge.benchmark.results/1",
+ "is_simulated": false,
+ "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+ "name": "canvas-basic-qwen1.5b-best_of_n",
+ "status": "completed",
+ "created_at_utc": "2026-12-17T11:25:46.587166+00:00",
+ "finished_at_utc": "2026-12-17T11:31:56.486729+00:00",
+ "hardware": {
+  "os": "Windows",
+  "os_version": "10.0.26300 (release 11)",
+  "machine": "AMD64",
+  "cpu_model": "AMD Ryzen 5 8640HS w/ Radeon 760M Graphics",
+  "cpu_logical": 12,
+  "cpu_physical": 6,
+  "mem_total": 16438382592,
+  "disk_total": 215946629120,
+  "python": "3.13.7",
+  "gpus": [
+   {
+    "source": "registry-display-class",
+    "name": "AMD Radeon 760M Graphics",
+    "vendor": "Advanced Micro Devices, Inc.",
+    "driver_version": "31.0.22038.4003",
+    "dedicated_memory_bytes_reported": 536870912
+   }
+  ],
+  "tier": "standard",
+  "notes": []
+ },
+ "os": {
+  "system": "Windows",
+  "release": "11",
+  "version": "10.0.26300",
+  "platform": "Windows-11-10.0.26300-SP0"
+ },
+ "software": {
+  "python": "3.13.7",
+  "python_implementation": "CPython",
+  "python_build": "tags/v3.13.7:bcee1c3 Aug 14 2025 14:15:11",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "os": "Windows",
+  "os_release": "11",
+  "os_version": "10.0.26300",
+  "machine": "AMD64",
+  "forge": "0.1.0rc1",
+  "forge_contract": "1.4",
+  "playwright": "1.62.0",
+  "pillow": "12.0.0",
+  "numpy": "2.3.4",
+  "psutil": "7.1.3",
+  "forge_dist": "not installed",
+  "provider": "ollama",
+  "provider_version": "0.13.3"
+ },
+ "model": {
+  "name": "qwen2.5-coder:1.5b",
+  "provider": "ollama",
+  "quantization": "Q4_K_M",
+  "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+  "parameter_size": "1.5B",
+  "family": "qwen2",
+  "context_length": 32768,
+  "source": "model_info",
+  "observed": [
+   {
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama"
+   }
+  ]
+ },
+ "dataset": {
+  "name": "canvas-basic",
+  "version": "1.0.0",
+  "sha256": "f130b4e2f715a2f4ec0d91cb5bc2e652ba615417eb62128b8f905f348d80c7b5",
+  "n_tasks": 24,
+  "source": "builtin:canvas-basic"
+ },
+ "config": {
+  "strategy": "best_of_n",
+  "budget": 4,
+  "model": "qwen2.5-coder:1.5b",
+  "provider": "ollama",
+  "forge": {
+   "storage": {
+    "home": "C:/Users/Ayush/AppData/Local/Temp/claude/s/411765984238/scratchpad/fhome-bench",
+    "db_name": "forge.db",
+    "artifacts_dir": "artifacts",
+    "max_artifact_bytes": 33554432
+   },
+   "resources": {
+    "budget": {
+     "max_memory_bytes": null,
+     "min_free_memory_bytes": 1073741824,
+     "max_cpu_cores": null,
+     "max_concurrency": 2,
+     "max_browser_instances": 1,
+     "max_loaded_models": 1,
+     "pause_on_battery": false
+    },
+    "sample_interval_s": 1.0,
+    "history_retention_s": 86400.0,
+    "auto_budget": true
+   },
+   "models": {
+    "provider": "ollama",
+    "default_model": "qwen2.5-coder:1.5b",
+    "vision_model": "",
+    "ollama_url": "http://127.0.0.1:11434",
+    "request_timeout_s": 300.0,
+    "keep_alive_s": 300.0,
+    "temperature": 0.2,
+    "max_tokens": 1024,
+    "num_threads": null
+   },
+   "sandbox": {
+    "backend": "playwright",
+    "browser_channel": "",
+    "headless": true,
+    "timeout_s": 10.0,
+    "worker_limits": {
+     "memory_bytes": 1610612736,
+     "cpu_time_s": 60.0,
+     "cpu_rate_cores": null,
+     "wall_timeout_s": 60.0,
+     "max_processes": null,
+     "kill_on_close": true,
+     "job_memory_bytes": null,
+     "posix_rlimit_as": false
+    },
+    "reuse_browser": true,
+    "max_code_bytes": 262144
+   },
+   "pipeline": {
+    "strategy": "single",
+    "budget": 1,
+    "evaluator": "default",
+    "reward": "weighted"
+   },
+   "runtime": {
+    "workers": 2,
+    "poll_interval_s": 0.2,
+    "recover_on_start": true,
+    "retry_interrupted": true
+   },
+   "dashboard": {
+    "host": "127.0.0.1",
+    "port": 8765
+   },
+   "plugins": [],
+   "log_level": "INFO",
+   "extra": {}
+  },
+  "optimizer": "best_of_n",
+  "repetitions": 1,
+  "suite": "canvas-basic",
+  "suite_version": "1.0.0",
+  "suite_sha256": "f130b4e2f715a2f4ec0d91cb5bc2e652ba615417eb62128b8f905f348d80c7b5",
+  "model_config": {
+   "name": "qwen2.5-coder:1.5b",
+   "provider": "ollama",
+   "quantization": "Q4_K_M",
+   "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+   "parameter_size": "1.5B",
+   "family": "qwen2",
+   "context_length": 32768,
+   "source": "model_info",
+   "observed": [
+    {
+     "model": "qwen2.5-coder:1.5b",
+     "provider": "ollama"
+    }
+   ]
+  }
+ },
+ "procedure": "For each of 1 repetition(s), every task of suite 'canvas-basic' v1.0.0 (sha256 f130b4e2f715a2f4ec0d91cb5bc2e652ba615417eb62128b8f905f348d80c7b5, 24 tasks) was run once, in suite order (repetition-major). Candidates came from optimizer 'best_of_n' with budget 4; the run's best candidate was scored. Each candidate's JavaScript runs in the configured sandbox; the generator's evaluator scores components executed/checks/visual/safety/efficiency in [0,1] and its reward function combines them. Failures are kept as rows with reward 0. Aggregation: mean over repetitions per task, then across tasks; 95% CIs are percentile bootstrap over tasks (2000 resamples, seed 0); pass@k uses the unbiased estimator of Chen et al. (2021) over repetitions.",
+ "repetitions": 1,
+ "summary": {
+  "n_trials": 24,
+  "n_tasks": 24,
+  "n_errors": 0,
+  "mean_reward": 0.9529924242424243,
+  "reward_ci95": [
+   0.9102253787878787,
+   0.988125
+  ],
+  "reward_stdev_across_tasks": 0.10137634552866086,
+  "median_task_reward": 1.0,
+  "weighted_mean_reward": 0.9529924242424243,
+  "pass_rate": 0.7916666666666666,
+  "pass_rate_ci95": [
+   0.625,
+   0.9166666666666666
+  ],
+  "pass_at_k": {
+   "1": 0.7916666666666666
+  },
+  "per_task": {
+   "solid-fill": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "fill"
+   },
+   "vertical-split": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "fill"
+   },
+   "quadrants": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "fill"
+   },
+   "flag-stripes": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "fill"
+   },
+   "red-square": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "shapes"
+   },
+   "centered-circle": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "shapes"
+   },
+   "triangle": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "shapes"
+   },
+   "diamond": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "shapes"
+   },
+   "ring-outline": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "shapes"
+   },
+   "horizontal-gradient": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "gradient"
+   },
+   "checkerboard-8": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "pattern"
+   },
+   "checkerboard-5": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "pattern"
+   },
+   "grid-lines": {
+    "mean_reward": 0.865,
+    "passes": 0,
+    "n": 1,
+    "errors": 0,
+    "category": "pattern"
+   },
+   "concentric-rings": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "pattern"
+   },
+   "radial-gradient": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "gradient"
+   },
+   "bar-chart": {
+    "mean_reward": 0.775,
+    "passes": 0,
+    "n": 1,
+    "errors": 0,
+    "category": "chart"
+   },
+   "line-chart": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "chart"
+   },
+   "pie-chart": {
+    "mean_reward": 0.6318181818181818,
+    "passes": 0,
+    "n": 1,
+    "errors": 0,
+    "category": "chart"
+   },
+   "sine-wave": {
+    "mean_reward": 0.75,
+    "passes": 0,
+    "n": 1,
+    "errors": 0,
+    "category": "curve"
+   },
+   "alpha-overlap": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "compositing"
+   },
+   "circle-grid": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "pattern"
+   },
+   "text-label": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "text"
+   },
+   "seeded-stars": {
+    "mean_reward": 1.0,
+    "passes": 1,
+    "n": 1,
+    "errors": 0,
+    "category": "random"
+   },
+   "smiley": {
+    "mean_reward": 0.85,
+    "passes": 0,
+    "n": 1,
+    "errors": 0,
+    "category": "composite"
+   }
+  },
+  "per_category": {
+   "fill": {
+    "mean_reward": 1.0,
+    "n_tasks": 4
+   },
+   "shapes": {
+    "mean_reward": 1.0,
+    "n_tasks": 5
+   },
+   "gradient": {
+    "mean_reward": 1.0,
+    "n_tasks": 2
+   },
+   "pattern": {
+    "mean_reward": 0.9730000000000001,
+    "n_tasks": 5
+   },
+   "chart": {
+    "mean_reward": 0.8022727272727272,
+    "n_tasks": 3
+   },
+   "curve": {
+    "mean_reward": 0.75,
+    "n_tasks": 1
+   },
+   "compositing": {
+    "mean_reward": 1.0,
+    "n_tasks": 1
+   },
+   "text": {
+    "mean_reward": 1.0,
+    "n_tasks": 1
+   },
+   "random": {
+    "mean_reward": 1.0,
+    "n_tasks": 1
+   },
+   "composite": {
+    "mean_reward": 0.85,
+    "n_tasks": 1
+   }
+  },
+  "trial_wall_s": {
+   "mean": 15.409773041666668,
+   "median": 8.716503,
+   "p95": 39.3700004,
+   "total": 369.834553
+  },
+  "generation_tokens_per_s": {
+   "mean": 30.92420654111773,
+   "median": 31.25224960898413,
+   "n": 24
+  },
+  "sandbox_duration_s": {
+   "mean": 0.6781041666666666,
+   "median": 0.6558
+  },
+  "trials_planned": 24,
+  "trials_completed": 24,
+  "is_simulated": false,
+  "results_file": "D:/Projects/forge-next/benchmarks/results\\20261217T112546Z-canvas-basic-qwen1.5b-best_of_n.json"
+ },
+ "limitations": [
+  "Checks are pixel probes and colour-coverage heuristics; they test the specified drawing, not code quality or visual aesthetics.",
+  "Timings were measured on a shared, non-isolated machine; background load is not controlled.",
+  "Small dataset (24 tasks): confidence intervals are wide.",
+  "One repetition per task: no within-task variance estimate; pass@k only for k=1."
+ ],
+ "rows": [
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "solid-fill",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.92303
+    },
+    "category": "fill",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 10.184807,
+    "stage_durations_s": {
+     "prompt": 3e-05,
+     "generate": 7.914256,
+     "extract": 0.000287,
+     "sandbox": 2.007618,
+     "evaluate": 0.25786,
+     "reward": 2.7e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.8834404000000005,
+    "generation_tokens_per_s": 30.070545499742394,
+    "prompt_tokens": 261,
+    "completion_tokens": 57,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.7697,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c048dd-c4725220d5b7",
+   "run_id": "run-1a283c048dd-15488c4ab00a",
+   "timestamp": 1797506756.7742672,
+   "id": 97
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "vertical-split",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93528
+    },
+    "category": "fill",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 5.839595,
+    "stage_durations_s": {
+     "prompt": 2.1e-05,
+     "generate": 5.1601,
+     "extract": 0.000144,
+     "sandbox": 0.65001,
+     "evaluate": 0.024261,
+     "reward": 4.8e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 5.1393355000000005,
+    "generation_tokens_per_s": 29.691133210379334,
+    "prompt_tokens": 282,
+    "completion_tokens": 115,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6472,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c070a6-59bdff9fe22c",
+   "run_id": "run-1a283c070a6-43d2ba96fcdb",
+   "timestamp": 1797506762.6144042,
+   "id": 98
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "quadrants",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93366
+    },
+    "category": "fill",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 8.247146,
+    "stage_durations_s": {
+     "prompt": 2e-05,
+     "generate": 7.538929,
+     "extract": 0.000137,
+     "sandbox": 0.66616,
+     "evaluate": 0.038378,
+     "reward": 1.8e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.5331280000000005,
+    "generation_tokens_per_s": 30.289040314049018,
+    "prompt_tokens": 296,
+    "completion_tokens": 178,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6634,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c08776-57f8e636aa9d",
+   "run_id": "run-1a283c08776-df3061e6cc38",
+   "timestamp": 1797506770.8619785,
+   "id": 99
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "flag-stripes",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93589
+    },
+    "category": "fill",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 3,
+    "wall_s": 20.063704,
+    "stage_durations_s": {
+     "prompt": 3.5e-05,
+     "generate": 4.859045,
+     "extract": 0.000125,
+     "sandbox": 0.642702,
+     "evaluate": 0.024032,
+     "reward": 1.4e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 4.832904,
+    "generation_tokens_per_s": 27.9762897334665,
+    "prompt_tokens": 288,
+    "completion_tokens": 124,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6411,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c0e073-c29b75d81cff",
+   "run_id": "run-1a283c0a7ae-aca3af48f06e",
+   "timestamp": 1797506790.9260945,
+   "id": 100
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "red-square",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93492
+    },
+    "category": "shapes",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 7.240166,
+    "stage_durations_s": {
+     "prompt": 1.5e-05,
+     "generate": 6.560492,
+     "extract": 0.000111,
+     "sandbox": 0.652448,
+     "evaluate": 0.022953,
+     "reward": 1.6e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 6.5353221,
+    "generation_tokens_per_s": 30.314587101429492,
+    "prompt_tokens": 283,
+    "completion_tokens": 72,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6508,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c0f60e-c888010a50e4",
+   "run_id": "run-1a283c0f60e-2a1915380812",
+   "timestamp": 1797506798.166629,
+   "id": 101
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "centered-circle",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.9347799999999999
+    },
+    "category": "shapes",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 5.972396,
+    "stage_durations_s": {
+     "prompt": 1.4e-05,
+     "generate": 5.290719,
+     "extract": 0.000207,
+     "sandbox": 0.655077,
+     "evaluate": 0.022754,
+     "reward": 1.4e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 5.2859945,
+    "generation_tokens_per_s": 30.681489202538664,
+    "prompt_tokens": 280,
+    "completion_tokens": 126,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6522,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c11256-11812709a402",
+   "run_id": "run-1a283c11256-a6cf7818d51b",
+   "timestamp": 1797506804.1393213,
+   "id": 102
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "triangle",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93442
+    },
+    "category": "shapes",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 10.97765,
+    "stage_durations_s": {
+     "prompt": 1.4e-05,
+     "generate": 10.295273,
+     "extract": 0.000176,
+     "sandbox": 0.657524,
+     "evaluate": 0.021579,
+     "reward": 1.5e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 10.270467,
+    "generation_tokens_per_s": 31.35575058205804,
+    "prompt_tokens": 288,
+    "completion_tokens": 278,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6558,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c129ab-89460bf74178",
+   "run_id": "run-1a283c129ab-009c09b069e0",
+   "timestamp": 1797506815.117363,
+   "id": 103
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "diamond",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93499
+    },
+    "category": "shapes",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 6.665085,
+    "stage_durations_s": {
+     "prompt": 4.2e-05,
+     "generate": 5.989106,
+     "extract": 0.000194,
+     "sandbox": 0.651872,
+     "evaluate": 0.01985,
+     "reward": 3.8e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 5.9596361,
+    "generation_tokens_per_s": 31.534079662571738,
+    "prompt_tokens": 309,
+    "completion_tokens": 139,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6501,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c1548d-311c48129b7c",
+   "run_id": "run-1a283c1548d-f6af1812d16e",
+   "timestamp": 1797506821.782865,
+   "id": 104
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "ring-outline",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93425
+    },
+    "category": "shapes",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 5.567878,
+    "stage_durations_s": {
+     "prompt": 2.1e-05,
+     "generate": 4.881106,
+     "extract": 0.000118,
+     "sandbox": 0.659641,
+     "evaluate": 0.023756,
+     "reward": 1.5e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 4.8643612,
+    "generation_tokens_per_s": 31.454927635712075,
+    "prompt_tokens": 288,
+    "completion_tokens": 113,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6575,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c16e97-cda8b437a4f1",
+   "run_id": "run-1a283c16e97-1f7f991fa953",
+   "timestamp": 1797506827.3512456,
+   "id": 105
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "horizontal-gradient",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93553
+    },
+    "category": "gradient",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 5.678945,
+    "stage_durations_s": {
+     "prompt": 2e-05,
+     "generate": 5.011388,
+     "extract": 0.000199,
+     "sandbox": 0.646572,
+     "evaluate": 0.017592,
+     "reward": 1.9e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 4.9855165,
+    "generation_tokens_per_s": 31.571640984832722,
+    "prompt_tokens": 276,
+    "completion_tokens": 121,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6447,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c18457-73d3f62da9c7",
+   "run_id": "run-1a283c18457-c78683d0029d",
+   "timestamp": 1797506833.030539,
+   "id": 106
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "checkerboard-8",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.9337
+    },
+    "category": "pattern",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 8.321825,
+    "stage_durations_s": {
+     "prompt": 2.3e-05,
+     "generate": 7.629822,
+     "extract": 0.000152,
+     "sandbox": 0.664817,
+     "evaluate": 0.02301,
+     "reward": 2.2e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.6246736,
+    "generation_tokens_per_s": 29.67691855818259,
+    "prompt_tokens": 299,
+    "completion_tokens": 178,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.663,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c19a86-9cad331a26d0",
+   "run_id": "run-1a283c19a86-444fe67f6035",
+   "timestamp": 1797506841.3527389,
+   "id": 107
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "checkerboard-5",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93431
+    },
+    "category": "pattern",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 9.680189,
+    "stage_durations_s": {
+     "prompt": 2e-05,
+     "generate": 8.996164,
+     "extract": 0.000153,
+     "sandbox": 0.658678,
+     "evaluate": 0.022182,
+     "reward": 1.4e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 8.9758303,
+    "generation_tokens_per_s": 32.12825049274562,
+    "prompt_tokens": 297,
+    "completion_tokens": 150,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6569,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c1bb09-2bcd6940261a",
+   "run_id": "run-1a283c1bb09-50eec6ad043b",
+   "timestamp": 1797506851.033294,
+   "id": 108
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "grid-lines",
+   "repetition": 0,
+   "metrics": {
+    "reward": 0.865,
+    "passed": false,
+    "components": {
+     "executed": 1.0,
+     "checks": 0.7,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.9341
+    },
+    "category": "pattern",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 4,
+    "wall_s": 39.199963,
+    "stage_durations_s": {
+     "prompt": 3e-05,
+     "generate": 9.745251,
+     "extract": 0.000174,
+     "sandbox": 0.661369,
+     "evaluate": 0.029324,
+     "reward": 3.4e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 9.7167806,
+    "generation_tokens_per_s": 28.988999383111913,
+    "prompt_tokens": 317,
+    "completion_tokens": 266,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.659,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c229c3-df8e9a10f280",
+   "run_id": "run-1a283c1e0d9-454696e888d4",
+   "timestamp": 1797506890.2335594,
+   "id": 109
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "concentric-rings",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93442
+    },
+    "category": "pattern",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 8.481356,
+    "stage_durations_s": {
+     "prompt": 1.9e-05,
+     "generate": 7.797644,
+     "extract": 0.00017,
+     "sandbox": 0.657655,
+     "evaluate": 0.021752,
+     "reward": 3.3e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.792216900000001,
+    "generation_tokens_per_s": 31.884738273553587,
+    "prompt_tokens": 306,
+    "completion_tokens": 195,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6558,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c279f9-78040e63d382",
+   "run_id": "run-1a283c279f9-dce9d723dde1",
+   "timestamp": 1797506898.7152472,
+   "id": 110
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "radial-gradient",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93385
+    },
+    "category": "gradient",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 7.746838,
+    "stage_durations_s": {
+     "prompt": 2.2e-05,
+     "generate": 7.069278,
+     "extract": 0.000164,
+     "sandbox": 0.6633,
+     "evaluate": 0.010743,
+     "reward": 2.2e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.0521669000000005,
+    "generation_tokens_per_s": 32.10736341823328,
+    "prompt_tokens": 307,
+    "completion_tokens": 171,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6615,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c29b1b-7a5036bf8bed",
+   "run_id": "run-1a283c29b1b-b1230986d7bc",
+   "timestamp": 1797506906.4624648,
+   "id": 111
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "bar-chart",
+   "repetition": 0,
+   "metrics": {
+    "reward": 0.775,
+    "passed": false,
+    "components": {
+     "executed": 1.0,
+     "checks": 0.5,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93507
+    },
+    "category": "chart",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 4,
+    "wall_s": 31.988555,
+    "stage_durations_s": {
+     "prompt": 2.8e-05,
+     "generate": 8.506199,
+     "extract": 0.000139,
+     "sandbox": 0.650968,
+     "evaluate": 0.015917,
+     "reward": 1.4e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 8.5003153,
+    "generation_tokens_per_s": 31.148748635910223,
+    "prompt_tokens": 349,
+    "completion_tokens": 190,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6493,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c2b95e-64063a7db8a4",
+   "run_id": "run-1a283c2b95e-ddffe7cfd3e8",
+   "timestamp": 1797506938.4515047,
+   "id": 112
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "line-chart",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93162
+    },
+    "category": "chart",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 9.712729,
+    "stage_durations_s": {
+     "prompt": 2.8e-05,
+     "generate": 9.000749,
+     "extract": 0.000244,
+     "sandbox": 0.686692,
+     "evaluate": 0.020713,
+     "reward": 2e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 8.9816129,
+    "generation_tokens_per_s": 31.520762193611624,
+    "prompt_tokens": 322,
+    "completion_tokens": 222,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6838,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c33654-065e2a52a48b",
+   "run_id": "run-1a283c33654-a0575bff0c57",
+   "timestamp": 1797506948.164858,
+   "id": 113
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "pie-chart",
+   "repetition": 0,
+   "metrics": {
+    "reward": 0.6318181818181818,
+    "passed": false,
+    "components": {
+     "executed": 1.0,
+     "checks": 0.18181818181818182,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.9338
+    },
+    "category": "chart",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 4,
+    "wall_s": 46.341213,
+    "stage_durations_s": {
+     "prompt": 1.7e-05,
+     "generate": 13.394463,
+     "extract": 0.000185,
+     "sandbox": 0.664112,
+     "evaluate": 0.028812,
+     "reward": 1.3e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 13.364440100000001,
+    "generation_tokens_per_s": 30.303830572638027,
+    "prompt_tokens": 329,
+    "completion_tokens": 340,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.662,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c35c45-4aa771202038",
+   "run_id": "run-1a283c35c45-c086d302307e",
+   "timestamp": 1797506994.5064607,
+   "id": 114
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "sine-wave",
+   "repetition": 0,
+   "metrics": {
+    "reward": 0.75,
+    "passed": false,
+    "components": {
+     "executed": 1.0,
+     "checks": 0.4444444444444444,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.9357800000000001
+    },
+    "category": "curve",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 4,
+    "wall_s": 33.377079,
+    "stage_durations_s": {
+     "prompt": 1.4e-05,
+     "generate": 7.437236,
+     "extract": 0.000152,
+     "sandbox": 0.643835,
+     "evaluate": 0.016224,
+     "reward": 1.3e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.4127612,
+    "generation_tokens_per_s": 33.836204939540394,
+    "prompt_tokens": 309,
+    "completion_tokens": 196,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6422,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c4114a-b6bd1ee6807a",
+   "run_id": "run-1a283c4114a-ec30582e3e95",
+   "timestamp": 1797507027.8838313,
+   "id": 115
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "alpha-overlap",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93579
+    },
+    "category": "compositing",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 8.95165,
+    "stage_durations_s": {
+     "prompt": 1.4e-05,
+     "generate": 8.260203,
+     "extract": 0.000133,
+     "sandbox": 0.643758,
+     "evaluate": 0.029498,
+     "reward": 1.5e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 8.2551964,
+    "generation_tokens_per_s": 31.36146784340807,
+    "prompt_tokens": 332,
+    "completion_tokens": 198,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6421,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c493ac-76fdf3992511",
+   "run_id": "run-1a283c493ac-c118d4f39ae8",
+   "timestamp": 1797507036.835826,
+   "id": 116
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "circle-grid",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93705
+    },
+    "category": "pattern",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 7.785628,
+    "stage_durations_s": {
+     "prompt": 2.1e-05,
+     "generate": 7.13486,
+     "extract": 0.000163,
+     "sandbox": 0.631332,
+     "evaluate": 0.01651,
+     "reward": 1.3e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 7.106859,
+    "generation_tokens_per_s": 31.444353482008655,
+    "prompt_tokens": 302,
+    "completion_tokens": 173,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6295,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c4b6a4-b9cc94625848",
+   "run_id": "run-1a283c4b6a4-22475e303dd6",
+   "timestamp": 1797507044.6217768,
+   "id": 117
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "text-label",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.89033
+    },
+    "category": "text",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 1,
+    "wall_s": 7.16852,
+    "stage_durations_s": {
+     "prompt": 1.5e-05,
+     "generate": 6.04804,
+     "extract": 0.000135,
+     "sandbox": 1.098306,
+     "evaluate": 0.018536,
+     "reward": 2.2e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 6.0423248,
+    "generation_tokens_per_s": 31.71229347614917,
+    "prompt_tokens": 301,
+    "completion_tokens": 145,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 1.0967,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c4d50e-9d6a471cc35e",
+   "run_id": "run-1a283c4d50e-12d0c986f81d",
+   "timestamp": 1797507051.790581,
+   "id": 118
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "seeded-stars",
+   "repetition": 0,
+   "metrics": {
+    "reward": 1.0,
+    "passed": true,
+    "components": {
+     "executed": 1.0,
+     "checks": 1.0,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93101
+    },
+    "category": "random",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 3,
+    "wall_s": 25.241629,
+    "stage_durations_s": {
+     "prompt": 3.2e-05,
+     "generate": 9.075913,
+     "extract": 0.000206,
+     "sandbox": 0.698962,
+     "evaluate": 0.033034,
+     "reward": 1.7e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 9.057880500000001,
+    "generation_tokens_per_s": 30.69723197083903,
+    "prompt_tokens": 345,
+    "completion_tokens": 262,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6899,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c52d54-f2c21ac3d95a",
+   "run_id": "run-1a283c4f10f-6fc4325fd293",
+   "timestamp": 1797507077.0327241,
+   "id": 119
+  },
+  {
+   "experiment_id": "exp-1a283c048db-ff664e9fc8e2",
+   "task_id": "smiley",
+   "repetition": 0,
+   "metrics": {
+    "reward": 0.85,
+    "passed": false,
+    "components": {
+     "executed": 1.0,
+     "checks": 0.6666666666666666,
+     "visual": 1.0,
+     "safety": 1.0,
+     "efficiency": 0.93497
+    },
+    "category": "composite",
+    "task_weight": 1.0,
+    "seed": 0,
+    "candidates": 4,
+    "wall_s": 39.400007,
+    "stage_durations_s": {
+     "prompt": 3.7e-05,
+     "generate": 11.857478,
+     "extract": 0.000177,
+     "sandbox": 0.660764,
+     "evaluate": 0.033141,
+     "reward": 1.6e-05
+    },
+    "model": "qwen2.5-coder:1.5b",
+    "provider": "ollama",
+    "generation_s": 11.826573600000001,
+    "generation_tokens_per_s": 30.43030982011337,
+    "prompt_tokens": 385,
+    "completion_tokens": 340,
+    "sandbox_ok": true,
+    "sandbox_duration_s": 0.6503,
+    "sandbox_timed_out": false,
+    "error": null
+   },
+   "candidate_id": "cand-1a283c598c0-226e123d1640",
+   "run_id": "run-1a283c553a9-c8d83855ead9",
+   "timestamp": 1797507116.4330735,
+   "id": 120
+  }
+ ]
+}

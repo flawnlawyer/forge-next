@@ -97,7 +97,7 @@ decisions in [docs/adr/](docs/adr/), per-module notes in [docs/modules/](docs/mo
 | Job Object CPU-time cap 1.0 s | stopped at 1.000–1.016 CPU-s | `evidence/resources/` |
 | Job Object memory cap | allocation fails at the cap | `evidence/resources/` |
 
-No model-quality benchmark results exist yet; see [BENCHMARKS.md](BENCHMARKS.md).
+| canvas-basic (24 tasks), qwen2.5-coder:1.5b, single / best-of-4 / refine | pass rate 0.708 / 0.792 / 0.792; no task regressed; improvement not statistically significant at n=24 | [BENCHMARKS.md](BENCHMARKS.md) |
 FORGE makes **no** efficiency claims relative to other systems.
 
 ## Documentation
