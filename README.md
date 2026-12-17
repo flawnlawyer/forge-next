@@ -11,7 +11,7 @@ prompt → local model (Ollama) → code extraction → sandboxed Chromium (Job 
        → screenshot artifact → evaluation → reward → optimisation (best-of-N / refine / bandit)
 ```
 
-Status: **0.1.0rc1 — release candidate in progress.** See [CHANGELOG.md](CHANGELOG.md) and
+Status: **0.1.0rc1 — release candidate.** See [CHANGELOG.md](CHANGELOG.md) and
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) for what is verified.
 
 ## Why
@@ -63,8 +63,14 @@ with open_forge() as f:
     print(run.best.reward, run.best.sandbox.screenshot.path)
 ```
 
+Add `--out DIR` to save the generated `.js` and the `.png` screenshot.
+
 Run fully offline without a model (deterministic, labelled `scripted`):
 `FORGE_MODELS_PROVIDER=scripted forge run "draw a red square"`.
+
+Scoring note: a free-text prompt has no task checks, so its reward only says the code ran,
+stayed inside the sandbox and drew something non-blank. Precise scores need a task with checks
+(`forge run --task task.json`, or the benchmark suites).
 
 ## Architecture
 
