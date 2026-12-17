@@ -53,3 +53,17 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - CR-01..CR-07: contract serialisation/validation and registry loading defects.
 - Whole-tree memory cap (`job_memory_bytes`) was not applied by the Job Object backend.
 - Ollama `unload` returned before the runner exited.
+- Pipeline scored retryable admission denials as reward 0 (invalidated one benchmark run; see
+  `evidence/incidents/`); it now waits, bounded and cancellable.
+- E5: non-string/nested secret values were not redacted. E9: sandbox worker environment is now an
+  allowlist. P2-1: client-mode `run_task` now runs in the lock holder, keeping one budget per home.
+
+### Known issues (open, low severity — see docs/reviews/early-findings.md)
+- P2-2: a sandbox memory-cap hit is reported as a generic failure, not `resource_exhausted`.
+- P2-3: sandbox requests can overrun `timeout_s` by up to ~2.5 s (host grace + worker restart).
+- E7/E8: fallback to an unlimited worker or a disabled Chromium OS sandbox is recorded per request
+  but not surfaced in `health()`; no `require_limits` switch yet.
+- E3: `Store.list_runs(job_id=...)` is used but not in the protocol. E4: `wait(timeout=None)` can
+  block indefinitely. E10: the sandbox ignores most of an injected `limiter`. E11: Linux peak memory
+  covers only the process-group leader.
+- Separate FORGE homes have separate budgets; Linux paths are untested on a real host; CI has not run.
