@@ -124,7 +124,7 @@ composition, and measurements of what it actually enforces.</p>
 Q4_K_M model on the CPU.</p>
 <p><b>Prior work by the first author.</b> Project 69 [25, 26] argues, for AI governance, that
 constraints should be enforced as architectural invariants rather than filters applied afterwards.
-FORGE applies the same principle to execution limits (§7).</p>
+FORGE applies the same principle to execution limits (§6).</p>
 
 <h2>3&nbsp;&nbsp;Design</h2>
 <h3>3.1&nbsp;&nbsp;Principles and structure</h3>
@@ -374,19 +374,7 @@ kept in the repository as an incident record and is not quoted anywhere as a res
 because it is exactly the failure that resource-aware systems invite: a scheduler doing the right
 thing can still corrupt measurements if the layer above it misreads its signal.</p>
 
-<h2>6&nbsp;&nbsp;Is GRPO feasible on this machine?</h2>
-<p>Every number in this section is an estimate, computed from stated assumptions rather than
-measured. For Qwen2.5 models with sequences of about 812 tokens, groups of eight completions and
-LoRA rank 16, the arithmetic gives roughly 3.6–4.5 GB for a 0.5B model and 6.0–7.9 GB for a 1.5B
-model; a full fine-tune of the 1.5B model would exceed 24 GB. Memory is therefore not the binding
-constraint for LoRA. Time is. Assuming a sustained 100 GFLOP/s on this CPU (a plausible range is
-50–300), one GRPO step takes about 4.6 minutes for 0.5B and 13.7 minutes for 1.5B, so a minimal
-300-step run takes about 23 and 68 hours respectively. By contrast, best-of-4 measured 15.4 s per
-task in §5.4, with no upfront investment. We therefore do not train. FORGE exports every run as reward-scored
-groups, so that training can be evaluated later if measured inference-time strategies plateau on a
-larger, held-out task set.</p>
-
-<h2>7&nbsp;&nbsp;Discussion</h2>
+<h2>6&nbsp;&nbsp;Discussion</h2>
 <p><b>Constraints as architecture.</b> Project 69 [25, 26] argues, in a governance setting, for
 invariants embedded in the architecture over filters applied afterwards; its second phase reports
 that keyword-level risk scoring is bypassed by legitimate-context framing, and that structural
@@ -402,7 +390,7 @@ canvas tasks on the first attempt. They do not show that best-of-N or refinement
 in general, and we make no claim that FORGE is more efficient than other systems; no controlled
 comparison was run.</p>
 
-<h2>8&nbsp;&nbsp;Limitations</h2>
+<h2>7&nbsp;&nbsp;Limitations</h2>
 <ul>
 <li>One model, one 24-task synthetic suite, one machine. The suite favours precise, checkable
 drawings and does not represent general programming.</li>
@@ -421,7 +409,7 @@ failure rather than resource exhaustion, and a request can overrun its timeout b
 2.5 s while the worker is killed and restarted.</li>
 </ul>
 
-<h2>9&nbsp;&nbsp;Conclusion</h2>
+<h2>8&nbsp;&nbsp;Conclusion</h2>
 <p>FORGE shows that generating, isolating, executing and scoring model-written code can be done
 entirely on an ordinary laptop CPU, with hard limits that were measured rather than assumed. The
 most useful lessons were empirical: the operating system's obvious CPU-time limit did not work, a
@@ -439,6 +427,20 @@ from the committed result files by a script in the repository.</p>
 <p>Implementation and drafting were assisted by AI coding tools (Claude, Anthropic). The authors
 made all design decisions, ran and verified every measurement, and take responsibility for all
 claims.</p>
+
+<h2>Appendix A&nbsp;&nbsp;Back-of-envelope: is GRPO training practical on this machine?</h2>
+<p>Nothing in this appendix was measured; it is arithmetic from stated assumptions, recorded so that a
+later measurement can confirm or refute it. Assumptions: Qwen2.5 at 0.5B and 1.5B parameters,
+sequences of about 812 tokens, groups of eight completions, LoRA rank 16, no KL penalty (β = 0, so
+no reference-model pass), and a sustained 100 GFLOP/s on this CPU, with 50–300 GFLOP/s as a plausible
+range. Under these assumptions a LoRA step needs roughly 3.6–4.5 GB for 0.5B and 6.0–7.9 GB for 1.5B,
+while a full fine-tune of 1.5B would exceed 24 GB; the 152k-token vocabulary makes the logits alone
+about 0.93 GB per sequence. One GRPO step would take about 4.6 min (0.5B) or 13.7 min (1.5B), so a
+minimal 300-step run would take roughly 23 or 68 hours. Memory is therefore not the obstacle for LoRA;
+time is. We do not train. FORGE exports every optimisation run as reward-scored groups, so the
+question can be revisited once a single measured training step calibrates the throughput assumption,
+and once inference-time strategies are shown to plateau on a larger task set. The full derivation is
+in <code>docs/research/GRPO_FEASIBILITY.md</code>.</p>
 
 <h2>References</h2>
 <ol class="refs">
