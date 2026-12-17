@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="forge-token" content="__FORGE_TOKEN__">
+<title>FORGE dashboard</title>
+<style nonce="__FORGE_NONCE__">
+:root { --bg:#f6f7f9; --panel:#fff; --ink:#1d2330; --muted:#6b7385; --line:#e2e5ea; --ok:#1f8a4c; --bad:#c0392b;
+        --warn:#b7791f; --s1:#2f6fdf; --s2:#d9772b; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#14171c; --panel:#1c2027; --ink:#e6e9ef; --muted:#9aa3b2; --line:#2c323c; --s1:#6d9cf2; --s2:#f0a066; }
+}
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+header { display:flex; align-items:baseline; gap:16px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
+header h1 { font-size:18px; margin:0; }
+header .meta { color:var(--muted); font-size:12px; }
+main { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:14px; padding:14px 20px; }
+section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; min-width:0; }
+section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 8px; }
+section.wide { grid-column:1 / -1; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; }
+th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; }
+td.num { text-align:right; font-variant-numeric:tabular-nums; }
+tr.sel { background:rgba(47,111,223,.08); }
+tr.click { cursor:pointer; }
+.ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); } .muted { color:var(--muted); }
+.pill { display:inline-block; padding:0 6px; border-radius:9px; border:1px solid var(--line); font-size:11.5px; }
+button { font:inherit; font-size:12px; padding:2px 8px; border-radius:5px; border:1px solid var(--line); background:var(--panel); color:var(--ink); cursor:pointer; }
+button:hover { border-color:var(--muted); }
+canvas { width:100%; height:140px; display:block; }
+.legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-top:4px; }
+.sw { display:inline-block; width:10px; height:3px; vertical-align:middle; margin-right:4px; }
+.stats { display:flex; flex-wrap:wrap; gap:18px; margin-bottom:6px; }
+.stat b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+.stat span { font-size:11.5px; color:var(--muted); }
+#events { font:12px/1.35 ui-monospace, Consolas, monospace; max-height:280px; overflow:auto; white-space:pre-wrap; margin:0; }
+#detail img { max-width:256px; border:1px solid var(--line); image-rendering:pixelated; }
+.bar { height:8px; background:var(--s1); border-radius:2px; }
+.kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; font-size:12.5px; }
+.kv div:nth-child(odd) { color:var(--muted); }
+#err { color:var(--bad); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FORGE</h1>
+  <span class="meta" id="version"></span>
+  <span class="meta" id="updated"></span>
+  <span id="err"></span>
+</header>
+<main>
+  <section id="p-health"><h2>System health</h2><table id="health"></table></section>
+  <section id="p-resources"><h2>Resource consumption (live)</h2>
+    <div class="stats" id="resstats"></div>
+    <canvas id="reschart" width="800" height="140" aria-label="CPU and memory load over time"></canvas>
+    <div class="legend"><span><i class="sw" id="sw1"></i>CPU busy %</span><span><i class="sw" id="sw2"></i>Memory load %</span></div>
+  </section>
+  <section id="p-jobs" class="wide"><h2>Active jobs</h2><table id="jobs"></table></section>
+  <section id="p-runs" class="wide"><h2>Execution history</h2><table id="runs"></table></section>
+  <section id="p-eval"><h2>Evaluation results</h2><div id="detail" class="muted">Select a run in the history.</div></section>
+  <section id="p-models"><h2>Model configuration</h2><div id="modelcfg"></div><table id="models"></table></section>
+  <section id="p-bench" class="wide"><h2>Benchmark comparison</h2>
+    <div class="muted" id="benchhint">Tick two experiments to compare their summaries.</div>
+    <table id="exps"></table><table id="compare"></table></section>
+  <section id="p-events" class="wide"><h2>Logs / events</h2><pre id="events"></pre></section>
+</main>
+<script nonce="__FORGE_NONCE__">
+"use strict";
+(function () {
+  const TOKEN = document.querySelector('meta[name="forge-token"]').content;
+  const HEX64 = /^[0-9a-f]{64}$/;
+  const ACTIVE = ["pending", "queued", "running", "interrupted"];
+  let selectedRun = null, lastEvent = 0, compareIds = [];
+
+  function el(tag, props, kids) {
+    const n = document.createElement(tag);
+    if (props) for (const k in props) {
+      if (k === "text") n.textContent = props[k];
+      else if (k === "cls") n.className = props[k];
+      else if (k === "on") for (const ev in props.on) n.addEventListener(ev, props.on[ev]);
+      else n.setAttribute(k, props[k]);
+    }
+    (kids || []).forEach(c => n.appendChild(typeof c === "string" ? document.createTextNode(c) : c));
+    return n;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  function fmtTime(ts) { return ts ? new Date(ts * 1000).toLocaleTimeString() : ""; }
+  function fmtNum(v, d) { return (v === null || v === undefined) ? "–" : Number(v).toFixed(d === undefined ? 3 : d); }
+  function fmtBytes(b) {
+    if (b === null || b === undefined) return "–";
+    const u = ["B", "KiB", "MiB", "GiB", "TiB"]; let i = 0;
+    while (Math.abs(b) >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return b.toFixed(i ? 1 : 0) + " " + u[i];
+  }
+  function table(node, cols, rows, opts) {
+    clear(node);
+    node.appendChild(el("tr", null, cols.map(c => el("th", {text: c[0]}))));
+    if (!rows.length) { node.appendChild(el("tr", null, [el("td", {text: "(none)", cls: "muted", colspan: String(cols.length)})])); return; }
+    rows.forEach(r => {
+      const tr = el("tr");
+      cols.forEach(c => {
+        const v = c[1](r);
+        const td = el("td", c[2] ? {cls: c[2]} : null);
+        if (v instanceof Node) td.appendChild(v); else td.textContent = v === null || v === undefined ? "" : String(v);
+        tr.appendChild(td);
+      });
+      if (opts && opts.row) opts.row(tr, r);
+      node.appendChild(tr);
+    });
+  }
+  async function api(path, init) {
+    const r = await fetch(path, Object.assign({credentials: "same-origin", cache: "no-store"}, init || {}));
+    const body = await r.json();
+    if (!r.ok) throw new Error((body.error && body.error.message) || r.statusText);
+    return body;
+  }
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  async function loadHealth() {
+    const h = await api("/api/health");
+    const comps = ["storage", "resources", "models", "sandbox", "evaluation", "optimize", "runtime"];
+    table(document.getElementById("health"), [
+      ["Component", c => c],
+      ["Status", c => el("span", {cls: h[c].ok ? "ok" : "bad", text: h[c].ok ? "ok" : "unavailable"})],
+      ["Detail", c => h[c].error || summarize(h[c].details)]], comps);
+    const o = h.overall.details;
+    document.getElementById("version").textContent = "v" + o.version + " · contract " + o.contract;
+  }
+  function summarize(d) {
+    if (!d) return "";
+    return Object.keys(d).filter(k => typeof d[k] !== "object").slice(0, 4).map(k => k + "=" + d[k]).join("  ");
+  }
+
+  async function loadResources() {
+    const [now, hist] = await Promise.all([api("/api/resources"), api("/api/resources/history?limit=300")]);
+    const s = now.snapshot, b = now.budget;
+    const stats = clear(document.getElementById("resstats"));
+    [["CPU busy", fmtNum(s.cpu_busy_pct, 1) + " %"], ["Mem available", fmtBytes(s.mem_available)],
+     ["Mem load", fmtNum(s.mem_load_pct, 1) + " %"], ["FORGE RSS", fmtBytes(s.process_rss)],
+     ["Concurrency", String(b.max_concurrency)], ["Source", s.source || "–"]]
+      .forEach(([k, v]) => stats.appendChild(el("div", {cls: "stat"}, [el("b", {text: v}), el("span", {text: k})])));
+    drawChart(hist);
+  }
+  function drawChart(hist) {
+    const c = document.getElementById("reschart"), g = c.getContext("2d");
+    const w = c.width, h = c.height, pad = 22;
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.lineWidth = 1;
+    [0, 50, 100].forEach(p => {
+      const y = h - pad - (h - 2 * pad) * p / 100;
+      g.beginPath(); g.moveTo(pad + 8, y); g.lineTo(w, y); g.stroke(); g.fillText(String(p), 0, y + 4);
+    });
+    if (hist.length < 2) { g.fillText("waiting for telemetry samples…", pad + 14, h / 2); return; }
+    const t0 = hist[0].timestamp, t1 = hist[hist.length - 1].timestamp || t0 + 1;
+    [["cpu_busy_pct", "--s1"], ["mem_load_pct", "--s2"]].forEach(([key, color]) => {
+      g.strokeStyle = css(color); g.lineWidth = 2; g.beginPath(); let started = false;
+      hist.forEach(s => {
+        if (s[key] === null || s[key] === undefined) return;
+        const x = pad + 8 + (w - pad - 8) * (s.timestamp - t0) / Math.max(1e-9, t1 - t0);
+        const y = h - pad - (h - 2 * pad) * Math.min(100, Math.max(0, s[key])) / 100;
+        if (!started) { g.moveTo(x, y); started = true; } else g.lineTo(x, y);
+      });
+      g.stroke();
+    });
+  }
+
+  async function cancelJob(id) {
+    try { await api("/api/jobs/" + encodeURIComponent(id) + "/cancel", {method: "POST", headers: {"X-Forge-Token": TOKEN}}); }
+    catch (e) { showErr(e); }
+    refresh();
+  }
+  async function loadJobs() {
+    const jobs = await api("/api/jobs?limit=100");
+    const active = jobs.filter(j => ACTIVE.indexOf(j.state) >= 0);
+    const shown = active.concat(jobs.filter(j => ACTIVE.indexOf(j.state) < 0).slice(0, 8));
+    table(document.getElementById("jobs"), [
+      ["Job", j => j.id], ["Kind", j => j.spec.kind], ["Name", j => j.spec.name],
+      ["State", j => el("span", {cls: "pill " + (j.state === "failed" ? "bad" : j.state === "succeeded" ? "ok" : "warn"), text: j.state})],
+      ["Prio", j => j.spec.priority, "num"], ["Attempts", j => j.attempts, "num"],
+      ["Progress", j => Math.round(j.progress * 100) + "%", "num"], ["Created", j => fmtTime(j.created_at)],
+      ["Error", j => j.error ? j.error.code + ": " + j.error.message : ""],
+      ["", j => ACTIVE.indexOf(j.state) >= 0 && !j.cancel_requested
+        ? el("button", {text: "Cancel", on: {click: () => cancelJob(j.id)}}) : (j.cancel_requested && !["cancelled"].includes(j.state) ? "cancelling…" : "")]],
+      shown);
+  }
+
+  async function loadRuns() {
+    const runs = await api("/api/runs?limit=50");
+    table(document.getElementById("runs"), [
+      ["Run", r => r.id], ["Task", r => r.prompt], ["Strategy", r => r.strategy], ["Model", r => r.model || ""],
+      ["Cands", r => r.candidates, "num"], ["Best reward", r => fmtNum(r.best_reward), "num"],
+      ["Finished", r => fmtTime(r.finished_at)], ["", r => r.cancelled ? "cancelled" : ""]],
+      runs, {row: (tr, r) => { tr.className = "click" + (r.id === selectedRun ? " sel" : "");
+                               tr.addEventListener("click", () => { selectedRun = r.id; loadDetail(); loadRuns(); }); }});
+  }
+  async function loadDetail() {
+    if (!selectedRun) return;
+    const run = await api("/api/runs/" + encodeURIComponent(selectedRun));
+    const d = clear(document.getElementById("detail")); d.className = "";
+    d.appendChild(el("div", {cls: "kv"}, [el("div", {text: "Run"}), el("div", {text: run.id}),
+      el("div", {text: "Prompt"}), el("div", {text: run.task.prompt}),
+      el("div", {text: "Best"}), el("div", {text: run.best_id || "–"})]));
+    const t = el("table");
+    const comps = new Set();
+    run.candidates.forEach(c => c.evaluation && Object.keys(c.evaluation.components).forEach(k => comps.add(k)));
+    const keys = Array.from(comps).sort();
+    table(t, [["Candidate", c => c.id + (c.id === run.best_id ? " ★" : "")], ["Reward", c => fmtNum(c.evaluation ? c.evaluation.score : 0), "num"]]
+      .concat(keys.map(k => [k, c => fmtNum(c.evaluation ? c.evaluation.components[k] : null, 2), "num"])), run.candidates);
+    d.appendChild(t);
+    const best = run.candidates.find(c => c.id === run.best_id);
+    const shot = best && best.sandbox && best.sandbox.screenshot ? best.sandbox.screenshot.id : null;
+    if (shot && HEX64.test(shot)) d.appendChild(el("img", {src: "/artifacts/" + shot, alt: "screenshot of best candidate"}));
+  }
+
+  async function loadModels() {
+    const m = await api("/api/models");
+    const kv = clear(document.getElementById("modelcfg")); kv.className = "kv";
+    [["Provider", m.provider], ["Default model", m.default_model], ["Endpoint", m.ollama_url], ["Temperature", m.temperature],
+     ["Max tokens", m.max_tokens], ["Threads", m.num_threads === null ? "governor" : m.num_threads],
+     ["Strategy", m.strategy + " (budget " + m.budget + ")"]].forEach(([k, v]) => {
+      kv.appendChild(el("div", {text: k})); kv.appendChild(el("div", {text: String(v)}));
+    });
+    if (m.error) { kv.appendChild(el("div", {text: "Status"})); kv.appendChild(el("div", {cls: "bad", text: m.error})); }
+    table(document.getElementById("models"), [["Model", x => x.name], ["Params", x => x.parameter_size],
+      ["Quant", x => x.quantization], ["Size", x => fmtBytes(x.size_bytes), "num"], ["Loaded", x => x.loaded ? "yes" : ""]], m.models);
+  }
+
+  async function loadExperiments() {
+    const exps = await api("/api/experiments?limit=50");
+    table(document.getElementById("exps"), [
+      ["", x => { const cb = el("input", {type: "checkbox"}); cb.checked = compareIds.includes(x.id);
+                  cb.addEventListener("change", () => toggleCompare(x.id, cb.checked)); return cb; }],
+      ["Experiment", x => x.id], ["Name", x => x.name], ["Dataset", x => x.dataset + (x.dataset_version ? "@" + x.dataset_version : "")],
+      ["Status", x => x.status], ["Reps", x => x.repetitions, "num"],
+      ["Simulated", x => x.is_simulated ? el("span", {cls: "warn", text: "SIMULATED"}) : ""], ["Created", x => fmtTime(x.created_at)]], exps);
+    renderCompare(exps);
+  }
+  function toggleCompare(id, on) {
+    compareIds = compareIds.filter(x => x !== id);
+    if (on) compareIds.push(id);
+    compareIds = compareIds.slice(-2);
+    loadExperiments();
+  }
+  function flatten(o, prefix, out) {
+    for (const k in o) {
+      const v = o[k], key = prefix ? prefix + "." + k : k;
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) flatten(v, key, out);
+      else if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") out[key] = v;
+    }
+    return out;
+  }
+  function renderCompare(exps) {
+    const node = document.getElementById("compare");
+    const sel = compareIds.map(id => exps.find(x => x.id === id)).filter(Boolean);
+    if (sel.length < 2) { clear(node); return; }
+    const a = flatten(sel[0].summary, "", {}), b = flatten(sel[1].summary, "", {});
+    const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b)))).sort();
+    table(node, [["Metric", k => k], [sel[0].name + " (" + sel[0].id.slice(-6) + ")", k => show(a[k]), "num"],
+      [sel[1].name + " (" + sel[1].id.slice(-6) + ")", k => show(b[k]), "num"],
+      ["Δ (b − a)", k => typeof a[k] === "number" && typeof b[k] === "number" ? fmtNum(b[k] - a[k]) : "", "num"]], keys);
+  }
+  function show(v) { return typeof v === "number" ? fmtNum(v) : (v === undefined ? "–" : String(v)); }
+
+  async function loadEvents() {
+    const evs = await api("/api/events?since=" + lastEvent + "&limit=200");
+    const pre = document.getElementById("events");
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+    evs.forEach(e => {
+      lastEvent = Math.max(lastEvent, e.id || 0);
+      const line = el("div", {cls: e.level === "error" ? "bad" : e.level === "warning" ? "warn" : ""});
+      line.textContent = fmtTime(e.timestamp) + "  " + e.kind.padEnd(18) + " " + (e.job_id || e.run_id || "-") + "  " + JSON.stringify(e.data).slice(0, 240);
+      pre.appendChild(line);
+    });
+    while (pre.childNodes.length > 1000) pre.removeChild(pre.firstChild);
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  }
+
+  function showErr(e) { document.getElementById("err").textContent = e ? String(e.message || e) : ""; }
+  let busy = false;
+  async function refresh() {
+    if (busy) return; busy = true;
+    try {
+      await Promise.all([loadHealth(), loadResources(), loadJobs(), loadRuns(), loadEvents()]);
+      document.getElementById("updated").textContent = "updated " + new Date().toLocaleTimeString();
+      showErr(null);
+    } catch (e) { showErr(e); } finally { busy = false; }
+  }
+  document.getElementById("sw1").style.background = css("--s1");
+  document.getElementById("sw2").style.background = css("--s2");
+  refresh(); loadModels().catch(showErr); loadExperiments().catch(showErr);
+  setInterval(refresh, 2000);
+  setInterval(() => { loadModels().catch(showErr); loadExperiments().catch(showErr); if (selectedRun) loadDetail().catch(showErr); }, 10000);
+})();
+</script>
+</body>
+</html>
