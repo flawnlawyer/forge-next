@@ -143,7 +143,7 @@ def test_cpu_budget_denial_and_oversize_alone():
     assert not b.admitted and "cpu" in b.reason
     g.release(a.ticket)
     big = g.admit(req(cpu=8.0))  # alone: admitted, clamped
-    assert big.admitted and big.degraded and big.adjustments["num_threads"] >= 1
+    assert big.admitted and big.degraded and big.adjustments["num_threads"] == g.recommended_threads()
 
 
 def test_memory_denials():
@@ -187,8 +187,13 @@ def test_pressure_levels_degrade_and_deny():
     assert g.pressure() == "normal"
     mon.available = int(1.5 * GiB)     # < 2 x min_free
     assert g.pressure() == "elevated"
+    threads = g.recommended_threads()
     d = g.admit(req(mem_mib=128))
-    assert d.admitted and d.degraded and d.adjustments["num_threads"] == max(1, g.recommended_threads() // 2)
+    assert d.admitted and d.degraded
+    assert "num_threads" not in d.adjustments and d.adjustments["max_parallel"] == 1
+    assert g.recommended_threads() == threads   # stable under pressure
+    d2 = g.admit(req(mem_mib=128))                # deferred while another job runs
+    assert not d2.admitted and "elevated" in d2.reason and d2.retry_after_s
     g.release(d.ticket)
     mon.available = int(0.5 * GiB)     # < min_free
     assert g.pressure() == "critical"
@@ -270,3 +275,13 @@ def test_thread_safety_concurrent_admits():
     assert state["max"] <= 3 and state["browser_max"] <= 1
     assert g.outstanding()["count"] == 0
     assert g.stats["admitted"] == g.stats["released"] == state["admitted"]
+
+
+def test_recommended_threads_independent_of_load():
+    mon = FakeMonitor(physical=6)
+    g = Governor(mon, budget(max_cpu_cores=None))
+    values = set()
+    for avail, load in ((12 * GiB, 20.0), (int(1.5 * GiB), 90.0), (int(0.5 * GiB), 97.0)):
+        mon.available, mon.load = avail, load
+        values.add(g.recommended_threads())
+    assert values == {5}

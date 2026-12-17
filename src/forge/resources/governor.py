@@ -18,8 +18,15 @@ cannot over-commit):
 
 Pressure levels (from the snapshot): ``critical`` if available < min_free or load >= 95 %;
 ``elevated`` if available < 2 x min_free or load >= 85 %; otherwise ``normal``. Under
-``elevated`` pressure requests are admitted ``degraded`` with
-``adjustments={"num_threads": max(1, recommended_threads() // 2)}``.
+``elevated`` pressure work is serialised: a request is deferred (denied, retry in 1 s) while
+anything else runs, and admitted alone with ``degraded=True`` and
+``adjustments={"pressure": "elevated", "max_parallel": 1}``.
+
+Thread counts are STABLE: ``recommended_threads()`` = physical cores - ``reserved_cores``
+(default 1), capped by ``max_cpu_cores``, >= 1, computed once from hardware. It never follows
+momentary load, because changing Ollama's ``num_thread`` between requests restarts the model
+runner (A3 measured 1.4-2.3 s cold loads on this machine). The only ``num_threads`` adjustment
+the governor ever emits is that same stable value (for an over-sized CPU request run alone).
 """
 from __future__ import annotations
 
@@ -98,7 +105,9 @@ class Governor:
         return pressure_level(self._snapshot(), int(self.budget.min_free_memory_bytes))
 
     def recommended_threads(self) -> int:
-        """Physical cores minus reserved cores, capped by ``max_cpu_cores``; always >= 1."""
+        """Stable: physical cores minus reserved cores, capped by ``max_cpu_cores``; >= 1.
+
+        Derived from hardware and budget only, never from current load (see module doc)."""
         n = self._physical_cores() - self.reserved_cores
         if self.budget.max_cpu_cores is not None:
             n = min(n, int(self.budget.max_cpu_cores))
@@ -187,10 +196,15 @@ class Governor:
                                                                     request.memory_bytes,
                                                                     b.min_free_memory_bytes), retry)
             if level == ELEVATED:
+                # Degrade by deferral, never by changing thread counts (changing Ollama's
+                # num_thread restarts its runner: 1.4-2.3 s cold load measured by A3).
+                if res:
+                    return self._deny("elevated memory pressure: deferring until %d running job(s) "
+                                      "finish" % len(res), RETRY_BUSY_S)
                 degraded = True
-                adjustments["num_threads"] = max(1, min(adjustments.get("num_threads", 1 << 30),
-                                                        self.recommended_threads() // 2))
-                reasons.append("elevated memory pressure")
+                adjustments["pressure"] = ELEVATED
+                adjustments["max_parallel"] = 1
+                reasons.append("elevated memory pressure: running alone")
 
             ticket = "adm-" + uuid.uuid4().hex[:16]
             self._res[ticket] = _Reservation(ticket, request, self._clock(), degraded)
