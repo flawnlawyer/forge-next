@@ -1,0 +1,5 @@
+{
+ "_comment": "Pinned content hashes per suite version. Changing a suite's content requires a NEW version entry; never edit an existing one.",
+ "smoke": {"1.0.0": "591a001fa38f1743599831dd02a2199f69ba1c21fb68633c3751746bba485995"},
+ "canvas-basic": {"1.0.0": "f130b4e2f715a2f4ec0d91cb5bc2e652ba615417eb62128b8f905f348d80c7b5"}
+}

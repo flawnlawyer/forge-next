@@ -1,0 +1,684 @@
+{
+ "format": 1,
+ "name": "canvas-basic",
+ "version": "1.0.0",
+ "description": "24 deterministic 2D-canvas tasks of graded difficulty (tag difficulty:1..4): fills, shapes, gradients, patterns, charts, curves, text, alpha compositing and seeded randomness. Checks probe pixels away from edges; every task has a hand-written reference solution.",
+ "defaults": {
+  "width": 256,
+  "height": 256,
+  "timeout_s": 10.0
+ },
+ "tasks": [
+  {
+   "id": "solid-fill",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the entire canvas with the colour #1e90ff. Draw nothing else.",
+   "category": "fill",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-30)<=10&&Math.abs(p[1]-144)<=10&&Math.abs(p[2]-255)<=10)(__forge.pixel(2,2))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-30)<=10&&Math.abs(p[1]-144)<=10&&Math.abs(p[2]-255)<=10)(__forge.pixel(128,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-30)<=10&&Math.abs(p[1]-144)<=10&&Math.abs(p[2]-255)<=10)(__forge.pixel(253,253))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-30)<=10&&Math.abs(p[1]-144)<=10&&Math.abs(p[2]-255)<=10)(__forge.pixel(253,2))",
+    "(f=>f>=0.97&&f<=1.0)(__forge.colorFraction('#1e90ff',24))"
+   ],
+   "visual": {
+    "non_blank": false,
+    "min_distinct_colors": 1,
+    "dominant_colors": [
+     "#1e90ff"
+    ],
+    "min_color_coverage": 0.5
+   },
+   "tags": [
+    "difficulty:1"
+   ]
+  },
+  {
+   "id": "vertical-split",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the left half (x < 128) with #ff0000 and the right half (x >= 128) with #0000ff.",
+   "category": "fill",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(10,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(120,10))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(136,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(250,250))",
+    "(f=>f>=0.45&&f<=0.55)(__forge.colorFraction('#ff0000',24))",
+    "(f=>f>=0.45&&f<=0.55)(__forge.colorFraction('#0000ff',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#ff0000",
+     "#0000ff"
+    ],
+    "min_color_coverage": 0.3
+   },
+   "tags": [
+    "difficulty:1"
+   ]
+  },
+  {
+   "id": "quadrants",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Split the canvas into four 128x128 quadrants and fill them: top-left #ff0000, top-right #00ff00, bottom-left #0000ff, bottom-right #ffff00.",
+   "category": "fill",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(64,64))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(192,64))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(64,192))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(192,192))",
+    "(f=>f>=0.22&&f<=0.28)(__forge.colorFraction('#ff0000',24))",
+    "(f=>f>=0.22&&f<=0.28)(__forge.colorFraction('#ffff00',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 4,
+    "dominant_colors": [
+     "#ff0000",
+     "#00ff00",
+     "#0000ff",
+     "#ffff00"
+    ],
+    "min_color_coverage": 0.15
+   },
+   "tags": [
+    "difficulty:1"
+   ]
+  },
+  {
+   "id": "flag-stripes",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (300x180 pixels) using its 2D context. Draw three horizontal stripes of equal height (60 px each), top to bottom: #000000, #dd0000, #ffce00. They must cover the whole canvas.",
+   "category": "fill",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(150,30))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-221)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(150,90))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-206)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(150,150))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(5,5))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-206)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(295,175))",
+    "(f=>f>=0.31&&f<=0.36)(__forge.colorFraction('#000000',24))",
+    "(f=>f>=0.31&&f<=0.36)(__forge.colorFraction('#dd0000',24))",
+    "(f=>f>=0.31&&f<=0.36)(__forge.colorFraction('#ffce00',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 3,
+    "dominant_colors": [
+     "#000000",
+     "#dd0000",
+     "#ffce00"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:1"
+   ],
+   "width": 300,
+   "height": 180
+  },
+  {
+   "id": "red-square",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white (#ffffff). Draw a filled #ff0000 square, 64 px on each side, whose top-left corner is at (32, 48).",
+   "category": "shapes",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(64,80))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(35,51))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(92,108))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(28,80))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(100,80))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,44))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,116))",
+    "(f=>f>=0.055&&f<=0.07)(__forge.colorFraction('#ff0000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#ff0000",
+     "#ffffff"
+    ],
+    "min_color_coverage": 0.04
+   },
+   "tags": [
+    "difficulty:1"
+   ]
+  },
+  {
+   "id": "centered-circle",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a filled circle of colour #00a000 with radius 80 px centred at (128, 128).",
+   "category": "shapes",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-160)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-160)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(198,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-160)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,58))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-160)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(178,178))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(218,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,38))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(190,190))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(10,10))",
+    "(f=>f>=0.28&&f<=0.33)(__forge.colorFraction('#00a000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#00a000",
+     "#ffffff"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "triangle",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a filled #ffa500 triangle with vertices (128, 20), (20, 236) and (236, 236).",
+   "category": "shapes",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-165)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,164))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-165)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,40))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-165)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,230))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-165)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(40,230))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(40,40))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(216,40))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(25,200))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,246))",
+    "(f=>f>=0.33&&f<=0.38)(__forge.colorFraction('#ffa500',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#ffa500"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "diamond",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a filled #800080 diamond (a square rotated 45 degrees) with vertices (128, 28), (228, 128), (128, 228) and (28, 128).",
+   "category": "shapes",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-128)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-128)<=40)(__forge.pixel(128,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-128)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-128)<=40)(__forge.pixel(128,40))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-128)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-128)<=40)(__forge.pixel(60,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-128)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-128)<=40)(__forge.pixel(200,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(40,40))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(216,216))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,20))",
+    "(f=>f>=0.28&&f<=0.33)(__forge.colorFraction('#800080',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#800080"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "ring-outline",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Stroke (do not fill) a circle of radius 60 centred at (128, 128) with a #0000ff line 6 px wide.",
+   "category": "shapes",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(188,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(68,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(128,68))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(128,188))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=60&&Math.abs(p[1]-0)<=60&&Math.abs(p[2]-255)<=60)(__forge.pixel(170,170))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(200,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,40))",
+    "(f=>f>=0.025&&f<=0.045)(__forge.colorFraction('#0000ff',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#0000ff"
+    ],
+    "min_color_coverage": 0.01
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "horizontal-gradient",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the whole canvas with a horizontal linear gradient from black (#000000) at the left edge to white (#ffffff) at the right edge.",
+   "category": "gradient",
+   "checks": [
+    "(p=>p[3]>=200&&p[0]>=0&&p[0]<=20)(__forge.pixel(1,128))",
+    "(p=>p[3]>=200&&p[0]>=235&&p[0]<=255)(__forge.pixel(254,128))",
+    "(p=>p[3]>=200&&p[0]>=108&&p[0]<=148)(__forge.pixel(128,128))",
+    "(()=>{const a=__forge.pixel(64,128)[0],b=__forge.pixel(128,128)[0],d=__forge.pixel(192,128)[0];return a<b&&b<d})()",
+    "(p=>Math.abs(p[0]-p[1])<=6&&Math.abs(p[1]-p[2])<=6)(__forge.pixel(64,128))",
+    "Math.abs(__forge.pixel(128,5)[0]-__forge.pixel(128,250)[0])<=3"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 8,
+    "dominant_colors": [],
+    "min_color_coverage": 0.01
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "checkerboard-8",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Draw an 8x8 checkerboard that covers the whole canvas with 32x32 px cells. The top-left cell is #000000 and cells alternate between #000000 and #ffffff (fill the white cells explicitly).",
+   "category": "pattern",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(16,16))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(48,16))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(16,48))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(48,48))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(240,240))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(208,240))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-255)<=40)(__forge.pixel(144,112))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=60&&Math.abs(p[1]-0)<=60&&Math.abs(p[2]-0)<=60)(__forge.pixel(31,16))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=60&&Math.abs(p[1]-255)<=60&&Math.abs(p[2]-255)<=60)(__forge.pixel(33,16))",
+    "(f=>f>=0.47&&f<=0.53)(__forge.colorFraction('#000000',24))",
+    "(f=>f>=0.47&&f<=0.53)(__forge.colorFraction('#ffffff',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#000000",
+     "#ffffff"
+    ],
+    "min_color_coverage": 0.3
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "checkerboard-5",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (250x250 pixels) using its 2D context. Draw a 5x5 checkerboard covering the whole canvas (cells 50x50 px). The top-left cell is #c0392b and cells alternate between #c0392b and #f1c40f.",
+   "category": "pattern",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-192)<=40&&Math.abs(p[1]-57)<=40&&Math.abs(p[2]-43)<=40)(__forge.pixel(25,25))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-241)<=40&&Math.abs(p[1]-196)<=40&&Math.abs(p[2]-15)<=40)(__forge.pixel(75,25))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-192)<=40&&Math.abs(p[1]-57)<=40&&Math.abs(p[2]-43)<=40)(__forge.pixel(225,225))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-241)<=40&&Math.abs(p[1]-196)<=40&&Math.abs(p[2]-15)<=40)(__forge.pixel(175,225))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-192)<=40&&Math.abs(p[1]-57)<=40&&Math.abs(p[2]-43)<=40)(__forge.pixel(125,125))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-241)<=40&&Math.abs(p[1]-196)<=40&&Math.abs(p[2]-15)<=40)(__forge.pixel(25,75))",
+    "(f=>f>=0.49&&f<=0.55)(__forge.colorFraction('#c0392b',24))",
+    "(f=>f>=0.45&&f<=0.51)(__forge.colorFraction('#f1c40f',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#c0392b",
+     "#f1c40f"
+    ],
+    "min_color_coverage": 0.3
+   },
+   "tags": [
+    "difficulty:3"
+   ],
+   "width": 250,
+   "height": 250
+  },
+  {
+   "id": "grid-lines",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw black (#000000) grid lines 2 px thick at every multiple of 32 from 32 to 224: vertical line k covers x = k-1 and x = k over the full height, horizontal line k covers y = k-1 and y = k over the full width.",
+   "category": "pattern",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(31,100))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(32,100))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(100,63))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(100,64))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(224,10))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(16,16))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(48,48))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(100,100))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(240,240))",
+    "(f=>f>=0.095&&f<=0.12)(__forge.colorFraction('#000000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#000000",
+     "#ffffff"
+    ],
+    "min_color_coverage": 0.05
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "concentric-rings",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Centred at (128, 128), draw filled circles from largest to smallest: radius 120 #ff0000, radius 90 #ffffff, radius 60 #ff0000, radius 30 #ffffff.",
+   "category": "pattern",
+   "checks": [
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(143,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(173,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(203,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(233,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(253,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,83))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-0)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,23))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(181,181))",
+    "(f=>f>=0.4&&f<=0.46)(__forge.colorFraction('#ff0000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#ff0000",
+     "#ffffff"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:2"
+   ]
+  },
+  {
+   "id": "radial-gradient",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the whole canvas with a radial gradient centred at (128, 128): white (#ffffff) at the centre (radius 0) to black (#000000) at radius 128. Areas beyond radius 128 (the corners) are black.",
+   "category": "gradient",
+   "checks": [
+    "(p=>p[3]>=200&&p[0]>=240&&p[0]<=255)(__forge.pixel(128,128))",
+    "(p=>p[3]>=200&&p[0]>=108&&p[0]<=148)(__forge.pixel(192,128))",
+    "(p=>p[3]>=200&&p[0]>=0&&p[0]<=15)(__forge.pixel(0,0))",
+    "Math.abs(__forge.pixel(64,128)[0]-__forge.pixel(192,128)[0])<=6",
+    "Math.abs(__forge.pixel(128,64)[0]-__forge.pixel(128,192)[0])<=6",
+    "__forge.pixel(160,128)[0]>__forge.pixel(224,128)[0]+40",
+    "(p=>Math.abs(p[0]-p[1])<=6&&Math.abs(p[1]-p[2])<=6)(__forge.pixel(160,128))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 8,
+    "dominant_colors": [],
+    "min_color_coverage": 0.01
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "bar-chart",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a bar chart of the data [30, 80, 55, 100, 20] using filled #4682b4 rectangles: bar i (i = 0..4) is 40 px wide with its left edge at x = 8 + 50*i, its bottom at y = 240, and a height of 2 * value px. Draw nothing else (no axes, labels or borders).",
+   "category": "chart",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-70)<=40&&Math.abs(p[1]-130)<=40&&Math.abs(p[2]-180)<=40)(__forge.pixel(28,184))&&(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(28,176))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-70)<=40&&Math.abs(p[1]-130)<=40&&Math.abs(p[2]-180)<=40)(__forge.pixel(78,84))&&(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(78,76))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-70)<=40&&Math.abs(p[1]-130)<=40&&Math.abs(p[2]-180)<=40)(__forge.pixel(128,134))&&(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,126))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-70)<=40&&Math.abs(p[1]-130)<=40&&Math.abs(p[2]-180)<=40)(__forge.pixel(178,44))&&(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(178,36))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-70)<=40&&Math.abs(p[1]-130)<=40&&Math.abs(p[2]-180)<=40)(__forge.pixel(228,204))&&(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(228,196))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(53,230))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(28,244))",
+    "(f=>f>=0.33&&f<=0.37)(__forge.colorFraction('#4682b4',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#4682b4"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "line-chart",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a black (#000000) polyline 4 px wide through the points (20, 200), (80, 120), (140, 160), (200, 60), (240, 100), in that order. Draw nothing else.",
+   "category": "chart",
+   "checks": [
+    "(()=>{for(let y=158;y<=162;y++)for(let x=48;x<=52;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=138;y<=142;y++)for(let x=108;x<=112;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=108;y<=112;y++)for(let x=168;x<=172;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=78;y<=82;y++)for(let x=218;x<=222;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=57;y<=63;y++)for(let x=197;x<=203;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(50,60))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(200,200))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(140,100))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(5,5))",
+    "(f=>f>=0.004&&f<=0.06)(__forge.colorFraction('#000000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#000000"
+    ],
+    "min_color_coverage": 0.003
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "pie-chart",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a pie chart centred at (128, 128) with radius 100 for the shares [50%, 30%, 20%] in colours #e74c3c, #3498db, #2ecc71. The first slice starts at 12 o'clock and slices proceed clockwise in the given order.",
+   "category": "chart",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-231)<=40&&Math.abs(p[1]-76)<=40&&Math.abs(p[2]-60)<=40)(__forge.pixel(188,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-231)<=40&&Math.abs(p[1]-76)<=40&&Math.abs(p[2]-60)<=40)(__forge.pixel(170,86))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-231)<=40&&Math.abs(p[1]-76)<=40&&Math.abs(p[2]-60)<=40)(__forge.pixel(170,170))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-52)<=40&&Math.abs(p[1]-152)<=40&&Math.abs(p[2]-219)<=40)(__forge.pixel(79,163))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-52)<=40&&Math.abs(p[1]-152)<=40&&Math.abs(p[2]-219)<=40)(__forge.pixel(107,184))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-46)<=40&&Math.abs(p[1]-204)<=40&&Math.abs(p[2]-113)<=40)(__forge.pixel(93,79))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(5,5))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,240))",
+    "(f=>f>=0.22&&f<=0.26)(__forge.colorFraction('#e74c3c',24))",
+    "(f=>f>=0.125&&f<=0.165)(__forge.colorFraction('#3498db',24))",
+    "(f=>f>=0.08&&f<=0.11)(__forge.colorFraction('#2ecc71',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 4,
+    "dominant_colors": [
+     "#e74c3c",
+     "#3498db",
+     "#2ecc71"
+    ],
+    "min_color_coverage": 0.05
+   },
+   "tags": [
+    "difficulty:4"
+   ]
+  },
+  {
+   "id": "sine-wave",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw one period of y = 128 - 80*sin(2*pi*x/256) for x from 0 to 256 as a connected black (#000000) line 3 px wide (sample every x pixel). Draw nothing else.",
+   "category": "curve",
+   "checks": [
+    "(()=>{for(let y=44;y<=52;y++){const p=__forge.pixel(64,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=204;y<=212;y++){const p=__forge.pixel(192,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=124;y<=132;y++){const p=__forge.pixel(128,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=67;y<=76;y++){const p=__forge.pixel(32,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,128))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,208))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(192,48))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(10,240))",
+    "(f=>f>=0.003&&f<=0.06)(__forge.colorFraction('#000000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#000000"
+    ],
+    "min_color_coverage": 0.003
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "alpha-overlap",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a filled #ff0000 rectangle at (32, 32) of size 128x128. Then draw a filled rectangle at (96, 96) of size 128x128 with colour rgba(0, 0, 255, 0.5) on top, using normal (source-over) blending.",
+   "category": "compositing",
+   "checks": [
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=10&&Math.abs(p[1]-0)<=10&&Math.abs(p[2]-0)<=10)(__forge.pixel(64,64))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-127)<=14&&Math.abs(p[1]-0)<=14&&Math.abs(p[2]-128)<=14)(__forge.pixel(128,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-127)<=14&&Math.abs(p[1]-127)<=14&&Math.abs(p[2]-255)<=14)(__forge.pixel(200,200))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(20,20))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(200,64))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,200))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 3,
+    "dominant_colors": [
+     "#ff0000",
+     "#7f7fff",
+     "#7f0080"
+    ],
+    "min_color_coverage": 0.04
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "circle-grid",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a 4x4 grid of filled #008080 circles of radius 20, centred at (32 + 64*i, 32 + 64*j) for i, j = 0..3.",
+   "category": "pattern",
+   "checks": [
+    "(()=>{let k=0;for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=__forge.pixel(i*64+32,j*64+32);if(p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-128)<=40&&Math.abs(p[2]-128)<=40)k++}return k===16})()",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=40&&Math.abs(p[1]-128)<=40&&Math.abs(p[2]-128)<=40)(__forge.pixel(47,32))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,64))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(0,0))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(64,32))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(32,64))",
+    "(f=>f>=0.28&&f<=0.33)(__forge.colorFraction('#008080',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#008080"
+    ],
+    "min_color_coverage": 0.2
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "text-label",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Write the word FORGE in black (#000000), bold 48px sans-serif, horizontally and vertically centred at (128, 128) (textAlign 'center', textBaseline 'middle'). Draw nothing else.",
+   "category": "text",
+   "checks": [
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(5,5))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(250,250))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(5,250))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(250,5))",
+    "(()=>{for(const y of [10,30,50,70,90,170,190,210,230,250])for(let x=0;x<256;x+=2){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return false}return true})()",
+    "(()=>{let l=0,r=0;for(let y=100;y<=156;y+=2)for(let x=0;x<256;x+=2){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100){if(x<128)l++;else r++}}return l>=15&&r>=15})()",
+    "(f=>f>=0.008&&f<=0.2)(__forge.colorFraction('#000000',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#000000"
+    ],
+    "min_color_coverage": 0.005
+   },
+   "tags": [
+    "difficulty:3"
+   ]
+  },
+  {
+   "id": "seeded-stars",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background with #000020. Treat the canvas as a 16x16 grid of 16x16 px cells. Using Math.random, pick exactly 20 distinct cells (re-draw on duplicates) and in each picked cell (cx, cy) draw a filled #ffff00 6x6 px square with its top-left corner at (cx*16 + 5, cy*16 + 5). Draw nothing else.",
+   "category": "random",
+   "checks": [
+    "(()=>{let k=0;for(let j=0;j<16;j++)for(let i=0;i<16;i++){const p=__forge.pixel(i*16+8,j*16+8);if(p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-0)<=40)k++}return k===20})()",
+    "(n=>n>=700&&n<=740)(Math.round(__forge.colorFraction('#ffff00',24)*65536))",
+    "(()=>{let k=0;for(let j=0;j<16;j++)for(let i=0;i<16;i++){const p=__forge.pixel(i*16+1,j*16+1);if(p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-255)<=40&&Math.abs(p[2]-0)<=40)k++}return k===0})()",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=10&&Math.abs(p[1]-0)<=10&&Math.abs(p[2]-32)<=10)(__forge.pixel(0,0))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-0)<=10&&Math.abs(p[1]-0)<=10&&Math.abs(p[2]-32)<=10)(__forge.pixel(255,255))",
+    "(f=>f>=0.97&&f<=0.995)(__forge.colorFraction('#000020',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 2,
+    "dominant_colors": [
+     "#000020",
+     "#ffff00"
+    ],
+    "min_color_coverage": 0.005
+   },
+   "tags": [
+    "difficulty:4"
+   ]
+  },
+  {
+   "id": "smiley",
+   "prompt": "Write JavaScript that draws on the existing canvas element with id \"forge-canvas\" (256x256 pixels) using its 2D context. Fill the background white. Draw a smiley face: a filled #ffd700 circle of radius 100 centred at (128, 128); two filled black (#000000) eyes of radius 12 centred at (90, 100) and (166, 100); and a mouth stroked in black, 6 px wide, as the arc of radius 50 centred at (128, 128) from angle 0.2*pi to 0.8*pi (canvas angles, i.e. the lower part). Do not fill the mouth.",
+   "category": "composite",
+   "checks": [
+    "(p=>p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)(__forge.pixel(90,100))",
+    "(p=>p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)(__forge.pixel(166,100))",
+    "(()=>{for(let y=176;y<=180;y++)for(let x=126;x<=130;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(()=>{for(let y=154;y<=160;y++)for(let x=165;x<=171;x++){const p=__forge.pixel(x,y);if(p[3]>=128&&p[0]<100&&p[1]<100&&p[2]<100)return true}return false})()",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-215)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-215)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,100))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-215)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(60,128))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-215)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,150))",
+    "(p=>p[3]>=200&&Math.abs(p[0]-255)<=40&&Math.abs(p[1]-215)<=40&&Math.abs(p[2]-0)<=40)(__forge.pixel(128,215))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(128,240))",
+    "(p=>p[3]<=40||(p[0]>=215&&p[1]>=215&&p[2]>=215))(__forge.pixel(5,5))",
+    "(f=>f>=0.42&&f<=0.49)(__forge.colorFraction('#ffd700',24))"
+   ],
+   "visual": {
+    "non_blank": true,
+    "min_distinct_colors": 3,
+    "dominant_colors": [
+     "#ffd700",
+     "#000000"
+    ],
+    "min_color_coverage": 0.005
+   },
+   "tags": [
+    "difficulty:4"
+   ]
+  }
+ ],
+ "references": {
+  "solid-fill": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#1e90ff';g.fillRect(0,0,256,256);",
+  "vertical-split": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ff0000';g.fillRect(0,0,128,256);g.fillStyle='#0000ff';g.fillRect(128,0,128,256);",
+  "quadrants": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ff0000';g.fillRect(0,0,128,128);g.fillStyle='#00ff00';g.fillRect(128,0,128,128);g.fillStyle='#0000ff';g.fillRect(0,128,128,128);g.fillStyle='#ffff00';g.fillRect(128,128,128,128);",
+  "flag-stripes": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#000000';g.fillRect(0,0,300,60);g.fillStyle='#dd0000';g.fillRect(0,60,300,60);g.fillStyle='#ffce00';g.fillRect(0,120,300,60);",
+  "red-square": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#ff0000';g.fillRect(32,48,64,64);",
+  "centered-circle": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#00a000';g.beginPath();g.arc(128,128,80,0,Math.PI*2);g.fill();",
+  "triangle": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#ffa500';g.beginPath();g.moveTo(128,20);g.lineTo(20,236);g.lineTo(236,236);g.closePath();g.fill();",
+  "diamond": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#800080';g.beginPath();g.moveTo(128,28);g.lineTo(228,128);g.lineTo(128,228);g.lineTo(28,128);g.closePath();g.fill();",
+  "ring-outline": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.strokeStyle='#0000ff';g.lineWidth=6;g.beginPath();g.arc(128,128,60,0,Math.PI*2);g.stroke();",
+  "horizontal-gradient": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');const gr=g.createLinearGradient(0,0,256,0);gr.addColorStop(0,'#000000');gr.addColorStop(1,'#ffffff');g.fillStyle=gr;g.fillRect(0,0,256,256);",
+  "checkerboard-8": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');for(let j=0;j<8;j++)for(let i=0;i<8;i++){g.fillStyle=(i+j)%2===0?'#000000':'#ffffff';g.fillRect(i*32,j*32,32,32);}",
+  "checkerboard-5": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');for(let j=0;j<5;j++)for(let i=0;i<5;i++){g.fillStyle=(i+j)%2===0?'#c0392b':'#f1c40f';g.fillRect(i*50,j*50,50,50);}",
+  "grid-lines": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000000';for(let k=32;k<=224;k+=32){g.fillRect(k-1,0,2,256);g.fillRect(0,k-1,256,2);}",
+  "concentric-rings": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);[[120,'#ff0000'],[90,'#ffffff'],[60,'#ff0000'],[30,'#ffffff']].forEach(([r,f])=>{g.fillStyle=f;g.beginPath();g.arc(128,128,r,0,Math.PI*2);g.fill();});",
+  "radial-gradient": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');const gr=g.createRadialGradient(128,128,0,128,128,128);gr.addColorStop(0,'#ffffff');gr.addColorStop(1,'#000000');g.fillStyle=gr;g.fillRect(0,0,256,256);",
+  "bar-chart": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#4682b4';[30,80,55,100,20].forEach((v,i)=>g.fillRect(8+50*i,240-2*v,40,2*v));",
+  "line-chart": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.strokeStyle='#000000';g.lineWidth=4;g.lineJoin='round';g.beginPath();[[20,200],[80,120],[140,160],[200,60],[240,100]].forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke();",
+  "pie-chart": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);let a=-Math.PI/2;[[0.5,'#e74c3c'],[0.3,'#3498db'],[0.2,'#2ecc71']].forEach(([s,f])=>{g.fillStyle=f;g.beginPath();g.moveTo(128,128);g.arc(128,128,100,a,a+s*2*Math.PI);g.closePath();g.fill();a+=s*2*Math.PI;});",
+  "sine-wave": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.strokeStyle='#000000';g.lineWidth=3;g.beginPath();for(let x=0;x<=256;x++){const y=128-80*Math.sin(2*Math.PI*x/256);x?g.lineTo(x,y):g.moveTo(x,y);}g.stroke();",
+  "alpha-overlap": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#ff0000';g.fillRect(32,32,128,128);g.fillStyle='rgba(0,0,255,0.5)';g.fillRect(96,96,128,128);",
+  "circle-grid": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#008080';for(let j=0;j<4;j++)for(let i=0;i<4;i++){g.beginPath();g.arc(32+64*i,32+64*j,20,0,Math.PI*2);g.fill();}",
+  "text-label": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000000';g.font='bold 48px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('FORGE',128,128);",
+  "seeded-stars": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#000020';g.fillRect(0,0,256,256);const s=new Set();while(s.size<20)s.add(Math.floor(Math.random()*256));g.fillStyle='#ffff00';s.forEach(k=>g.fillRect((k%16)*16+5,Math.floor(k/16)*16+5,6,6));",
+  "smiley": "const c=document.getElementById('forge-canvas');const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#ffd700';g.beginPath();g.arc(128,128,100,0,Math.PI*2);g.fill();g.fillStyle='#000000';[[90,100],[166,100]].forEach(([x,y])=>{g.beginPath();g.arc(x,y,12,0,Math.PI*2);g.fill();});g.strokeStyle='#000000';g.lineWidth=6;g.beginPath();g.arc(128,128,50,0.2*Math.PI,0.8*Math.PI);g.stroke();"
+ }
+}
