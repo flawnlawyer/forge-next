@@ -20,7 +20,7 @@ os.makedirs(OUT, exist_ok=True)
 
 # validated categorical slots 1-3 (dataviz reference palette, light mode), text inks
 SERIES = {"single": "#257de0", "best_of_n": "#f47230", "refine": "#00b894"}
-LABEL = {"single": "single (budget 1, 3 reps)", "best_of_n": "best-of-4", "refine": "refine (budget 4)"}
+LABEL = {"single": "single (mean over seeds 0, 1, 2)", "best_of_n": "best-of-4", "refine": "refine (budget 4)"}
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
 
 plt.rcParams.update({

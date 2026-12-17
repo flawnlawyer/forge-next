@@ -48,19 +48,19 @@ Small code models now run on ordinary laptops, but running the code they write i
 problem. It must be isolated from the host, held to hard CPU and memory limits, scored by something
 better than "it did not crash", and improved without a training cluster. We present FORGE, a
 framework that turns a prompt into JavaScript with a local quantized model, executes it in a
-headless Chromium sandbox confined by Windows Job Objects, scores the rendered canvas against
+headless Chromium sandbox confined by a Windows Job Object, scores the rendered canvas against
 deterministic checks, and spends a small sample budget on reward-guided selection or refinement.
-The design was driven by measurement: a preliminary study on the target laptop showed that the
-operating system's per-process CPU-time limit overshot by about 1.8 s and fired in only 3 of 5
-trials, while a job-wide limit applied before the child process runs, combined with a 20 ms
-supervisor, stopped work within one 15.6 ms accounting tick. FORGE keeps a standard-library-only
+The design was driven by measurement. On the target laptop, the operating system's own CPU-time
+limits often failed to fire and otherwise overshot by 0.11–2.27 s, while a supervisor polling job
+accounting every 20 ms stopped work within one 15.6 ms accounting tick in every trial; FORGE uses the
+supervisor for enforcement and the job-wide limit as a backstop. FORGE keeps a standard-library-only
 core and treats every external capability as optional. On a 24-task canvas benchmark with
 qwen2.5-coder:1.5b (Q4_K_M) running on a 6-core AMD Ryzen 5 8640HS with 16 GB of RAM and no
-discrete GPU, single-shot generation passed 70.8% of tasks; best-of-4 and refinement each reached
-79.2% while drawing on average only 1.79 and 1.29 samples per task. No task regressed, but with
-24 tasks the improvement is directional rather than statistically significant (exact sign test
-p = 0.125 and p = 0.5). We report these numbers with their raw data, along with an incident in
-which our own admission controller corrupted a benchmark run, and the fix.
+discrete GPU, a single sample passed 59.7% of tasks on average over three seeds. Best-of-4 and
+iterative refinement each passed 79.2%, a gain of 19 points (paired sign test p = 0.003), but both
+select with the benchmark's own checks, and best-of-4 does not exceed three independent samples
+scored the same way (pass@3 = 83.3%). We report all numbers with raw data, including a runner bug and
+an admission-control defect that each distorted a result before we found them.
 </div>
 <p class="kw"><b>Keywords:</b> code generation, sandboxing, resource-constrained inference, CPU-only LLMs,
 evaluation, best-of-N sampling, iterative refinement, Windows Job Objects</p>
@@ -90,8 +90,8 @@ interception, a strict content security policy and tamper-resistant measurement 
 <li>An admission-controlled runtime with a stable, standard-library-only core, persistent job state,
 crash recovery, and optional integrations for models, browsers and telemetry (§3.2, §3.3).</li>
 <li>A deterministic evaluation suite with browser-validated reference solutions, a statistical
-reporting procedure, and a first set of measured results for single-shot, best-of-N and
-refinement strategies on a 1.5B model (§5).</li>
+reporting procedure, and measured results for single-shot, best-of-N and refinement on a 1.5B model,
+including two defects in our own measurement pipeline and how they were corrected (§5).</li>
 </ol>
 
 <h2>2&nbsp;&nbsp;Background and related work</h2>
@@ -323,41 +323,53 @@ and evaluator: every reference solution passes all of its own checks with reward
 canvas fails every task. A cross-check that no task's checks are fully satisfied by another task's
 reference solution was run against a test double of the harness page that implements the same
 helper contract, not the production page.</p>
-<p>We compared three strategies under the same evaluator and reward. Single-shot was repeated three
-times per task; best-of-4 and refinement with a budget of four candidates were run once.
-Table 3 summarises the results; Figure 3 shows every task.</p>
+<p>We compared three strategies under the same evaluator and reward. Single-shot generation was run
+with three independent seeds per task (0, 1, 2; temperature 0.2), giving a per-task estimate of
+pass@1 and a pass@3. Best-of-4 (seeds 0–3, temperatures 0.2, 0.6, 0.8, 0.8) and refinement (budget 4,
+patience 1) were run once each. Pass rate is the primary metric; mean reward is secondary, because a
+wrong drawing still earns partial credit for executing safely and drawing something. Table 3
+summarises the results; Figure 3 shows every task.</p>
 <table>
-<thead><tr><th>Strategy</th><th class="n">Pass rate (95% CI)</th><th class="n">Mean reward (95% CI)</th><th class="n">Samples / task</th><th class="n">Wall / task</th><th class="n">Errors</th></tr></thead>
+<thead><tr><th>Strategy</th><th class="n">Pass rate (95% CI)</th><th class="n">Mean reward</th><th class="n">Samples (on failing tasks)</th><th class="n">Errors</th></tr></thead>
 <tbody>
-<tr><td>single</td><td class="n">0.708 (0.500–0.875)</td><td class="n">0.912 (0.842–0.970)</td><td class="n">1.00</td><td class="n">7.8 s</td><td class="n">0</td></tr>
-<tr><td>best-of-4</td><td class="n">0.792 (0.625–0.917)</td><td class="n">0.953 (0.910–0.988)</td><td class="n">1.79</td><td class="n">15.4 s</td><td class="n">0</td></tr>
-<tr><td>refine (budget 4)</td><td class="n">0.792 (0.625–0.918)</td><td class="n">0.949 (0.903–0.986)</td><td class="n">1.29</td><td class="n">11.6 s</td><td class="n">0</td></tr>
+<tr><td>single, pass@1 (3 seeds)</td><td class="n">0.597 (0.458–0.736)</td><td class="n">0.820</td><td class="n">72</td><td class="n">0</td></tr>
+<tr><td>single, pass@3</td><td class="n">0.833</td><td class="n">—</td><td class="n">72</td><td class="n">0</td></tr>
+<tr><td>best-of-4</td><td class="n">0.792 (0.578–0.929)</td><td class="n">0.953</td><td class="n">43 (20 on 5 tasks)</td><td class="n">0</td></tr>
+<tr><td>refine (budget 4)</td><td class="n">0.792 (0.578–0.929)</td><td class="n">0.949</td><td class="n">31 (10 on 5 tasks)</td><td class="n">0</td></tr>
 </tbody>
-<caption>Table 3. canvas-basic v1.0.0 with qwen2.5-coder:1.5b on CPU. Confidence intervals are seeded
-bootstrap intervals over tasks.</caption>
+<caption>Table 3. canvas-basic v1.0.0 with qwen2.5-coder:1.5b on CPU. The single-shot interval is a
+seeded bootstrap over tasks; the best-of-4 and refinement intervals are exact (Clopper–Pearson) for
+19 of 24 tasks.</caption>
 </table>
 <figure>
 <img src="figures/fig_per_task.svg" alt="Dot plot of per-task reward for the three strategies across 24 tasks.">
-<figcaption><b>Figure 3.</b> Per-task reward for the three strategies. Seventeen tasks were solved
-by every strategy. Best-of-4 additionally solved <i>flag-stripes</i> and <i>seeded-stars</i>;
-refinement solved <i>flag-stripes</i> and <i>sine-wave</i>. No strategy solved
-<i>bar-chart</i>, <i>pie-chart</i>, <i>grid-lines</i> or <i>smiley</i>.</figcaption>
+<figcaption><b>Figure 3.</b> Per-task reward. Single-shot points are the mean over three seeds, so
+values between 0 and 1 also reflect seed-to-seed variation. No strategy solved <i>bar-chart</i>,
+<i>pie-chart</i>, <i>grid-lines</i> or <i>smiley</i>.</figcaption>
 </figure>
-<p>Paired by task, best-of-4 raised the mean reward by 0.041 (paired bootstrap 95% CI 0.004 to
-0.101), improving 4 tasks and worsening none; refinement raised it by 0.037 (CI 0.000 to 0.100),
-improving 2 tasks and worsening none. Exact two-sided sign tests give p = 0.125 and p = 0.5. Both
-strategies help in the direction expected and never hurt on this suite, but 24 tasks are not enough
-to call either improvement significant. Early stopping kept the cost modest: because most tasks
-were solved by the first sample, best-of-4 used 1.79 samples per task and refinement 1.29, instead
-of four.</p>
+<p>Paired by task against single-shot pass@1, best-of-4 raised the pass rate by 0.194 (paired
+bootstrap 95% CI 0.097 to 0.306) and refinement by the same 0.194 (CI 0.069 to 0.306). Each improved
+12 tasks and worsened one; the exact two-sided sign test gives p = 0.0034 for both. Mean reward rose
+by 0.133 and 0.129 respectively. Refinement reached the same pass rate as best-of-4 while spending
+half as many samples on the tasks it ultimately failed (10 against 20).</p>
+<p>These gains must be read with two qualifications. First, both strategies use the task's checks as
+an oracle: best-of-4 keeps the highest-scoring candidate and refinement is told which checks failed.
+Consistent with that, best-of-4 did not exceed what three independent samples achieve when any
+passing sample counts (pass@3 = 0.833); with an oracle, sampling more is the main effect. A
+deployable selector would need checks supplied by the user, or a check-free signal such as the
+host-side image score, which we have not yet evaluated. Second, the suite is small: seven tasks were solved by
+every strategy and every seed and four by none, so the comparison is decided on the remaining
+thirteen.</p>
+<p>Seeds matter on this model. Thirteen of the 24 tasks changed outcome between seeds, and the
+seed-0 sample alone passed 0.708 of tasks against a three-seed mean of 0.597. An earlier version of
+this experiment reused seed 0 for every repetition because of a bug in our benchmark runner, which
+made repetitions identical and overstated single-shot quality; the corrected run reproduced the
+earlier seed-0 outcomes on all 24 tasks, which also confirms that seeded generation is reproducible.
+The superseded file is kept in the repository and not used here.</p>
 <p>The failures are informative. The unsolved tasks all demand exact geometry derived from data or
-layout (bar heights proportional to values, pie sectors with given angles, evenly spaced grid lines,
-a face with features in specific places). The model draws something plausible in each case, which
-is why their rewards stay between 0.63 and 0.87 rather than near zero, but misses the precise
-positions that the checks require. Repeating single-shot generation three times produced the same
-pass or fail outcome on every task, so simply re-running the default configuration would not
-have produced the extra passes; they came from the other strategies' more varied sampling and
-from feedback.</p>
+layout: bar heights proportional to values, pie sectors with given angles, evenly spaced grid lines,
+facial features in specific places. The model draws something plausible in each case, which is why
+their rewards stay well above zero, but misses the positions that the checks require.</p>
 
 <h3>5.5&nbsp;&nbsp;An incident: the admission controller corrupted a benchmark</h3>
 <p>Our first best-of-4 run reported a pass rate of 0.583, lower than single-shot. Inspection showed
@@ -381,11 +393,12 @@ is an invariant. Asking code to stop after a second of CPU is a filter; a job-wi
 the process runs its first instruction is an invariant. Where FORGE still relies on the code's
 cooperation (checks evaluated in the page's own JavaScript realm), we say so and back it with a
 host-side measurement the code cannot touch.</p>
-<p><b>What the numbers do and do not show.</b> They show that a complete, isolated generate-execute-score
-loop runs at a few seconds per task on a CPU-only laptop, and that a 1.5B model solves most simple
-canvas tasks on the first attempt. They do not show that best-of-N or refinement is reliably better
-in general, and we make no claim that FORGE is more efficient than other systems; no controlled
-comparison was run.</p>
+<p><b>What the numbers do and do not show.</b> They show that a complete, isolated
+generate-execute-score loop runs in seconds per task on a CPU-only laptop, that a 1.5B model passes
+most simple canvas tasks some of the time, and that, given an oracle, a few extra samples or one
+round of feedback recover most of the remaining tasks. They do not show that either strategy helps
+without an oracle, that the gains transfer to other tasks or models, or that FORGE is more efficient
+than other systems; no controlled comparison with other systems was run.</p>
 
 <h2>7&nbsp;&nbsp;Limitations</h2>
 <ul>
@@ -408,12 +421,13 @@ failure rather than resource exhaustion, and a request can overrun its timeout b
 
 <h2>8&nbsp;&nbsp;Conclusion</h2>
 <p>FORGE shows that generating, isolating, executing and scoring model-written code can be done
-entirely on an ordinary laptop CPU, with hard limits that were measured rather than assumed. The
-most useful lessons were empirical: the operating system's obvious CPU-time limit did not work, a
-less obvious one did; changing a thread count silently cost a model reload; and a correct admission
-decision corrupted a benchmark until the layer above learned to wait. The next steps are a larger
-held-out task suite, a verification run on Linux, and a vision-model evaluator. Training will only
-be added if measurements show that the cheaper inference-time strategies have stopped improving.</p>
+entirely on an ordinary laptop CPU, with limits whose actual behaviour was measured rather than
+assumed. The most useful lessons were empirical: the operating system's CPU-time limits were
+unreliable and a simple supervisor was not; changing a thread count silently cost a model reload; a
+correct admission decision corrupted a benchmark until the layer above learned to wait; and reusing
+one seed made a weak baseline look strong. The next steps are a check-free selector, a larger
+held-out task suite, more models, and a verification run on Linux. Training will be considered only
+if measurements show that inference-time strategies have stopped improving.</p>
 
 <h2>Availability</h2>
 <p>FORGE is released under the MIT License at https://github.com/flawnlawyer/forge-next. The source
