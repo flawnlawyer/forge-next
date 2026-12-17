@@ -268,7 +268,8 @@ class Forge:
             res = importlib.import_module("forge.resources")
             budget = self.config.resources.budget
             if self.config.resources.auto_budget:
-                budget = res.derive_budget(self.monitor.hardware(), budget)
+                from .config import explicit_budget_keys
+                budget = res.derive_budget(self.hardware(), budget, explicit=explicit_budget_keys(self.config))
             return res.Governor(self.monitor, budget)
         except Exception as exc:
             self._init_errors.setdefault("resources", _err_text(exc))
@@ -463,9 +464,10 @@ class Forge:
         h = dict(self.provider.health() or {})
         ok = bool(h.pop("ok", False))
         err = h.pop("error", None)
-        return _status(ok, None if ok else (str(err) if err else "provider not healthy"),
-                       provider=getattr(self.provider, "name", self.config.models.provider),
-                       default_model=self.config.models.default_model, **h)
+        details = dict(h)  # provider-reported fields first; ours win on key clashes
+        details.update(provider=getattr(self.provider, "name", self.config.models.provider),
+                       default_model=self.config.models.default_model)
+        return _status(ok, None if ok else (str(err) if err else "provider not healthy"), **details)
 
     def _health_sandbox(self) -> Dict[str, Any]:
         sb = self.sandbox

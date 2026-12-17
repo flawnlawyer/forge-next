@@ -225,3 +225,31 @@ def test_real_optimize_module_integration(tmp_path):
     finally:
         f.close()
     assert (tmp_path / "state" / "bandit.json").is_file()
+
+
+def test_real_resources_and_scripted_provider_integration(tmp_path):
+    res = pytest.importorskip("forge.resources")
+    pytest.importorskip("forge.models")
+    import time as _t
+    from forge.config import load_config
+    from forge.contracts.registry import REGISTRY
+    cfg = load_config(env={"FORGE_HOME": str(tmp_path)},
+                      overrides={"models.provider": "scripted", "resources.sample_interval_s": 0.05,
+                                 "resources.budget.max_concurrency": 3, "runtime.poll_interval_s": 0.02})
+    f = make_forge(tmp_path, config=cfg, registry=REGISTRY, provider=None, monitor=None, admission=None,
+                   telemetry=True)
+    try:
+        assert isinstance(f.monitor, res.SystemMonitor) and isinstance(f.admission, res.Governor)
+        assert f.admission.budget.max_concurrency == 3          # explicit user value kept by derive_budget
+        assert getattr(f.provider, "name", "") == "scripted"
+        run = f.run_task("draw a square")
+        assert run.best is not None
+        deadline = _t.monotonic() + 5
+        while not f.resource_history() and _t.monotonic() < deadline:
+            _t.sleep(0.05)
+        assert f.resource_history(), "telemetry samples should be stored"
+        h = f.health()
+        assert h["resources"]["ok"] and h["models"]["ok"], (h["resources"], h["models"])
+        assert f.hardware().tier != "unknown"
+    finally:
+        f.close()
