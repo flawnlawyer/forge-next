@@ -5,9 +5,51 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ## [Unreleased] — 0.1.0rc1
 
 ### Added
-- Architecture contracts v1 (`forge.contracts`): shared types with JSON round-trip, protocols,
-  error hierarchy with stable codes, plugin registry, configuration schema.
-- `docs/ARCHITECTURE.md`, `docs/INTERFACES.md`, ADR 0001 (rebuild from M0 evidence),
-  ADR 0002 (minimal core, optional extras).
-- `CLAUDE.md` and `.claude/skills/forge-dev/SKILL.md` (agent working rules and procedures).
-- M0 Windows feasibility evidence carried forward verbatim in `evidence/m0/`.
+- **Contracts** (`forge.contracts`, v1.4): shared types with validated JSON round-trip, protocols,
+  error hierarchy with stable codes, plugin registry with entry points, configuration schema.
+- **Resources** (`forge.resources`): hardware detection and tiering, system monitor with kernel
+  peak memory, telemetry sampler, budget derivation, admission governor (concurrency, browser,
+  model, memory, pressure, battery), Windows Job Object process limits with suspended start,
+  job-wide CPU time + 20 ms supervisor, per-process and whole-tree memory caps, CPU-rate cap,
+  active-process limit; POSIX rlimit + supervisor backend; `limits_selftest`.
+- **Runtime & storage** (`forge.runtime`, `forge.storage`): SQLite store (WAL, migrations,
+  retention), job runtime with priorities, DAG dependencies, admission, cooperative cancel and
+  timeouts, retries, checkpoints, crash recovery, per-home runtime lock with client mode and
+  cross-process job pickup.
+- **Config** (`forge.config`): TOML < env < overrides, validation, redaction, explicit budget keys.
+- **Models** (`forge.models`): stdlib Ollama provider (streaming, timings, error mapping,
+  loopback-only by default, credential redaction), deterministic scripted provider, CPU model
+  catalog, memory estimate, model selection, model manager with LRU unload and admission,
+  inference measurement helper, optional vision helper.
+- **Sandbox & artifacts** (`forge.sandbox`, `forge.artifacts`): Playwright worker process under
+  Job Object limits; per-request fresh context; network interception, strict CSP, tamper-proof
+  `window.__forge` helpers, deterministic randomness/time, dialog and console caps, host-side
+  deadline with worker restart; SHA-256 content-addressed artifact store; fake sandbox.
+- **Pipeline** (`forge.pipeline`): prompt variants, robust code extraction, observable
+  prompt → generate → extract → sandbox → evaluate → reward stages with admission and cancel.
+- **Evaluation** (`forge.evaluation`): pure-Python PNG codec and image metrics, default
+  evaluator (executed, checks, visual, safety, efficiency), weighted/gated rewards, versioned
+  `smoke` (5) and `canvas-basic` (24) suites with browser-validated reference solutions,
+  statistics (bootstrap CI, pass@k, paired bootstrap, sign test), experiment tracking and a
+  benchmark runner recording hardware, software, model, dataset hash, procedure and raw rows.
+- **Optimisation** (`forge.optimize`): single, best-of-N, iterative refinement with feedback,
+  UCB1/Thompson prompt bandit with persistent state, GRPO group advantages and dataset export;
+  GRPO feasibility study (`docs/research/GRPO_FEASIBILITY.md`).
+- **Interfaces**: `forge.api.Forge` / `open_forge`, `forge` CLI (doctor, run, submit, jobs,
+  events, runs, models, bench, experiments, config, worker, dashboard), local offline dashboard
+  (token + Origin + Host checks, strict artifact ids, CSP nonce).
+- **QA**: AST policy scanner, integration/security/regression suites (25-sample malicious JS
+  corpus), GitHub Actions CI definition (Windows/Ubuntu × 3.11/3.13), acceptance matrix,
+  SECURITY/CONTRIBUTING/DEVELOPMENT guides, contract review.
+- Evidence: M0 (carried forward), Job Object limits self-test, qwen2.5-coder:1.5b CPU inference,
+  sandbox latency.
+
+### Fixed during integration
+- E15: default `run_task` failed (`budget=None` rejected by single-shot optimizer).
+- E6: Ollama URL credentials echoed into errors/health/repr.
+- E18: unreachable Ollama now raises `ModelUnavailable` (CLI exit 6) instead of reward 0.
+- E19/E20: dashboard malformed Content-Length and Host check on wildcard binds.
+- E1/E2: cross-process job double execution (runtime lock) and non-atomic `update_job`.
+- CR-01..CR-07: contract serialisation/validation and registry loading defects.
+- Whole-tree memory cap (`job_memory_bytes`) was not applied by the Job Object backend.
+- Ollama `unload` returned before the runner exited.
