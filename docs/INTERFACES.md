@@ -118,7 +118,8 @@ class GenerationPipeline:                                  # implements Generato
     def __init__(self, *, provider: ModelProvider, sandbox: Sandbox, evaluator: Evaluator,
                  reward: RewardFunction, config: ForgeConfig, model: str | None = None,
                  admission: AdmissionController | None = None, sink: EventSink | None = None,
-                 cancel: Callable[[], bool] | None = None): ...
+                 cancel: Callable[[], bool] | None = None,
+                 artifacts: ArtifactStore | None = None): ...   # artifacts: resolves image artifact ids to paths
 def build_prompt(task: GenerativeTask, *, feedback=None, variant=None) -> tuple[str, str]  # (system, prompt)
 def extract_code(text: str, *, max_bytes: int = 256 * 1024) -> str                          # raises CodeExtractionError
 PROMPT_VARIANTS: dict[str, str]                            # variant name -> template id

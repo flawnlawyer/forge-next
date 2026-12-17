@@ -134,6 +134,43 @@ def test_memory_cap_child_crash_without_handler(ram_floor):
     assert r.killed_by == "memory" and r.exit_code != 0 and "MemoryError" in r.stderr
 
 
+TREE_ALLOC_PARENT = (
+    "import subprocess, sys\n"
+    "g = subprocess.Popen([sys.executable, '-c', "
+    "\"import sys,time\\nb=[bytearray(16*1024*1024) for _ in range(6)]\\n"
+    "[x.__setitem__(slice(None,None,4096), b'\\\\x01'*len(range(0,len(x),4096))) for x in b]\\n"
+    "print('g-held', flush=True)\\ntime.sleep(20)\"], stdout=subprocess.PIPE, text=True)\n"
+    "assert g.stdout.readline().strip() == 'g-held'\n"
+    "chunks = []\n"
+    "try:\n"
+    "    for i in range(6):\n"
+    "        b = bytearray(16*1024*1024); b[::4096] = b'\\x01'*len(range(0, len(b), 4096)); chunks.append(b)\n"
+    "    print('parent-completed', flush=True)\n"
+    "except MemoryError:\n"
+    "    print('parent-memoryerror', len(chunks)*16, flush=True)\n"
+    "g.kill()\n"
+)
+
+
+@windows_only
+def test_job_wide_memory_cap_limits_the_whole_tree(ram_floor):
+    """Regression (A4 defect 1): job_memory_bytes must cap the tree, not each process.
+
+    Each process stays under the 128 MiB per-process cap (96 MiB + interpreter), but together
+    they exceed the 160 MiB job-wide cap, so the second allocator must fail.
+    """
+    limits = ProcessLimits(memory_bytes=128 * MiB, job_memory_bytes=160 * MiB, wall_timeout_s=30)
+    r = default_limiter().run([PY, "-c", TREE_ALLOC_PARENT], limits)
+    _report("job-wide 160MiB cap, two processes", r)
+    assert r.limits_applied.get("job_memory_bytes") == 160 * MiB
+    assert "parent-completed" not in r.stdout, r.stdout + r.stderr
+    assert "parent-memoryerror" in r.stdout, r.stdout + r.stderr
+    # control: without the job-wide cap the same tree completes
+    ok = default_limiter().run([PY, "-c", TREE_ALLOC_PARENT],
+                               ProcessLimits(memory_bytes=128 * MiB, wall_timeout_s=30))
+    assert "parent-completed" in ok.stdout, ok.stdout + ok.stderr
+
+
 @windows_only
 def test_cpu_time_cap_stops_spinner_near_1s(ram_floor):
     over = []

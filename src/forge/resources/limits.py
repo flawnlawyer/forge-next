@@ -391,6 +391,11 @@ class _JobBackend(_Backend):
                 self.job.set_process_memory_limit(int(limits.memory_bytes))
                 a["memory_bytes"] = int(limits.memory_bytes)
                 a["memory_mode"] = "job-per-process-commit-limit"
+            job_mem = getattr(limits, "job_memory_bytes", None)
+            if job_mem is not None:
+                # Whole-tree commit cap (contract v1.2), e.g. Chromium's ~6-10 processes together.
+                self.job.set_job_memory_limit(int(job_mem))
+                a["job_memory_bytes"] = int(job_mem)
             if limits.cpu_time_s is not None:
                 # Set BEFORE the child is assigned (M0: set-after-assign never fired).
                 self.job.set_job_time_limit(float(limits.cpu_time_s))
