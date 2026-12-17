@@ -378,6 +378,18 @@ def _host_of(url: str) -> str:
 
 
 # ================================================================ output
+def _strip_home(text: str) -> str:
+    """Replace the user's home directory with ``~`` so usernames never reach shared output."""
+    home = os.path.expanduser("~")
+    if not home or home == "~" or len(home) < 4:
+        return text
+    for variant in {home, home.replace("\\", "/"), home.replace("/", "\\")}:
+        if variant and variant.lower() in text.lower():
+            i = text.lower().index(variant.lower())
+            text = text[:i] + "~" + text[i + len(variant):]
+    return text
+
+
 def redact(config: Any) -> Any:
     """Copy of a config (dataclass or dict) safe to display: secret-looking keys masked,
     credentials stripped from URLs, internal ``_`` keys in ``extra`` dropped."""
@@ -393,7 +405,7 @@ def redact(config: Any) -> Any:
         if isinstance(v, str):
             if key and _SECRET_KEY.search(key) and v:
                 return "***"
-            return _URL_USERINFO.sub(r"\g<scheme>***@", v)
+            return _strip_home(_URL_USERINFO.sub(r"\g<scheme>***@", v))
         return v
 
     return walk(data)

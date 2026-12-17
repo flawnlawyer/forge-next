@@ -127,3 +127,13 @@ def test_config_init_style_dump_leaves_budget_auto(tmp_path):
     path = _write(tmp_path, fc.dump_toml(ForgeConfig(), comment_default_budget=True))
     cfg = fc.load_config(path, env={})
     assert cfg == ForgeConfig() and fc.explicit_budget_keys(cfg) == []
+
+
+def test_redact_strips_user_home_directory():
+    """Shared outputs (benchmark files, `config show`) must not reveal the OS username."""
+    import os
+    from forge.config import redact
+    home = os.path.expanduser("~")
+    out = redact({"storage": {"home": os.path.join(home, "forge")}, "p": home.replace("\\", "/") + "/x"})
+    assert home not in str(out) and home.replace("\\", "/") not in str(out)
+    assert out["storage"]["home"].startswith("~")
