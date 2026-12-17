@@ -256,10 +256,16 @@ def test_no_admission_leaves_threads_none(arts):
     assert p.provider.requests[0].num_threads is None
 
 
+def _no_wait_config():
+    cfg = ForgeConfig()
+    cfg.extra["admission_wait_s"] = 0
+    return cfg
+
+
 def test_admission_denied(arts):
     for tag, stage in (("model", "generate"), ("browser", "sandbox")):
         adm = FakeAdmission(deny_tag=tag)
-        c = make(arts, admission=adm).generate_candidate(TASK)
+        c = make(arts, admission=adm, config=_no_wait_config()).generate_candidate(TASK)
         _assert_failed(c, stage, "admission_denied")
         assert c.evaluation.details["error"]["retryable"] is True
         assert sorted(adm.released) == sorted(t for _, t in adm.admitted)  # nothing leaked
@@ -296,3 +302,55 @@ def test_parallel_candidates(arts):
         t.join(30)
     assert not errs and len({c.id for c in out}) == 4
     assert all(c.reward > 0 and "fillRect" in c.code for c in out)
+
+
+class FlakyAdmission(FakeAdmission):
+    """Denies the first ``n`` requests (retryable), then admits."""
+
+    def __init__(self, n, retry_after_s=0.05):
+        super().__init__()
+        self.remaining, self.retry_after_s, self.denials = n, retry_after_s, 0
+
+    def admit(self, request):
+        if self.remaining > 0:
+            self.remaining -= 1
+            self.denials += 1
+            return AdmissionDecision(admitted=False, reason="memory pressure", retry_after_s=self.retry_after_s)
+        return super().admit(request)
+
+
+def test_retryable_denial_is_waited_out_regression(arts):
+    """Regression: transient memory pressure must delay a stage, not score the candidate 0."""
+    adm = FlakyAdmission(3)
+    sink_events = []
+
+    class Sink:
+        def emit(self, e):
+            sink_events.append(e.kind)
+
+    c = make(arts, admission=adm, sink=Sink()).generate_candidate(TASK)
+    assert adm.denials == 3
+    assert c.evaluation.details.get("failed_stage") is None
+    assert "admission.wait" in sink_events and "admission.granted" in sink_events
+    assert sorted(adm.released) == sorted(t for _, t in adm.admitted)
+
+
+def test_admission_wait_is_bounded(arts):
+    cfg = ForgeConfig()
+    cfg.extra["admission_wait_s"] = 0.3
+    adm = FlakyAdmission(10 ** 6, retry_after_s=0.1)
+    c = make(arts, admission=adm, config=cfg).generate_candidate(TASK)
+    _assert_failed(c, "generate", "admission_denied")
+    assert c.evaluation.details["error"]["details"]["waited_s"] >= 0.2
+
+
+def test_cancel_during_admission_wait(arts):
+    flag = {"n": 0}
+
+    def cancel():
+        flag["n"] += 1
+        return flag["n"] > 3
+
+    adm = FlakyAdmission(10 ** 6, retry_after_s=0.2)
+    with pytest.raises(JobCancelled):
+        make(arts, admission=adm, cancel=cancel).generate_candidate(TASK)

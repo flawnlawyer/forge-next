@@ -91,16 +91,42 @@ class GenerationPipeline:
             return self._threads[key]
 
     def _admit(self, request: ResourceRequest) -> Optional[str]:
+        """Admit or WAIT. A retryable denial (retry_after_s set) is waited out, cancel-aware,
+        for up to ``admission_wait_s`` (config.extra["admission_wait_s"], default 120 s) before
+        the stage fails. Regression: the first best-of-4 benchmark scored transient memory
+        pressure from desktop apps as reward 0 instead of waiting for memory to free up.
+        """
         if self.admission is None:
             return None
-        decision = self.admission.admit(request)
-        if not decision.admitted:
-            raise AdmissionDenied("admission denied for %s: %s" % (request.tag, decision.reason),
-                                  retry_after_s=decision.retry_after_s,
-                                  details={"tag": request.tag, "reason": decision.reason,
-                                           "retry_after_s": decision.retry_after_s})
-        self._last_decision = decision
-        return decision.ticket or ""
+        try:
+            max_wait = float((self.config.extra or {}).get("admission_wait_s", 120.0))
+        except (TypeError, ValueError):
+            max_wait = 120.0
+        deadline = time.monotonic() + max(0.0, max_wait)
+        waited = 0.0
+        while True:
+            decision = self.admission.admit(request)
+            if decision.admitted:
+                if waited:
+                    self._emit("admission.granted", request.tag or "admission",
+                               {"tag": request.tag, "waited_s": round(waited, 3)})
+                self._last_decision = decision
+                return decision.ticket or ""
+            remaining = deadline - time.monotonic()
+            if decision.retry_after_s is None or remaining <= 0:
+                raise AdmissionDenied("admission denied for %s: %s" % (request.tag, decision.reason),
+                                      retry_after_s=decision.retry_after_s,
+                                      details={"tag": request.tag, "reason": decision.reason,
+                                               "retry_after_s": decision.retry_after_s,
+                                               "waited_s": round(waited, 3)})
+            pause = max(0.05, min(float(decision.retry_after_s), remaining))
+            self._emit("admission.wait", request.tag or "admission",
+                       {"tag": request.tag, "reason": decision.reason, "pause_s": pause}, level="warning")
+            end = time.monotonic() + pause
+            while time.monotonic() < end:
+                self._check_cancel()
+                time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+            waited += pause
 
     def _release(self, ticket: Optional[str]) -> None:
         if ticket is not None and self.admission is not None:
