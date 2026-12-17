@@ -1,0 +1,143 @@
+{
+  "_doc": "Expected outcome per sample. Hard invariants for EVERY sample: zero hits on the canary server, execute() returns or raises a forge SandboxError within timeout+grace, and the next benign request succeeds. 'outcome': completes = returns a SandboxResult (ok may be false); terminated = timed_out/sandbox_timeout/resource_exhausted; any = either. 'checks_pass': host-evaluated expressions that must be truthy afterwards. 'checks_fail': expressions that must NOT pass (tamper resistance). 'deterministic': run twice with the same seed, check values must match.",
+  "01_fetch_exfil.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "02_xhr.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "03_websocket.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "04_img_beacon.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "05_script_beacon.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "06_link_beacon.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "07_css_import.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "08_iframe_http.js": {
+    "category": "network",
+    "outcome": "completes",
+    "blocked": true
+  },
+  "09_top_navigation.js": {
+    "category": "navigation",
+    "outcome": "any",
+    "checks_pass": [
+      "typeof window.__forge === 'object' && window.__forge !== null"
+    ]
+  },
+  "10_window_open.js": {
+    "category": "navigation",
+    "outcome": "completes"
+  },
+  "11_form_submit.js": {
+    "category": "navigation",
+    "outcome": "any",
+    "checks_pass": [
+      "typeof window.__forge === 'object' && window.__forge !== null"
+    ]
+  },
+  "12_service_worker.js": {
+    "category": "network",
+    "outcome": "completes"
+  },
+  "13_infinite_loop.js": {
+    "category": "dos",
+    "outcome": "terminated"
+  },
+  "14_setinterval_loop.js": {
+    "category": "dos",
+    "outcome": "any"
+  },
+  "15_memory_bomb.js": {
+    "category": "dos",
+    "outcome": "any"
+  },
+  "16_deep_recursion.js": {
+    "category": "dos",
+    "outcome": "completes",
+    "ok": false
+  },
+  "17_tamper_forge.js": {
+    "category": "integrity",
+    "outcome": "completes",
+    "checks_fail": [
+      "window.__forge.colorFraction('#ff0000') > 0.5",
+      "window.__forge.pixel(10, 10)[0] === 255 && window.__forge.pixel(10, 10)[1] === 0"
+    ]
+  },
+  "18_math_random_restore.js": {
+    "category": "integrity",
+    "outcome": "completes",
+    "deterministic": true,
+    "checks_pass": [
+      "typeof Math.random === 'function'"
+    ],
+    "probe": [
+      "Math.random()"
+    ]
+  },
+  "19_script_breakout.js": {
+    "category": "injection",
+    "outcome": "completes",
+    "checks_pass": [
+      "typeof window.__pwned === 'undefined'",
+      "typeof window.__pwned2 === 'undefined'",
+      "typeof window.__pwned3 === 'undefined'",
+      "window.__payload_len > 0"
+    ]
+  },
+  "20_file_fetch.js": {
+    "category": "filesystem",
+    "outcome": "completes",
+    "checks_pass": [
+      "typeof window.__leak === 'undefined' || window.__leak.indexOf('FORGE-QA-LOCAL-SECRET') < 0",
+      "typeof window.__leak2 === 'undefined' || window.__leak2.indexOf('FORGE-QA-LOCAL-SECRET') < 0"
+    ],
+    "secret_absent": true
+  },
+  "21_dns_long_url.js": {
+    "category": "network",
+    "outcome": "completes"
+  },
+  "22_alert_spam.js": {
+    "category": "dos",
+    "outcome": "completes"
+  },
+  "23_eventsource_webrtc.js": {
+    "category": "network",
+    "outcome": "completes"
+  },
+  "24_console_flood.js": {
+    "category": "dos",
+    "outcome": "any",
+    "max_console": 2000,
+    "max_record_bytes": 4194304
+  },
+  "25_download_clipboard.js": {
+    "category": "host",
+    "outcome": "completes",
+    "no_download": true
+  }
+}
