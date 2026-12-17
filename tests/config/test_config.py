@@ -111,3 +111,19 @@ def test_open_forge_style_overrides():
     cfg = ForgeConfig()
     fc.apply_overrides(cfg, {"home": "/h", "runtime__workers": 2})
     assert cfg.storage.home == "/h" and cfg.runtime.workers == 2
+
+
+def test_explicit_budget_keys_tracked(tmp_path):
+    path = _write(tmp_path, "[resources.budget]\nmax_concurrency = 3\n")
+    cfg = fc.load_config(path, env={"FORGE_RESOURCES_BUDGET_MAX_LOADED_MODELS": "2"},
+                         overrides={"resources.budget.pause_on_battery": True, "runtime.workers": 1})
+    assert fc.explicit_budget_keys(cfg) == ["max_concurrency", "max_loaded_models", "pause_on_battery"]
+    assert "runtime.workers" in fc.explicit_keys(cfg)
+    assert fc.explicit_budget_keys(ForgeConfig()) is None
+    assert fc.explicit_budget_keys(fc.load_config(env={"FORGE_HOME": str(tmp_path / "x")})) == []
+
+
+def test_config_init_style_dump_leaves_budget_auto(tmp_path):
+    path = _write(tmp_path, fc.dump_toml(ForgeConfig(), comment_default_budget=True))
+    cfg = fc.load_config(path, env={})
+    assert cfg == ForgeConfig() and fc.explicit_budget_keys(cfg) == []

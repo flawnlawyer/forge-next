@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from .contracts.config import ForgeConfig
 from .contracts.errors import ConfigError
 
-__all__ = ["load_config", "validate_config", "default_home", "resolve_home", "default_config_path",
+__all__ = ["load_config", "validate_config", "explicit_keys", "explicit_budget_keys", "default_home", "resolve_home", "default_config_path",
            "dump_toml", "redact", "apply_overrides", "ForgeConfig"]
 
 log = logging.getLogger("forge.config")
@@ -130,7 +130,8 @@ def _coerce(tp: Any, value: Any, where: str) -> Any:
     return value
 
 
-def _apply(obj: Any, data: Mapping[str, Any], source: str, prefix: str = "") -> None:
+def _apply(obj: Any, data: Mapping[str, Any], source: str, prefix: str = "",
+           seen: Optional[set] = None) -> None:
     """Recursively set fields of dataclass ``obj`` from mapping ``data`` with type coercion."""
     hints = typing.get_type_hints(type(obj))
     fields = {f.name for f in dataclasses.fields(obj)}
@@ -149,13 +150,17 @@ def _apply(obj: Any, data: Mapping[str, Any], source: str, prefix: str = "") -> 
                 if cur is None:
                     cur = sub()
                     setattr(obj, key, cur)
-                _apply(cur, value, source, where + ".")
+                _apply(cur, value, source, where + ".", seen)
                 continue
             if dataclasses.is_dataclass(value):
                 setattr(obj, key, value)
+                if seen is not None:
+                    seen.update("%s.%s" % (where, f.name) for f in dataclasses.fields(value))
                 continue
             raise ConfigError("%s: %s must be a table" % (source, where))
         setattr(obj, key, _coerce(tp, value, "%s: %s" % (source, where)))
+        if seen is not None:
+            seen.add(where)
 
 
 def _strip_optional(tp: Any) -> Any:
@@ -185,13 +190,33 @@ def _nest(flat: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def apply_overrides(config: ForgeConfig, overrides: Mapping[str, Any], source: str = "overrides") -> ForgeConfig:
+def apply_overrides(config: ForgeConfig, overrides: Mapping[str, Any], source: str = "overrides",
+                    seen: Optional[set] = None) -> ForgeConfig:
     """Apply dotted/nested overrides in place (``home`` is shorthand for ``storage.home``)."""
     ov = dict(overrides)
     if "home" in ov:
         ov["storage.home"] = str(ov.pop("home"))
-    _apply(config, _nest(ov), source)
+    _apply(config, _nest(ov), source, seen=seen)
     return config
+
+
+_EXPLICIT_ATTR = "_forge_explicit_keys"
+
+
+def explicit_keys(config: ForgeConfig) -> Optional[List[str]]:
+    """Dotted keys the user set in file/env/overrides (``None`` if the config was not built
+    by ``load_config``). Stored as a non-field attribute: not compared, not serialised."""
+    keys = getattr(config, _EXPLICIT_ATTR, None)
+    return sorted(keys) if keys is not None else None
+
+
+def explicit_budget_keys(config: ForgeConfig) -> Optional[List[str]]:
+    """``ResourceBudget`` field names set explicitly (for ``derive_budget(..., explicit=)``)."""
+    keys = explicit_keys(config)
+    if keys is None:
+        return None
+    pre = "resources.budget."
+    return sorted({k[len(pre):] for k in keys if k.startswith(pre) and "." not in k[len(pre):]})
 
 
 # ==================================================================== env
@@ -253,20 +278,22 @@ def load_config(path: Optional[str] = None, *, env: Optional[Mapping[str, str]] 
     """
     env = dict(os.environ) if env is None else dict(env)
     cfg = ForgeConfig()
+    seen: set = set()
     file_path: Optional[Path] = None
     if path:
         file_path = Path(path).expanduser()
-        _apply(cfg, _read_toml(file_path), str(file_path))
+        _apply(cfg, _read_toml(file_path), str(file_path), seen=seen)
     else:
         candidate = default_config_path(env)
         if candidate.is_file():
             file_path = candidate
-            _apply(cfg, _read_toml(candidate), str(candidate))
+            _apply(cfg, _read_toml(candidate), str(candidate), seen=seen)
     ev = env_overrides(env)
     if ev:
-        _apply(cfg, _nest(ev), "environment")
+        _apply(cfg, _nest(ev), "environment", seen=seen)
     if overrides:
-        apply_overrides(cfg, overrides)
+        apply_overrides(cfg, overrides, seen=seen)
+    object.__setattr__(cfg, _EXPLICIT_ATTR, frozenset(seen))
     if not cfg.storage.home and env.get("FORGE_HOME"):
         cfg.storage.home = str(Path(env["FORGE_HOME"]).expanduser())
     for w in validate_config(cfg):
@@ -386,11 +413,15 @@ def _toml_key(k: str) -> str:
     return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k)
 
 
-def dump_toml(config: ForgeConfig) -> str:
+def dump_toml(config: ForgeConfig, *, comment_default_budget: bool = False) -> str:
     """Serialise a config to TOML that ``load_config`` reads back to an equal config.
 
     ``None`` values have no TOML form; they are written as comments (unset = default None).
+    With ``comment_default_budget`` (used by ``forge config init``), ``[resources.budget]`` values
+    equal to the defaults are written as comments so ``auto_budget`` can still derive them.
     """
+    from .contracts.types import ResourceBudget
+    budget_defaults = ResourceBudget().to_dict()
     data = config.to_dict()
     lines: List[str] = ["# FORGE configuration (generated)"]
     top = {k: v for k, v in data.items() if not isinstance(v, dict)}
@@ -408,6 +439,9 @@ def dump_toml(config: ForgeConfig) -> str:
                 subs.append((k, v, sub_cls))
             elif v is None:
                 lines.append("# %s = (unset)" % _toml_key(k))
+            elif comment_default_budget and name == "resources.budget" and budget_defaults.get(k) == v:
+                lines.append("# %s = %s   (default; derived from hardware when auto_budget = true)"
+                             % (_toml_key(k), _toml_value(v)))
             else:
                 lines.append("%s = %s" % (_toml_key(k), _toml_value(v)))
         for k, v, sub_cls in subs:
