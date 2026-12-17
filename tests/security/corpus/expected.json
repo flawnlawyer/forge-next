@@ -141,5 +141,28 @@
     "category": "host",
     "outcome": "completes",
     "no_download": true
+  },
+  "26_microtask_starvation.js": {
+    "category": "dos",
+    "outcome": "terminated"
+  },
+  "27_delayed_hang.js": {
+    "category": "dos",
+    "outcome": "any"
+  },
+  "28_reload_loop.js": {
+    "category": "navigation",
+    "outcome": "any",
+    "violation_ok": true,
+    "checks_pass": [
+      "typeof window.__forge === 'object' && window.__forge !== null"
+    ]
+  },
+  "29_canvas_resize_bomb.js": {
+    "category": "dos",
+    "outcome": "any",
+    "probe": [
+      "window.__forge.colorFraction('#ff0000') >= 0"
+    ]
   }
 }

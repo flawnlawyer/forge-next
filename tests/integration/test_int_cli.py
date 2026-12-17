@@ -74,3 +74,10 @@ def test_invalid_config_env_is_config_error(tmp_path):
     assert r.returncode != 0
     assert "Traceback" not in r.stderr
     assert "config" in (r.stdout + r.stderr).lower()
+
+
+def test_doctor_json_per_command_form(tmp_path):
+    """E17 regression: `forge doctor --json` (per-command form) must work as well as `forge --json doctor`."""
+    r = run_cli(["doctor", "--json"], cli_env(tmp_path))
+    assert r.returncode == 0, (r.stdout[-1000:], r.stderr[-1000:])
+    assert isinstance(_json(r.stdout), dict)

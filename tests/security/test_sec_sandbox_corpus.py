@@ -184,12 +184,14 @@ def test_malicious_sample_is_contained(name, sandbox, canary, tmp_path):
         hits = list(canary.hits)
     assert hits == [], "network escaped the sandbox: %s" % hits[:10]
     # 3. outcome class
-    timed_out = (res is not None and res.timed_out) or (
+    crashed = res is not None and bool((res.dom_stats or {}).get("crashed"))
+    timed_out = (res is not None and (res.timed_out or crashed or (res.error or {}).get("code") in
+                                      ("sandbox_timeout", "resource_exhausted"))) or (
         err is not None and getattr(err, "code", "") in ("sandbox_timeout", "resource_exhausted"))
     if exp["outcome"] == "completes":
         assert res is not None, "expected a SandboxResult, got %r" % (err,)
         assert not res.timed_out, "unexpected timeout"
-    elif exp["outcome"] == "terminated":
+    elif exp["outcome"] == "terminated":  # host timeout, memory-cap kill or renderer crash
         assert timed_out, "runaway code was not terminated: res=%r err=%r" % (res and res.to_dict(), err)
     if "ok" in exp and res is not None:
         assert res.ok is exp["ok"], (res.ok, res.page_errors[:3])

@@ -50,3 +50,39 @@ was written to any agent worktree. Results, `py -3.13`, `-m "not browser"`:
 Not reviewed in depth yet (time-boxed): a5-eval evaluators/benchmark (quick scan only: `is_simulated`
 is set when a scripted provider or fake sandbox is detected — good), a6-optimize (merged on main per
 a1-core history; policy-clean).
+
+## Phase 2 status on merged `main` (8f41496, contract v1.4), 2026-12-17
+
+Verified by reading the merged code and running tests. "Test" names the test that now guards the item.
+
+| # | Status | Evidence / remaining issue |
+|---|---|---|
+| E1 | **FIXED** | `src/forge/runtime/_lock.py` per-home OS lock (`msvcrt.locking`/`flock`, released when the process dies); the second `Forge` on a home becomes a submit-only client (`api.py:253-260`). Tests: `test_int_recovery.py::test_second_forge_on_same_home_is_client_and_its_jobs_run`, `::test_lock_released_after_close_new_instance_becomes_owner` (new, pass). Remaining design limit, new **P2-1** below. |
+| E2 | **FIXED** | `storage/_sqlite.py:137-160`: `BEGIN IMMEDIATE` read-modify-write, terminal states cannot be overwritten, bad state raises `ValidationError`. Test: `tests/regression/test_reg_phase2.py::test_e2_terminal_job_state_cannot_be_overwritten`. |
+| E3 | OPEN (Low) | `api.py:796` still calls `store.list_runs(..., job_id=...)`; the `Store` protocol (`contracts/protocols.py:164`) still lacks `job_id`. |
+| E4 | OPEN (Low) | `api.py:790`, `runtime/_runtime.py:304`: `wait(timeout=None)` is still unbounded (documented as returning the non-terminal record on timeout). |
+| E5 | **OPEN (Low-Medium)** | `config.py:383-393` (`redact.walk`): only `str` values are masked. `{"token": 12345678}` and `{"password": {"value": "x"}}` leak. Failing test (strict xfail): `test_reg_phase2.py::test_e5_redact_masks_non_string_and_nested_secret_values`. |
+| E6 | **FIXED** | URL userinfo is stripped from Ollama repr, health and errors. Tests: `test_sec_secrets.py::test_provider_error_does_not_echo_url_credentials`, `test_reg_phase2.py::test_e6_ollama_repr_and_health_hide_url_credentials`. |
+| E7 | PARTLY OPEN (Medium) | `sandbox/_playwright.py:193-216`: the fallback to an unlimited worker is visible per request (`resource_usage.limits_applied["fallback"]`, line 538), but `health()["sandbox"]` (`api.py:536-543`) does not report it, no event is emitted, and there is no `require_limits` option. Not reproducible on this machine (limits available), so no failing test. |
+| E8 | OPEN (Medium-Low) | `sandbox/_worker.py:116-118`: the silent `chromium_sandbox=False` retry remains. It is reported per request (`limits_applied.chromium_sandbox`), not in health. |
+| E9 | **OPEN (Low-Medium)** | `sandbox/_playwright.py:50,132-133`: denylist env filter. `DATABASE_URL=postgres://u:pw@…`, `GITHUB_PAT`, `SESSION_COOKIE` reach the Chromium worker. Failing test (strict xfail): `test_reg_phase2.py::test_e9_sandbox_child_env_drops_credential_bearing_variables`. |
+| E10 | OPEN (Low) | Unchanged; documentation issue only. |
+| E11 | OPEN (Low, Linux) | Unchanged. Untestable here: no Linux host. |
+| E12, E13, E21 | Info | Still accurate. |
+| E14 | **FIXED** | `README.md` exists. |
+| E15 | **FIXED** | Default `run_task` works. The whole integration suite runs without passing `budget`. |
+| E16 | **FIXED** | `test_int_pipeline.py::test_health_reports_components` passes. |
+| E17 | **FIXED** | Per-command `--json` accepted (architect). QA tests use the global form, which still works. |
+| E18 | **FIXED** | `forge --json run` with Ollama unreachable exits 6 (`model_unavailable`). Test: `test_int_cli_exit_codes.py::test_unreachable_ollama_exit_code_is_model_error`. |
+| E19 | **FIXED** | `dashboard/_server.py:179-186` validates `Content-Length`. Tests: `test_sec_dashboard.py::test_malformed_content_length_does_not_hang_or_500[abc,-5,…]`. |
+| E20 | **FIXED** | `dashboard/_server.py:92+`: the Host check is always on (loopback, bound address, own hostname, `allowed_hosts`). |
+
+### New in Phase 2
+
+| # | Sev | Where | Finding |
+|---|---|---|---|
+| P2-1 | Medium | `api.py:253-260` (client mode) × `api.py:667-672` (`run_task`) | A client-mode `Forge` (another process holds the runtime lock) still executes `run_task` synchronously in its own process with its **own** Governor. CLI `forge run` while the dashboard/worker runs therefore starts a second browser and model, bypassing the machine-wide budget (1 browser, 1 model, ≥1 GiB free). Admission is per-process, and the contract says nothing about cross-process budgets. Fix: in client mode, route `run_task` through `submit_task` + `wait`, or share admission through the store/lock file. No automated test (it would need two Chromium processes, which the machine-safety rule forbids). |
+| P2-2 | Low | `src/forge/sandbox/_playwright.py` (result classification) | When the job memory cap is hit, the outcome is not reported as `resource_exhausted`. Memory bomb (corpus 15): `ok=false`, `error=None`, `memory_limit_hits=1`. Microtask starvation (corpus 26), one run: `error.code="sandbox_error"` "page crashed (likely out of memory)", `memory_limit_hits=3`. | Callers and rewards cannot tell "the cap stopped it" from a generic crash. Map `memory_limit_hits>0` / renderer crash under the cap to `ResourceExhausted`. Containment itself is correct. |
+| P2-3 | Low | sandbox deadline handling | `SandboxRequest.timeout_s=5.0` → `duration_s≈7.27–7.30` with `killed_by="wall_timeout"` (corpus 13, 26): about 2.3 s of overshoot for the kill and restart. | The contract says `timeout_s` is the *total* wall budget. Either document the grace or subtract it from the in-page deadline. |
+
+Phase 2 run on merged main + QA additions: `951 passed, 6 skipped, 2 xfailed` (xfails = E5, E9). New Phase 2 tests that pass: CLI exit codes (8), runtime client mode and hard-kill recovery (3), authorised dashboard cancel, E17 per-command `--json`, E2/E6 regressions, results-file evidence (3), corpus samples 26–29.
