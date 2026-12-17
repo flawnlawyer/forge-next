@@ -143,6 +143,13 @@ def group_advantages(rewards: list[float], eps: float = 1e-6) -> list[float]
 def export_grpo_dataset(runs: list[PipelineRun], path: str) -> int   # JSONL rows written
 ```
 
+Contract v1.1 (after A6 delivery): `Optimizer.optimize(..., budget: int | None, cancel=None)`;
+`budget=None` uses the optimizer default; cancellation returns a partial run with
+`run.config["cancelled"] is True` (the `pipeline.run` job handler must check it and finish the job
+as CANCELLED). `Candidate.prompt_variant` records the template used. Bandit learning state lives on
+the optimizer instance: `forge.api` keeps ONE optimizer instance per strategy per `Forge` and may
+persist `PromptBandit.state_dict()` under `<home>/state/bandit.json`.
+
 ## forge.runtime (A1)
 
 ```python
