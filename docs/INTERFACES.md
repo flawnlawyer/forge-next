@@ -96,16 +96,20 @@ def build_harness(request: SandboxRequest) -> str          # the HTML page
 
 **Harness page contract** (used by task checks in A5 suites):
 - canvas `<canvas id="forge-canvas" width=W height=H>`; `document.body` margin 0, background `#ffffff`.
-- `window.__forge.canvas`, `window.__forge.pixel(x, y) -> [r, g, b, a]`,
-  `window.__forge.colorFraction("#rrggbb", tolerance=24) -> 0..1` (fraction of canvas pixels within tolerance),
+- `window.__forge.canvas`, `window.__forge.pixel(x, y) -> [r, g, b, a]` (RAW canvas RGBA from
+  getImageData, no compositing),
+  `window.__forge.colorFraction("#rrggbb", tolerance=24) -> 0..1`: fraction of canvas pixels whose colour,
+  after compositing onto WHITE using alpha, has per-channel max |difference| <= tolerance (v1.3),
   `window.__forge.errors` (array of strings).
+- Each sandbox request runs in a FRESH page/context (top-level `const` from a previous candidate must
+  not leak).
 - `Math.random` seeded (mulberry32, `SandboxRequest.seed`); network APIs stubbed; real enforcement
   by request interception (all non-harness requests aborted and listed in `blocked_requests`).
 
 ## forge.pipeline (A4)
 
 ```python
-class GenerationPipeline:                                  # implements Generator
+class GenerationPipeline:                                  # implements Generator; exposes .provider, .sandbox, .model (v1.3)
     def __init__(self, *, provider: ModelProvider, sandbox: Sandbox, evaluator: Evaluator,
                  reward: RewardFunction, config: ForgeConfig, model: str | None = None,
                  admission: AdmissionController | None = None, sink: EventSink | None = None,
@@ -121,7 +125,7 @@ PROMPT_VARIANTS: dict[str, str]                            # variant name -> tem
 class DefaultEvaluator:   def __init__(self, *, artifacts: ArtifactStore | None = None, reward: RewardFunction | None = None)
 class WeightedReward:     def __init__(self, weights: dict[str, float] | None = None)
 class GatedReward:        def __init__(self, gate: str = "executed", inner: RewardFunction | None = None)
-@dataclass class BenchmarkSuite: name: str; version: str; description: str; tasks: list[GenerativeTask]; references: dict[str, str]
+@dataclass class BenchmarkSuite: name: str; version: str; description: str; tasks: list[GenerativeTask]; references: dict[str, str]; sha256: str = ""; source: str = ""
 def load_suite(name_or_path: str) -> BenchmarkSuite        # built-ins: "smoke", "canvas-basic"
 def list_suites() -> list[str]
 def capture_environment(provider: ModelProvider | None = None) -> dict   # software versions
