@@ -58,10 +58,22 @@ class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, forge: Any, host: str = "127.0.0.1", port: int = 0, *, token: Optional[str] = None) -> None:
+    def __init__(self, forge: Any, host: str = "127.0.0.1", port: int = 0, *, token: Optional[str] = None,
+                 allowed_hosts: Optional[Any] = None) -> None:
         self.forge = forge
         self.token = token or secrets.token_urlsafe(32)
         self.bind_host = host
+        names = {h.lower().strip("[]") for h in (allowed_hosts or ())}
+        if host in ("0.0.0.0", "", "::"):
+            import socket
+            for n in (socket.gethostname(), socket.getfqdn()):
+                if n:
+                    names.add(n.lower())
+            try:
+                names.update(ip for ip in socket.gethostbyname_ex(socket.gethostname())[2])
+            except OSError:
+                pass
+        self.allowed_hosts = frozenset(names)
         super().__init__((host, port), _Handler)
 
     @property
@@ -78,8 +90,8 @@ class DashboardServer(ThreadingHTTPServer):
         return "http://%s:%d/" % (host, self.port)
 
     def host_allowed(self, host_header: Optional[str]) -> bool:
-        if self.bind_host in ("0.0.0.0", "", "::"):
-            return True
+        """DNS-rebinding defence, always on: loopback names, the bound address, and (when bound
+        to a wildcard address) this machine's hostname/FQDN and ``allowed_hosts``."""
         if not host_header:
             return False
         h = host_header.strip().lower()
@@ -87,7 +99,9 @@ class DashboardServer(ThreadingHTTPServer):
             name = h[: h.find("]") + 1] if "]" in h else h
         else:
             name = h.rsplit(":", 1)[0] if h.count(":") == 1 else h
-        return name in _LOOPBACK_NAMES or name.strip("[]") == self.bind_host.lower().strip("[]")
+        name = name.strip("[]")
+        return (name in _LOOPBACK_NAMES or name == self.bind_host.lower().strip("[]")
+                or name in self.allowed_hosts)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -162,8 +176,13 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         path = urlsplit(self.path).path
-        length = int(self.headers.get("Content-Length") or 0)
+        raw_len = (self.headers.get("Content-Length") or "0").strip()
+        if not raw_len.isdigit() or len(raw_len) > 6:
+            self.close_connection = True
+            return self._error(400, "validation_error", "invalid Content-Length")
+        length = int(raw_len)
         if length > 65536:
+            self.close_connection = True
             return self._error(413, "validation_error", "body too large")
         if length:
             self.rfile.read(length)
@@ -305,9 +324,11 @@ def _run_summary(r: Any) -> Dict[str, Any]:
             "cancelled": bool(r.config.get("cancelled")), "model": r.config.get("model")}
 
 
-def make_server(forge: Any, host: str = "127.0.0.1", port: int = 0, *, token: Optional[str] = None) -> DashboardServer:
-    """Create (bind) but do not start a server. ``port=0`` picks a free port (tests)."""
-    return DashboardServer(forge, host, port, token=token)
+def make_server(forge: Any, host: str = "127.0.0.1", port: int = 0, *, token: Optional[str] = None,
+                allowed_hosts: Optional[Any] = None) -> DashboardServer:
+    """Create (bind) but do not start a server. ``port=0`` picks a free port (tests).
+    ``allowed_hosts``: extra Host-header names accepted besides loopback and the bound address."""
+    return DashboardServer(forge, host, port, token=token, allowed_hosts=allowed_hosts)
 
 
 def serve(forge: Any, host: Optional[str] = None, port: Optional[int] = None, *, out: Optional[TextIO] = None) -> None:

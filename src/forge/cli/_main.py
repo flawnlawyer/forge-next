@@ -565,8 +565,13 @@ def main(argv: Optional[Sequence[str]] = None, *, forge_factory: Optional[Callab
     """Entry point. ``forge_factory(config, start_runtime=..., telemetry=...)`` lets tests inject a Forge."""
     out = stdout or sys.stdout
     err = stderr or sys.stderr
+    argv = list(argv) if argv is not None else sys.argv[1:]
+    # E17: accept the global --json anywhere before a "--" separator (`forge doctor --json`)
+    cut = argv.index("--") if "--" in argv else len(argv)
+    if "--json" in argv[:cut]:
+        argv = ["--json"] + [a for i, a in enumerate(argv) if not (i < cut and a == "--json")]
     try:
-        args = build_parser().parse_args(list(argv) if argv is not None else None)
+        args = build_parser().parse_args(argv)
     except _Usage as exc:
         err.write(str(exc) + "\n")
         return EXIT_USAGE

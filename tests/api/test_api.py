@@ -253,3 +253,56 @@ def test_real_resources_and_scripted_provider_integration(tmp_path):
         assert f.hardware().tier != "unknown"
     finally:
         f.close()
+
+
+class _DownProvider(FakeProvider):
+    """Healthy at the health check, but every generate fails like a dead Ollama."""
+
+    def generate(self, request, on_token=None):
+        raise e.ModelUnavailable("cannot reach Ollama at http://u:pw123@127.0.0.1:9")
+
+
+def test_e18_all_generate_failures_raise_model_unavailable(tmp_path):
+    from core_fakes import FakePipeline
+    from forge.contracts.types import Candidate, StageRecord, StageStatus
+
+    class FailingPipeline(FakePipeline):
+        def generate_candidate(self, task, **kw):
+            try:
+                self.provider.generate(None)
+            except e.ModelUnavailable as exc:
+                return Candidate(id="c-%s" % kw.get("seed"), task_id=task.id, prompt=task.prompt,
+                                 stages=[StageRecord(name="generate", status=StageStatus.FAILED,
+                                                     error=exc.to_dict())])
+
+    f = make_forge(tmp_path, provider=_DownProvider(), pipeline_factory=FailingPipeline)
+    try:
+        with pytest.raises(e.ModelUnavailable) as ei:
+            f.run_task("x", strategy="best_of_n", budget=2)
+        assert "pw123" not in ei.value.message
+        run = f.run(ei.value.details["run_id"])           # the failed run is still stored
+        assert len(run.candidates) == 2
+        rec = f.wait(f.submit_task("y").id, timeout=10)
+        assert rec.state is JobState.FAILED and rec.error["code"] == "model_unavailable"
+    finally:
+        f.close()
+
+
+def test_e18_unhealthy_provider_raises_before_running(tmp_path):
+    f = make_forge(tmp_path, provider=FakeProvider(healthy=False), start_runtime=False)
+    try:
+        with pytest.raises(e.ModelUnavailable, match="down"):
+            f.run_task("x")
+        assert f.runs() == []
+    finally:
+        f.close()
+
+
+def test_e15_budget_none_uses_config_budget(tmp_path):
+    cfg = fake_config(tmp_path)
+    cfg.pipeline.budget = 3
+    f = make_forge(tmp_path, config=cfg, start_runtime=False)
+    try:
+        assert len(f.run_task("x", strategy="best_of_n").candidates) == 3
+    finally:
+        f.close()

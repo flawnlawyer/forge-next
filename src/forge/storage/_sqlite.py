@@ -138,16 +138,35 @@ class SQLiteStore:
         unknown = set(fields) - _JOB_FIELDS
         if unknown:
             raise ValidationError("unknown job fields: %s" % sorted(unknown))
+        if "state" in fields:
+            try:
+                fields["state"] = JobState(fields["state"])
+            except ValueError:
+                raise ValidationError("unknown job state %r" % (fields["state"],)) from None
         with self._lock:
-            job = self.get_job(job_id)
-            for k, v in fields.items():
-                if k == "state":
-                    v = JobState(v)
-                setattr(job, k, v)
-            self.put_job(job)
-            if "checkpoint" in fields and fields["checkpoint"] is not None:
-                self._exec("INSERT INTO job_checkpoints(job_id, attempt, created_at, data) VALUES (?,?,?,?)",
-                           (job_id, job.attempts, time.time(), _dumps(fields["checkpoint"])))
+            # BEGIN IMMEDIATE takes SQLite's write lock: the read-modify-write is atomic across
+            # processes too (e.g. a CLI cancel racing the worker process).
+            self._exec("BEGIN IMMEDIATE")
+            try:
+                job = self.get_job(job_id)
+                new_state = fields.get("state")
+                if job.state.terminal and new_state is not None and new_state is not job.state:
+                    raise ValidationError("job %s is already %s; cannot move it to %s"
+                                          % (job_id, job.state.value, new_state.value),
+                                          details={"state": job.state.value})
+                for k, v in fields.items():
+                    setattr(job, k, v)
+                self.put_job(job)
+                if "checkpoint" in fields and fields["checkpoint"] is not None:
+                    self._exec("INSERT INTO job_checkpoints(job_id, attempt, created_at, data) VALUES (?,?,?,?)",
+                               (job_id, job.attempts, time.time(), _dumps(fields["checkpoint"])))
+                self._exec("COMMIT")
+            except BaseException:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
             return job
 
     def list_checkpoints(self, job_id: str, limit: int = 50) -> List[Dict[str, Any]]:

@@ -24,6 +24,9 @@ Extras beyond the `Store` protocol (all optional for other modules):
   Opening a DB with a newer schema raises `StorageError`. Never edit a released migration.
 - `update_job(checkpoint=...)` also appends to `job_checkpoints` (recovery metadata/history).
 - `list_resource_samples` returns the newest `limit` samples after `since`, oldest first (chart order).
+- `update_job` runs inside `BEGIN IMMEDIATE`, so the read-modify-write is atomic across processes.
+  An unknown state raises `ValidationError`. Moving a terminal job (succeeded/failed/cancelled) to
+  a different state raises `ValidationError`, so a late writer cannot overwrite it (fix for E2).
 - Non-JSON-serialisable values raise `ValidationError`; SQLite failures raise `StorageError`;
   missing records raise `NotFound`.
 
