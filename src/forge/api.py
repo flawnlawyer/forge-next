@@ -666,10 +666,43 @@ class Forge:
 
     def run_task(self, task: Any, *, strategy: Optional[str] = None, budget: Optional[int] = None,
                  model: Optional[str] = None, cancel: Optional[Callable[[], bool]] = None) -> PipelineRun:
-        """Run a task synchronously in the calling thread and store the resulting ``PipelineRun``."""
+        """Run a task synchronously and store the resulting ``PipelineRun``.
+
+        In client mode (another process holds this home's runtime lock) the task is NOT executed
+        here: it is submitted as a job to the lock holder and awaited, so every model load and browser
+        stays under ONE governor and the machine-wide budget holds (QA P2-1).
+        """
         t = _coerce_task(task)
+        if self.client_mode:
+            return self._run_via_owner(t, strategy=strategy, budget=budget, model=model, cancel=cancel)
         return self._execute(t, strategy=strategy, budget=budget, model=model, run_id=new_id("run-"),
                              job_id=None, cancel=cancel)
+
+    def _run_via_owner(self, task: GenerativeTask, *, strategy: Optional[str], budget: Optional[int],
+                       model: Optional[str], cancel: Optional[Callable[[], bool]],
+                       poll_s: float = 0.2) -> PipelineRun:
+        from forge.contracts import errors as _errors
+        job = self.submit_task(task, strategy=strategy, budget=budget, model=model)
+        cancel_sent = False
+        while True:
+            rec = self.store.get_job(job.id)
+            if rec.state.terminal:
+                break
+            if cancel is not None and not cancel_sent and cancel():
+                self.cancel(job.id)
+                cancel_sent = True
+            time.sleep(poll_s)
+        if rec.state is JobState.SUCCEEDED and rec.result and rec.result.get("run_id"):
+            return self.store.get_run(rec.result["run_id"])
+        err = rec.error or {}
+        code = err.get("code", "runtime_error")
+        cls = next((c for c in vars(_errors).values()
+                    if isinstance(c, type) and issubclass(c, _errors.ForgeError) and c.code == code),
+                   _errors.RuntimeFailure)
+        exc = cls.__new__(cls)
+        _errors.ForgeError.__init__(exc, err.get("message") or "job %s ended %s" % (job.id, rec.state.value),
+                                    details=dict(err.get("details") or {}, job_id=job.id))
+        raise exc
 
     def submit_task(self, task: Any, *, strategy: Optional[str] = None, budget: Optional[int] = None,
                     model: Optional[str] = None, priority: int = 0, timeout_s: Optional[float] = None,

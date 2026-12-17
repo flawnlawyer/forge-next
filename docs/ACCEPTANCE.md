@@ -59,13 +59,13 @@ optimize 80, integration 47, security 198, regression 35.
 | S6 | No local file reads from the page | A4 | corpus 20 | PASS | R2 |
 | S7 | Artifacts: sha256 ids, traversal rejected, caps, nothing outside root, Windows ADS/device names | A4 | `test_sec_artifacts.py` | PASS | R2 |
 | S8 | Dashboard: loopback default, token, Origin/Sec-Fetch-Site, Host allowlist, traversal, headers, body cap, malformed Content-Length, no DOM XSS sinks (code review) | A1 | `test_sec_dashboard.py`, `test_int_dashboard.py` | PASS | R2; E19/E20 fixed |
-| S9 | No secrets in events/DB/logs/CLI/errors; config redaction; URL credentials stripped | A1/A3 | `test_sec_secrets.py`, `test_int_cli_exit_codes.py::test_config_show_redacts_secrets`, `test_reg_phase2.py` | **FAIL (partial)**: E5, non-string and nested values under secret keys are not redacted (`config.py:383-393`). Every other leak test PASSES | R2 (xfail), R5 |
+| S9 | No secrets in events/DB/logs/CLI/errors; config redaction; URL credentials stripped | A1/A3 | `test_sec_secrets.py`, `test_int_cli_exit_codes.py::test_config_show_redacts_secrets`, `test_reg_phase2.py` | **PASS**: E5 fixed (non-string and nested values under secret-key segments masked; `max_tokens` stays visible); strict test passes | R2, R5 |
 | S10 | Minimal core: stdlib-only module-level imports, extras degrade cleanly | all | `test_static_policy.py` (FP001, import with extras blocked) | PASS | R2, R3 |
 | S11 | No shell=True/os.system/pickle/yaml.load/string argv/0.0.0.0/hard-coded secrets/insecure TLS | all | `tools/policy_scan.py`, `test_static_policy.py` | PASS (0 findings, 63 files) | R3 |
 | S12 | Offline core: non-loopback Ollama refused unless allowed | A3 | `test_sec_secrets.py::test_ollama_provider_refuses_remote_by_default` | PASS | R2 |
 | S13 | Supply chain: no core deps, controlled plugin loading | A0 | `test_static_policy.py::test_pyproject_core_has_no_dependencies`, `test_contract_edges.py` (CR-06/07) | PASS | R2 |
-| S14 | Child processes get a minimal environment | A4 | `test_reg_phase2.py::test_e9_sandbox_child_env_drops_credential_bearing_variables` | **FAIL**: E9, the denylist lets `DATABASE_URL` with credentials, `*_PAT` and `*_COOKIE` through (`sandbox/_playwright.py:50,132-133`) | R5 |
-| S15 | Cross-process resource budget (one browser/model machine-wide) | A1 | none (a test would need 2 Chromium processes) | **FAIL (design, by review)**: P2-1, client-mode `run_task` runs locally with its own Governor | `docs/reviews/early-findings.md` |
+| S14 | Child processes get a minimal environment | A4 | `test_reg_phase2.py::test_e9_sandbox_child_env_drops_credential_bearing_variables` | **PASS**: E9 fixed — sandbox worker environment is an allowlist; strict test passes; 41 real-Chromium sandbox tests pass with it | R5 |
+| S15 | Cross-process resource budget (one browser/model machine-wide) | A1 | `tests/runtime/test_runtime_lock.py::test_client_run_task_executes_in_owner_process_regression_p2_1` | **PASS**: P2-1 fixed — client-mode `run_task` is delegated to the lock holder as a job, so one governor admits all model/browser work per home. Separate FORGE homes still have separate budgets (documented) | `docs/reviews/early-findings.md` |
 
 ## §10 Test categories
 
@@ -105,8 +105,8 @@ results files (`test_reg_benchmark_files.py`).
 
 | Status | §5 (12 rows) | §8 (15) | §10 (11) | §11 (10) | All (48) |
 |---|---|---|---|---|---|
-| PASS (incl. "Windows only"/partial-skip) | 12 | 12 | 7 | 10 | 41 |
-| FAIL (incl. partial/design) | 0 | 3 | 0 | 0 | 3 |
+| PASS (incl. "Windows only"/partial-skip) | 12 | 15 | 7 | 10 | 44 |
+| FAIL (incl. partial/design) | 0 | 0 | 0 | 0 | 0 |
 | SKIPPED | 0 | 0 | 4 | 0 | 4 |
 
 Several PASS rows have a skipped sub-part: A and A.1 have no POSIX run, C has no live run, and

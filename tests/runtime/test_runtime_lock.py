@@ -126,3 +126,28 @@ def test_forge_client_mode_and_cli_refusal(tmp_path, monkeypatch):
     finally:
         client.close()
         owner.close()
+
+
+def test_client_run_task_executes_in_owner_process_regression_p2_1(tmp_path, monkeypatch):
+    """Regression (QA P2-1): a client-mode Forge must not run tasks under its own governor.
+
+    run_task in client mode is delegated to the lock holder as a pipeline.run job, so model and
+    browser use stays under ONE machine-wide budget.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
+    from core_fakes import make_forge
+    monkeypatch.delenv("FORGE_CONFIG", raising=False)
+    owner = make_forge(tmp_path, start_runtime=True)
+    client = make_forge(tmp_path, start_runtime=True)
+    try:
+        assert client.client_mode
+        calls = []
+        client._execute = lambda *a, **k: calls.append(1)   # must never run locally
+        run = client.run_task("delegated task")
+        assert not calls
+        assert run.best is not None
+        jobs = [j for j in owner.jobs() if j.spec.kind == "pipeline.run"]
+        assert jobs and jobs[0].state is JobState.SUCCEEDED and jobs[0].result["run_id"] == run.id
+    finally:
+        client.close()
+        owner.close()
