@@ -55,7 +55,10 @@ candidates. Every step runs under an explicit resource budget on a CPU-only mach
 | Optimisation and learning | `optimize/`, `docs/research/` | A6 Optimize |
 | Cross-module tests, security, CI, release checks | `tests/integration/`, `tests/security/`, `.github/`, `docs/ACCEPTANCE.md`, `SECURITY.md` | A7 QA |
 
-Each owner also owns `tests/<their module>/` and `docs/modules/<module>.md`.
+Each owner also owns `tests/<their module>/` and `docs/modules/<module>.md`, and may add raw
+measurement files under `evidence/<module>/` (never edit existing evidence). `evidence/m0/` is frozen.
+`GenerationRequest.images` must contain file paths: the pipeline resolves artifact ids to paths
+before calling a provider.
 
 ## Dependency graph (imports allowed)
 

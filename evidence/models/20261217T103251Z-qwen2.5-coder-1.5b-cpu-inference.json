@@ -1,0 +1,553 @@
+{
+ "note": "measured on the dev machine; CPU only; other agents' work was running concurrently (shared machine), so numbers are noisy",
+ "runs": [
+  {
+   "kind": "forge.models.measure_inference",
+   "procedure": "sequential single requests; temperature=0.0 seed=0 max_tokens=64 num_threads=None; 2 prompt(s) x 3 repetition(s); first row is cold (includes load)",
+   "model": "qwen2.5-coder:1.5b",
+   "repetitions": 3,
+   "prompts": [
+    "Write a JavaScript function that draws a red square on a canvas with id forge-canvas.",
+    "Explain in one sentence what a checkerboard pattern is."
+   ],
+   "simulated": false,
+   "environment": {
+    "timestamp_utc": "2026-12-17T10:32:21.521962+00:00",
+    "os": "Windows",
+    "os_release": "11",
+    "os_version": "10.0.26300",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 117 Stepping 2, AuthenticAMD",
+    "cpu_logical": 12,
+    "python": "3.13.7",
+    "provider": "ollama",
+    "provider_health": {
+     "ok": true,
+     "provider": "ollama",
+     "url": "http://127.0.0.1:11434",
+     "version": "0.13.3",
+     "latency_s": 0.008818
+    },
+    "model": {
+     "name": "qwen2.5-coder:1.5b",
+     "provider": "ollama",
+     "family": "qwen2",
+     "parameter_size": "1.5B",
+     "quantization": "Q4_K_M",
+     "size_bytes": 986062089,
+     "est_memory_bytes": 1421241161,
+     "context_length": 32768,
+     "capabilities": [
+      "completion",
+      "tools",
+      "insert",
+      "code"
+     ],
+     "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+     "loaded": false,
+     "details": {
+      "format": "gguf",
+      "families": [
+       "qwen2"
+      ],
+      "modified_at": "2026-12-17T16:15:21.5404248+05:45",
+      "parameter_count": 1543714304,
+      "architecture": "qwen2",
+      "block_count": 28,
+      "head_count": 12,
+      "head_count_kv": 2,
+      "embedding_length": 1536
+     }
+    }
+   },
+   "rows": [
+    {
+     "repetition": 0,
+     "prompt_index": 0,
+     "prompt_chars": 85,
+     "max_tokens": 64,
+     "num_threads": null,
+     "cold": true,
+     "error": null,
+     "load_s": 1.3881926,
+     "prompt_tokens": 47,
+     "prompt_eval_s": 0.7923053000000001,
+     "prompt_tokens_per_s": 59.32056746307262,
+     "completion_tokens": 64,
+     "eval_s": 1.9873353,
+     "eval_tokens_per_s": 32.20392653418877,
+     "total_s": 4.274816400000001,
+     "wall_s": 4.276764100010041,
+     "time_to_first_token_s": 2.191083699988667,
+     "finish_reason": "length",
+     "simulated": false
+    },
+    {
+     "repetition": 0,
+     "prompt_index": 1,
+     "prompt_chars": 55,
+     "max_tokens": 64,
+     "num_threads": null,
+     "cold": false,
+     "error": null,
+     "load_s": 0.1254858,
+     "prompt_tokens": 41,
+     "prompt_eval_s": 0.3089636,
+     "prompt_tokens_per_s": 132.7017163186861,
+     "completion_tokens": 19,
+     "eval_s": 0.6298209,
+     "eval_tokens_per_s": 30.167306292947725,
+     "total_s": 1.094865,
+     "wall_s": 1.1144731999957003,
+     "time_to_first_token_s": 0.45825219998368993,
+     "finish_reason": "stop",
+     "simulated": false
+    },
+    {
+     "repetition": 1,
+     "prompt_index": 0,
+     "prompt_chars": 85,
+     "max_tokens": 64,
+     "num_threads": null,
+     "cold": false,
+     "error": null,
+     "load_s": 0.18110210000000002,
+     "prompt_tokens": 47,
+     "prompt_eval_s": 0.3654695,
+     "prompt_tokens_per_s": 128.6017027412684,
+     "completion_tokens": 64,
+     "eval_s": 2.0619371,
+     "eval_tokens_per_s": 31.038774170172307,
+     "total_s": 2.7093465,
+     "wall_s": 2.711269099963829,
+     "time_to_first_token_s": 0.5523435000213794,
+     "finish_reason": "length",
+     "simulated": false
+    },
+    {
+     "repetition": 1,
+     "prompt_index": 1,
+     "prompt_chars": 55,
+     "max_tokens": 64,
+     "num_threads": null,
+     "cold": false,
+     "error": null,
+     "load_s": 0.12200620000000001,
+     "prompt_tokens": 41,
+     "prompt_eval_s": 0.30690690000000004,
+     "prompt_tokens_per_s": 133.59100104950392,
+     "completion_tokens": 19,
+     "eval_s": 0.6060381,
+     "eval_tokens_per_s": 31.35116422548351,
+     "total_s": 1.0671167000000001,
+     "wall_s": 1.0701877999817953,
+     "time_to_first_token_s": 0.43573029997060075,
+     "finish_reason": "stop",
+     "simulated": false
+    },
+    {
+     "repetition": 2,
+     "prompt_index": 0,
+     "prompt_chars": 85,
+     "max_tokens": 64,
+     "num_threads": null,
+     "cold": false,
+     "error": null,
+     "load_s": 0.15521390000000002,
+     "prompt_tokens": 47,
+     "prompt_eval_s": 0.3977388,
+     "prompt_tokens_per_s": 118.16800372505774,
+     "completion_tokens": 64,
+     "eval_s": 1.8952982,
+     "eval_tokens_per_s": 33.76777332453542,
+     "total_s": 2.5393199,
+     "wall_s": 2.5588869000202976,
+     "time_to_first_token_s": 0.5767278999555856,
+     "finish_reason": "length",
+     "simulated": false
+    },
+    {
+     "repetition": 2,
+     "prompt_index": 1,
+     "prompt_chars": 55,
+     "max_tokens": 64,
+     "num_threads": null,
+     "cold": false,
+     "error": null,
+     "load_s": 0.12122930000000001,
+     "prompt_tokens": 41,
+     "prompt_eval_s": 0.2461018,
+     "prompt_tokens_per_s": 166.59772500648106,
+     "completion_tokens": 19,
+     "eval_s": 0.5329826000000001,
+     "eval_tokens_per_s": 35.64844330753011,
+     "total_s": 0.9321668000000001,
+     "wall_s": 0.9500156000140123,
+     "time_to_first_token_s": 0.38919169997097924,
+     "finish_reason": "stop",
+     "simulated": false
+    }
+   ],
+   "summary": {
+    "n_rows": 6,
+    "n_errors": 0,
+    "load_s": {
+     "n": 5,
+     "median": 0.1254858,
+     "min": 0.12122930000000001,
+     "max": 0.18110210000000002
+    },
+    "prompt_tokens_per_s": {
+     "n": 5,
+     "median": 132.7017163186861,
+     "min": 118.16800372505774,
+     "max": 166.59772500648106
+    },
+    "eval_tokens_per_s": {
+     "n": 5,
+     "median": 31.35116422548351,
+     "min": 30.167306292947725,
+     "max": 35.64844330753011
+    },
+    "total_s": {
+     "n": 5,
+     "median": 1.094865,
+     "min": 0.9321668000000001,
+     "max": 2.7093465
+    },
+    "wall_s": {
+     "n": 5,
+     "median": 1.1144731999957003,
+     "min": 0.9500156000140123,
+     "max": 2.711269099963829
+    },
+    "time_to_first_token_s": {
+     "n": 5,
+     "median": 0.45825219998368993,
+     "min": 0.38919169997097924,
+     "max": 0.5767278999555856
+    },
+    "note": "summary over warm (non-cold), non-error rows only; raw rows are authoritative"
+   },
+   "ollama_ps_after": [
+    {
+     "name": "qwen2.5-coder:1.5b",
+     "model": "qwen2.5-coder:1.5b",
+     "size": 1097538048,
+     "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+     "details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "qwen2",
+      "families": [
+       "qwen2"
+      ],
+      "parameter_size": "1.5B",
+      "quantization_level": "Q4_K_M"
+     },
+     "expires_at": "2026-12-17T16:19:34.4320676+05:45",
+     "size_vram": 0,
+     "context_length": 4096
+    }
+   ],
+   "ollama_processes_after": [
+    {
+     "ProcessName": "ollama",
+     "Id": 16340,
+     "WorkingSet64": 1179025408,
+     "PeakWorkingSet64": 1189564416,
+     "PrivateMemorySize64": 1546510336
+    },
+    {
+     "ProcessName": "ollama",
+     "Id": 23420,
+     "WorkingSet64": 103313408,
+     "PeakWorkingSet64": 110686208,
+     "PrivateMemorySize64": 87388160
+    },
+    {
+     "ProcessName": "ollama app",
+     "Id": 15732,
+     "WorkingSet64": 4770508800,
+     "PeakWorkingSet64": 4770508800,
+     "PrivateMemorySize64": 4787060736
+    }
+   ]
+  },
+  {
+   "kind": "forge.models.measure_inference",
+   "procedure": "sequential single requests; temperature=0.0 seed=0 max_tokens=64 num_threads=4; 2 prompt(s) x 3 repetition(s); first row is cold (includes load)",
+   "model": "qwen2.5-coder:1.5b",
+   "repetitions": 3,
+   "prompts": [
+    "Write a JavaScript function that draws a red square on a canvas with id forge-canvas.",
+    "Explain in one sentence what a checkerboard pattern is."
+   ],
+   "simulated": false,
+   "environment": {
+    "timestamp_utc": "2026-12-17T10:32:35.236629+00:00",
+    "os": "Windows",
+    "os_release": "11",
+    "os_version": "10.0.26300",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 117 Stepping 2, AuthenticAMD",
+    "cpu_logical": 12,
+    "python": "3.13.7",
+    "provider": "ollama",
+    "provider_health": {
+     "ok": true,
+     "provider": "ollama",
+     "url": "http://127.0.0.1:11434",
+     "version": "0.13.3",
+     "latency_s": 0.001405
+    },
+    "model": {
+     "name": "qwen2.5-coder:1.5b",
+     "provider": "ollama",
+     "family": "qwen2",
+     "parameter_size": "1.5B",
+     "quantization": "Q4_K_M",
+     "size_bytes": 986062089,
+     "est_memory_bytes": 1421241161,
+     "context_length": 32768,
+     "capabilities": [
+      "completion",
+      "tools",
+      "insert",
+      "code"
+     ],
+     "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+     "loaded": true,
+     "details": {
+      "format": "gguf",
+      "families": [
+       "qwen2"
+      ],
+      "modified_at": "2026-12-17T16:15:21.5404248+05:45",
+      "parameter_count": 1543714304,
+      "architecture": "qwen2",
+      "block_count": 28,
+      "head_count": 12,
+      "head_count_kv": 2,
+      "embedding_length": 1536
+     }
+    }
+   },
+   "rows": [
+    {
+     "repetition": 0,
+     "prompt_index": 0,
+     "prompt_chars": 85,
+     "max_tokens": 64,
+     "num_threads": 4,
+     "cold": true,
+     "error": null,
+     "load_s": 2.2925759,
+     "prompt_tokens": 47,
+     "prompt_eval_s": 1.0330461,
+     "prompt_tokens_per_s": 45.49651753198623,
+     "completion_tokens": 64,
+     "eval_s": 2.2605113,
+     "eval_tokens_per_s": 28.31217875354129,
+     "total_s": 5.6800873,
+     "wall_s": 5.682239300047513,
+     "time_to_first_token_s": 3.3359181999694556,
+     "finish_reason": "length",
+     "simulated": false
+    },
+    {
+     "repetition": 0,
+     "prompt_index": 1,
+     "prompt_chars": 55,
+     "max_tokens": 64,
+     "num_threads": 4,
+     "cold": false,
+     "error": null,
+     "load_s": 0.1330279,
+     "prompt_tokens": 41,
+     "prompt_eval_s": 0.3429417,
+     "prompt_tokens_per_s": 119.55384836548019,
+     "completion_tokens": 19,
+     "eval_s": 0.7268098000000001,
+     "eval_tokens_per_s": 26.141639807278327,
+     "total_s": 1.2403014,
+     "wall_s": 1.2558818999677896,
+     "time_to_first_token_s": 0.49443199997767806,
+     "finish_reason": "stop",
+     "simulated": false
+    },
+    {
+     "repetition": 1,
+     "prompt_index": 0,
+     "prompt_chars": 85,
+     "max_tokens": 64,
+     "num_threads": 4,
+     "cold": false,
+     "error": null,
+     "load_s": 0.38750910000000005,
+     "prompt_tokens": 47,
+     "prompt_eval_s": 0.5840549,
+     "prompt_tokens_per_s": 80.47188714622546,
+     "completion_tokens": 64,
+     "eval_s": 2.3078644,
+     "eval_tokens_per_s": 27.731265320440833,
+     "total_s": 3.3855083,
+     "wall_s": 3.410191799979657,
+     "time_to_first_token_s": 1.0046162999933586,
+     "finish_reason": "length",
+     "simulated": false
+    },
+    {
+     "repetition": 1,
+     "prompt_index": 1,
+     "prompt_chars": 55,
+     "max_tokens": 64,
+     "num_threads": 4,
+     "cold": false,
+     "error": null,
+     "load_s": 0.11902040000000001,
+     "prompt_tokens": 41,
+     "prompt_eval_s": 0.31867,
+     "prompt_tokens_per_s": 128.6597420529074,
+     "completion_tokens": 19,
+     "eval_s": 0.6015183000000001,
+     "eval_tokens_per_s": 31.58673643013022,
+     "total_s": 1.0686067000000001,
+     "wall_s": 1.0698279999778606,
+     "time_to_first_token_s": 0.44195720000425354,
+     "finish_reason": "stop",
+     "simulated": false
+    },
+    {
+     "repetition": 2,
+     "prompt_index": 0,
+     "prompt_chars": 85,
+     "max_tokens": 64,
+     "num_threads": 4,
+     "cold": false,
+     "error": null,
+     "load_s": 0.1209964,
+     "prompt_tokens": 47,
+     "prompt_eval_s": 0.4174644,
+     "prompt_tokens_per_s": 112.58445031480528,
+     "completion_tokens": 64,
+     "eval_s": 2.1263371,
+     "eval_tokens_per_s": 30.098708243391883,
+     "total_s": 2.7635865,
+     "wall_s": 2.765346300031524,
+     "time_to_first_token_s": 0.5434353000018746,
+     "finish_reason": "length",
+     "simulated": false
+    },
+    {
+     "repetition": 2,
+     "prompt_index": 1,
+     "prompt_chars": 55,
+     "max_tokens": 64,
+     "num_threads": 4,
+     "cold": false,
+     "error": null,
+     "load_s": 0.12383400000000001,
+     "prompt_tokens": 41,
+     "prompt_eval_s": 0.3153396,
+     "prompt_tokens_per_s": 130.0185577707335,
+     "completion_tokens": 19,
+     "eval_s": 0.5907648000000001,
+     "eval_tokens_per_s": 32.16169954607992,
+     "total_s": 1.0606589,
+     "wall_s": 1.0827969999518245,
+     "time_to_first_token_s": 0.46384699997724965,
+     "finish_reason": "stop",
+     "simulated": false
+    }
+   ],
+   "summary": {
+    "n_rows": 6,
+    "n_errors": 0,
+    "load_s": {
+     "n": 5,
+     "median": 0.12383400000000001,
+     "min": 0.11902040000000001,
+     "max": 0.38750910000000005
+    },
+    "prompt_tokens_per_s": {
+     "n": 5,
+     "median": 119.55384836548019,
+     "min": 80.47188714622546,
+     "max": 130.0185577707335
+    },
+    "eval_tokens_per_s": {
+     "n": 5,
+     "median": 30.098708243391883,
+     "min": 26.141639807278327,
+     "max": 32.16169954607992
+    },
+    "total_s": {
+     "n": 5,
+     "median": 1.2403014,
+     "min": 1.0606589,
+     "max": 3.3855083
+    },
+    "wall_s": {
+     "n": 5,
+     "median": 1.2558818999677896,
+     "min": 1.0698279999778606,
+     "max": 3.410191799979657
+    },
+    "time_to_first_token_s": {
+     "n": 5,
+     "median": 0.49443199997767806,
+     "min": 0.44195720000425354,
+     "max": 1.0046162999933586
+    },
+    "note": "summary over warm (non-cold), non-error rows only; raw rows are authoritative"
+   },
+   "ollama_ps_after": [
+    {
+     "name": "qwen2.5-coder:1.5b",
+     "model": "qwen2.5-coder:1.5b",
+     "size": 1097538048,
+     "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+     "details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "qwen2",
+      "families": [
+       "qwen2"
+      ],
+      "parameter_size": "1.5B",
+      "quantization_level": "Q4_K_M"
+     },
+     "expires_at": "2026-12-17T16:19:50.6019044+05:45",
+     "size_vram": 0,
+     "context_length": 4096
+    }
+   ],
+   "ollama_processes_after": [
+    {
+     "ProcessName": "ollama",
+     "Id": 6428,
+     "WorkingSet64": 1171398656,
+     "PeakWorkingSet64": 1180000256,
+     "PrivateMemorySize64": 1541423104
+    },
+    {
+     "ProcessName": "ollama",
+     "Id": 23420,
+     "WorkingSet64": 103800832,
+     "PeakWorkingSet64": 110686208,
+     "PrivateMemorySize64": 87842816
+    },
+    {
+     "ProcessName": "ollama app",
+     "Id": 15732,
+     "WorkingSet64": 4770598912,
+     "PeakWorkingSet64": 4770598912,
+     "PrivateMemorySize64": 4787142656
+    }
+   ]
+  }
+ ],
+ "estimate_memory_4096_bytes": 1421241161,
+ "ps_after_unload": []
+}
