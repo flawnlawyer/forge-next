@@ -460,7 +460,7 @@ class Runtime:
                     details={"kind": rec.spec.kind, "available": self.handler_kinds()}).to_dict())
             return
         ticket = None
-        if self._admission is not None:
+        if self._admission is not None and _needs_admission(rec.spec.resources):
             try:
                 decision = self._admission.admit(rec.spec.resources)
             except Exception as exc:
@@ -614,6 +614,12 @@ class Runtime:
                 self._sink.emit(event)
             except Exception:
                 log.warning("runtime: event sink failed", exc_info=True)
+
+
+def _needs_admission(req: Any) -> bool:
+    """A zero request (no memory, no CPU, not exclusive) marks a coordinator job whose own
+    stages request admission; the runtime does not admit it again (avoids double counting)."""
+    return bool(req.memory_bytes or req.cpu_cores or req.exclusive)
 
 
 def _topo_order(specs: Mapping[str, JobSpec]) -> List[str]:
