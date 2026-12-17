@@ -86,6 +86,20 @@ def _encode_image(path: str) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
+def _redact_url(url: str) -> str:
+    """Strip userinfo (user:password@) so credentials never reach errors, health or repr."""
+    try:
+        parts = urllib.parse.urlsplit(url or "")
+    except ValueError:
+        return "<invalid url>"
+    if parts.username is None and parts.password is None:
+        return url
+    host = parts.hostname or ""
+    if parts.port:
+        host = "%s:%d" % (host, parts.port)
+    return urllib.parse.urlunsplit((parts.scheme, "***@" + host, parts.path, parts.query, parts.fragment))
+
+
 class OllamaProvider:
     """:class:`forge.contracts.protocols.ModelProvider` backed by the Ollama REST API."""
 
@@ -95,14 +109,15 @@ class OllamaProvider:
                  keep_alive_s: float = 300.0, allow_remote: bool = False) -> None:
         parsed = urllib.parse.urlsplit(base_url or "")
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ConfigError("invalid Ollama URL", details={"url": base_url})
+            raise ConfigError("invalid Ollama URL", details={"url": _redact_url(base_url)})
         if not allow_remote and not _is_loopback(parsed.hostname):
             raise ConfigError("refusing non-loopback Ollama host (offline-core policy); "
                               "pass allow_remote=True to override",
-                              details={"url": base_url, "host": parsed.hostname})
+                              details={"url": _redact_url(base_url), "host": parsed.hostname})
         if timeout_s <= 0:
             raise ConfigError("timeout_s must be > 0", details={"timeout_s": timeout_s})
         self.base_url = base_url.rstrip("/")
+        self.display_url = _redact_url(self.base_url)
         self.timeout_s = float(timeout_s)
         self.keep_alive_s = keep_alive_s
         self.allow_remote = allow_remote
@@ -137,8 +152,8 @@ class OllamaProvider:
         if isinstance(reason, (socket.timeout, TimeoutError)):
             return ModelTimeout("Ollama request timed out", details={"path": path})
         kind = type(reason).__name__
-        return ModelUnavailable("cannot reach Ollama at %s (%s)" % (self.base_url, kind),
-                                details={"url": self.base_url, "path": path, "reason": str(reason),
+        return ModelUnavailable("cannot reach Ollama at %s (%s)" % (self.display_url, kind),
+                                details={"url": self.display_url, "path": path, "reason": str(reason),
                                          "hint": _START_HINT})
 
     def _http_error(self, exc: urllib.error.HTTPError, path: str, model: str) -> Exception:
@@ -196,9 +211,9 @@ class OllamaProvider:
         try:
             data = self._json("/api/version", timeout=min(self.timeout_s, 10.0))
         except ModelError as exc:
-            return {"ok": False, "provider": self.name, "url": self.base_url,
+            return {"ok": False, "provider": self.name, "url": self.display_url,
                     "error": exc.message, "code": exc.code, "hint": exc.details.get("hint", "")}
-        return {"ok": True, "provider": self.name, "url": self.base_url,
+        return {"ok": True, "provider": self.name, "url": self.display_url,
                 "version": data.get("version", ""),
                 "latency_s": round(time.perf_counter() - t0, 6)}
 
@@ -433,4 +448,4 @@ class OllamaProvider:
         return [m for m in self._json("/api/ps").get("models") or [] if isinstance(m, dict)]
 
     def __repr__(self) -> str:
-        return "OllamaProvider(%r)" % self.base_url
+        return "OllamaProvider(%r)" % self.display_url

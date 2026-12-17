@@ -32,9 +32,12 @@ class SingleShot:
         self.seed = seed
         self.cancel = cancel
 
-    def optimize(self, task: GenerativeTask, generator: Generator, *, budget: int = 1, run_id: str,
-                 sink: Optional[EventSink] = None, cancel: Optional[CancelFn] = None) -> PipelineRun:
-        ctx = RunContext(self.name, task, generator, budget=budget, run_id=run_id, sink=sink,
+    def optimize(self, task: GenerativeTask, generator: Generator, *, budget: Optional[int] = None,
+                 run_id: str, sink: Optional[EventSink] = None,
+                 cancel: Optional[CancelFn] = None) -> PipelineRun:
+        # contract v1.1: budget=None means "optimizer default" (1 for single-shot)
+        ctx = RunContext(self.name, task, generator, budget=1 if budget is None else budget,
+                         run_id=run_id, sink=sink,
                          cancel=resolve_cancel(self.cancel, cancel), config={"seed": self.seed})
         try:
             if ctx.cancelled():

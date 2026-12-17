@@ -26,10 +26,16 @@ def test_single_shot(task, sink):
     assert all(e.run_id == "r1" for e in sink.events)
 
 
-@pytest.mark.parametrize("bad", [0, -1, 1.5, None, True])
+@pytest.mark.parametrize("bad", [0, -1, 1.5, True])
 def test_invalid_budget(task, bad):
     with pytest.raises(ValidationError):
         SingleShot().optimize(task, FakeGenerator([0.1]), budget=bad, run_id="r")
+
+
+def test_none_budget_means_default_regression_e15(task):
+    """Regression (QA E15): contract v1.1 says budget=None = optimizer default; Forge.run_task passes None."""
+    run = SingleShot().optimize(task, FakeGenerator([0.4]), budget=None, run_id="r")
+    assert len(run.candidates) == 1 and run.best.reward == 0.4
 
 
 def test_protocol_conformance():
