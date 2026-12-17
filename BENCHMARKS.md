@@ -14,31 +14,38 @@ plumbing only and is never quoted as model performance.
 
 Setup: AMD Ryzen 5 8640HS (6C/12T), 16 GB LPDDR5, Windows 11, no discrete GPU; Python 3.13.7,
 FORGE 0.1.0rc1, Ollama 0.13.3, model `qwen2.5-coder:1.5b` Q4_K_M (digest `d7372fd82851…`),
-Playwright 1.62 / Chromium headless; dataset sha256 `f130b4e2…`. CPU-only inference. The laptop
-was in normal interactive use (browser, editor, chat client running), as a target user's would be.
+Playwright 1.62 / Chromium 151 headless; dataset sha256 `f130b4e2…`. CPU-only inference. Load was not
+controlled: ordinary desktop applications were open, so wall times are indicative only.
 
-| Strategy | Budget | Reps | Pass rate (95% CI) | Mean reward (95% CI) | Mean candidates / task | Mean wall / task | Errors | File |
-|---|---|---|---|---|---|---|---|---|
-| single | 1 | 3 | 0.708 (0.500–0.875) | 0.912 (0.842–0.970) | 1.00 | 7.8 s | 0 | [single](benchmarks/results/20261217T110822Z-canvas-basic-qwen1.5b-single.md) |
-| best_of_n | 4 | 1 | 0.792 (0.625–0.917) | 0.953 (0.910–0.988) | 1.79 | 15.4 s | 0 | [best_of_n](benchmarks/results/20261217T112546Z-canvas-basic-qwen1.5b-best_of_n.md) |
-| refine | 4 | 1 | 0.792 (0.625–0.918) | 0.949 (0.903–0.986) | 1.29 | 11.6 s | 0 | [refine](benchmarks/results/20261217T113156Z-canvas-basic-qwen1.5b-refine.md) |
+**Primary metric: pass rate** (all checks and visual expectations met). Reward is secondary.
 
-Paired comparison against `single` (per-task mean reward, 24 tasks):
+| Strategy | Budget | Seeds | Pass rate (95% CI) | Mean reward | Samples total (on failing tasks) | File |
+|---|---|---|---|---|---|---|
+| single, pass@1 | 1 | 0,1,2 per task | 0.597 (0.458–0.736, task bootstrap) | 0.820 | 72 | [single](benchmarks/results/20261217T120853Z-canvas-basic-qwen1.5b-single.md) |
+| single, pass@3 | — | 0,1,2 | 0.833 | — | 72 | same file |
+| best_of_n | 4 | 0–3, T = 0.2/0.6/0.8/0.8 | 0.792 (0.578–0.929, exact) | 0.953 | 43 (20 on 5 tasks) | [best_of_n](benchmarks/results/20261217T112546Z-canvas-basic-qwen1.5b-best_of_n.md) |
+| refine | 4 | feedback rounds, patience 1 | 0.792 (0.578–0.929, exact) | 0.949 | 31 (10 on 5 tasks) | [refine](benchmarks/results/20261217T113156Z-canvas-basic-qwen1.5b-refine.md) |
 
-| Strategy | Mean Δ reward | Paired bootstrap 95% CI | Better / worse / tied | Exact sign test p | Newly passing tasks |
-|---|---|---|---|---|---|
-| best_of_n | +0.041 | +0.004 to +0.101 | 4 / 0 / 20 | 0.125 | flag-stripes, seeded-stars |
-| refine | +0.037 | 0.000 to +0.100 | 2 / 0 / 22 | 0.500 | flag-stripes, sine-wave |
+Paired by task against single-shot pass@1 (mean over the three seeds):
 
-Reading: both reward-guided strategies improved some tasks and regressed none, at 1.3–1.8× the
-generation cost of a single sample thanks to early stopping. With 24 tasks the sign tests are not
-significant; the evidence is directional, not conclusive. Tasks no strategy solved: grid-lines,
-bar-chart, pie-chart, smiley (and sine-wave for best_of_n).
+| Strategy | Δ pass rate (paired bootstrap 95% CI) | Tasks better / worse | Exact sign test p | Δ reward (95% CI) |
+|---|---|---|---|---|
+| best_of_n | +0.194 (+0.097 to +0.306) | 12 / 1 | 0.0034 | +0.133 (+0.078 to +0.194) |
+| refine | +0.194 (+0.069 to +0.306) | 12 / 1 | 0.0034 | +0.129 (+0.070 to +0.191) |
 
-Limitations: single run per strategy for best_of_n/refine (single used 3 repetitions, which gave
-identical pass outcomes per task); one model; one dataset of synthetic canvas tasks; timings from a
-machine under ordinary desktop load. An earlier best-of-4 run was invalidated by an infrastructure
-defect and is kept, not quoted, in `evidence/incidents/`.
+Reading: against an average single sample, both strategies raise the pass rate by about 19 points.
+**Both use oracle verifiers** (selection and feedback read the task's own checks), and best-of-4 does
+not exceed three independent oracle-scored samples (pass@3 = 0.833). Refinement reaches the same pass
+rate with half the samples on failing tasks. Unsolved by every strategy: grid-lines, bar-chart,
+pie-chart, smiley.
+
+Reproducibility: the corrected single-shot run reproduced the seed-0 pass/fail outcome of the earlier
+run on 24/24 tasks. The earlier single-shot file (seed 0 only, repetitions identical by a runner bug)
+is kept in `evidence/superseded/`; an earlier best-of-4 run invalidated by an infrastructure defect is
+kept in `evidence/incidents/`. Neither is quoted as a result.
+
+Limitations: one model, one 24-task synthetic suite written by the authors (17 tasks are solved by
+every strategy, so comparisons rest on 7), single runs of best_of_n/refine, uncontrolled machine load.
 
 ## What is measured
 
