@@ -1,0 +1,226 @@
+{
+ "meta": {
+  "utc": "2026-12-17T10:37:32.054067+00:00",
+  "producer": "forge.resources.selftest.limits_selftest(quick=False)",
+  "python": "3.13.7",
+  "procedure": "3 consecutive runs; tiny children: 128 MiB alloc under 64 MiB cap, 3 s spin under 0.5 s CPU cap, 5 s sleep under 0.5 s wall timeout",
+  "note": "machine shared with other agents; load not controlled"
+ },
+ "hardware": {
+  "os": "Windows",
+  "os_version": "10.0.26300 (release 11)",
+  "machine": "AMD64",
+  "cpu_model": "AMD Ryzen 5 8640HS w/ Radeon 760M Graphics",
+  "cpu_logical": 12,
+  "cpu_physical": 6,
+  "mem_total": 16438382592,
+  "disk_total": 289913688064,
+  "python": "3.13.7",
+  "gpus": [
+   {
+    "source": "registry-display-class",
+    "name": "AMD Radeon 760M Graphics",
+    "vendor": "Advanced Micro Devices, Inc.",
+    "driver_version": "31.0.22038.4003",
+    "dedicated_memory_bytes_reported": 536870912
+   }
+  ],
+  "tier": "standard",
+  "notes": []
+ },
+ "snapshot_before": {
+  "timestamp": 1797503852.05377,
+  "cpu_logical": 12,
+  "cpu_physical": 6,
+  "cpu_busy_pct": null,
+  "mem_total": 16438382592,
+  "mem_available": 4848697344,
+  "mem_load_pct": 70.0,
+  "swap_total": 11509428224,
+  "swap_free": null,
+  "disk_total": 289913688064,
+  "disk_free": 238658252800,
+  "on_battery": true,
+  "battery_pct": 57,
+  "process_rss": 26697728,
+  "process_peak_rss": 27492352,
+  "gpu": null,
+  "source": "winapi"
+ },
+ "runs": [
+  {
+   "ok": true,
+   "status": "ok",
+   "supported": {
+    "memory": true,
+    "cpu_time": true,
+    "cpu_rate": true,
+    "max_processes": true,
+    "wall_timeout": true,
+    "platform": "windows-job-object",
+    "notes": [
+     "memory: Job Object per-process commit limit (allocation fails at the cap)",
+     "cpu_time: job-wide CPU-time limit set before the child runs + 20 ms supervisor",
+     "cpu_rate: Job Object CPU-rate hard cap (holds on average)",
+     "children inherit the job; the whole tree is killed together"
+    ]
+   },
+   "checks": {
+    "memory": {
+     "exit_code": 1,
+     "killed_by": "memory",
+     "cpu_s": 0.09375,
+     "wall_s": 0.162,
+     "peak_memory_bytes": 66846720,
+     "memory_limit_hits": 1,
+     "stdout_tail": [
+      "    b=bytearray(8*1024*1024); b[::4096]=b'\\x01'*len(range(0,len(b),4096)); chunks.append(b)",
+      "MemoryError"
+     ],
+     "cap_bytes": 67108864,
+     "ok": true
+    },
+    "cpu_time": {
+     "exit_code": 137,
+     "killed_by": "cpu_time",
+     "cpu_s": 0.5,
+     "wall_s": 0.555,
+     "peak_memory_bytes": 5574656,
+     "memory_limit_hits": 0,
+     "stdout_tail": [],
+     "cap_s": 0.5,
+     "overshoot_s": 0.0,
+     "ok": true
+    },
+    "wall_timeout": {
+     "exit_code": 137,
+     "killed_by": "wall_timeout",
+     "cpu_s": 0.03125,
+     "wall_s": 0.553,
+     "peak_memory_bytes": 5550080,
+     "memory_limit_hits": 0,
+     "stdout_tail": [],
+     "ok": true
+    }
+   },
+   "available_bytes": 4848697344,
+   "duration_s": 1.302
+  },
+  {
+   "ok": true,
+   "status": "ok",
+   "supported": {
+    "memory": true,
+    "cpu_time": true,
+    "cpu_rate": true,
+    "max_processes": true,
+    "wall_timeout": true,
+    "platform": "windows-job-object",
+    "notes": [
+     "memory: Job Object per-process commit limit (allocation fails at the cap)",
+     "cpu_time: job-wide CPU-time limit set before the child runs + 20 ms supervisor",
+     "cpu_rate: Job Object CPU-rate hard cap (holds on average)",
+     "children inherit the job; the whole tree is killed together"
+    ]
+   },
+   "checks": {
+    "memory": {
+     "exit_code": 1,
+     "killed_by": "memory",
+     "cpu_s": 0.09375,
+     "wall_s": 0.15,
+     "peak_memory_bytes": 66809856,
+     "memory_limit_hits": 1,
+     "stdout_tail": [
+      "    b=bytearray(8*1024*1024); b[::4096]=b'\\x01'*len(range(0,len(b),4096)); chunks.append(b)",
+      "MemoryError"
+     ],
+     "cap_bytes": 67108864,
+     "ok": true
+    },
+    "cpu_time": {
+     "exit_code": 137,
+     "killed_by": "cpu_time",
+     "cpu_s": 0.515625,
+     "wall_s": 0.593,
+     "peak_memory_bytes": 5582848,
+     "memory_limit_hits": 0,
+     "stdout_tail": [],
+     "cap_s": 0.5,
+     "overshoot_s": 0.015625,
+     "ok": true
+    },
+    "wall_timeout": {
+     "exit_code": 137,
+     "killed_by": "wall_timeout",
+     "cpu_s": 0.03125,
+     "wall_s": 0.554,
+     "peak_memory_bytes": 5558272,
+     "memory_limit_hits": 0,
+     "stdout_tail": [],
+     "ok": true
+    }
+   },
+   "available_bytes": 4868513792,
+   "duration_s": 1.313
+  },
+  {
+   "ok": true,
+   "status": "ok",
+   "supported": {
+    "memory": true,
+    "cpu_time": true,
+    "cpu_rate": true,
+    "max_processes": true,
+    "wall_timeout": true,
+    "platform": "windows-job-object",
+    "notes": [
+     "memory: Job Object per-process commit limit (allocation fails at the cap)",
+     "cpu_time: job-wide CPU-time limit set before the child runs + 20 ms supervisor",
+     "cpu_rate: Job Object CPU-rate hard cap (holds on average)",
+     "children inherit the job; the whole tree is killed together"
+    ]
+   },
+   "checks": {
+    "memory": {
+     "exit_code": 1,
+     "killed_by": "memory",
+     "cpu_s": 0.09375,
+     "wall_s": 0.151,
+     "peak_memory_bytes": 66555904,
+     "memory_limit_hits": 1,
+     "stdout_tail": [
+      "    b=bytearray(8*1024*1024); b[::4096]=b'\\x01'*len(range(0,len(b),4096)); chunks.append(b)",
+      "MemoryError"
+     ],
+     "cap_bytes": 67108864,
+     "ok": true
+    },
+    "cpu_time": {
+     "exit_code": 137,
+     "killed_by": "cpu_time",
+     "cpu_s": 0.5,
+     "wall_s": 0.558,
+     "peak_memory_bytes": 5574656,
+     "memory_limit_hits": 0,
+     "stdout_tail": [],
+     "cap_s": 0.5,
+     "overshoot_s": 0.0,
+     "ok": true
+    },
+    "wall_timeout": {
+     "exit_code": 137,
+     "killed_by": "wall_timeout",
+     "cpu_s": 0.046875,
+     "wall_s": 0.559,
+     "peak_memory_bytes": 5586944,
+     "memory_limit_hits": 0,
+     "stdout_tail": [],
+     "ok": true
+    }
+   },
+   "available_bytes": 4887199744,
+   "duration_s": 1.284
+  }
+ ]
+}
