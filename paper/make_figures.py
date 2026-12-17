@@ -66,30 +66,67 @@ def fig_per_task(runs):
     plt.close(fig)
 
 
+def _m0_cpu_trials():
+    """Every M0 CPU-time trial: (condition, overshoot_s, fired) across all Windows runs."""
+    conds = {"per_process_before": "Per-process limit,\nset before assign",
+             "per_process_after": "Per-process limit,\nset after assign",
+             "job_before": "Job-wide limit,\nset before assign",
+             "job_after": "Job-wide limit,\nset after assign",
+             "supervisor": "Supervisor only\n(20 ms poll)"}
+    out = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "evidence", "m0", "win_experiments_*.json"))):
+        d = json.load(open(f, encoding="utf-8"))
+        e = d.get("experiments", {})
+        for name, v in (e.get("cpu_time_limit", {}).get("variants") or {}).items():
+            if "cpu_s_consumed" not in v:
+                continue
+            if name.startswith("per_process_limit_set_before"):
+                c = "per_process_before"
+            elif name.startswith("per_process_limit_set_after"):
+                c = "per_process_after"
+            elif name in ("job_wide_limit_set_before_assign", "job_wide_time_limit"):
+                c = "job_before"          # v0.2 'job_wide_time_limit' was set before assignment
+            elif name == "job_wide_limit_set_after_assign":
+                c = "job_after"
+            else:
+                continue
+            fired = str(v.get("outcome", "")).startswith("ENFORCED")
+            out.append((c, v["cpu_s_consumed"] - v["limit_cpu_s"], fired))
+        sv = e.get("supervisor_cpu_limit")
+        if sv and sv.get("overshoot_s") is not None:
+            out.append(("supervisor", sv["overshoot_s"], bool(sv.get("stopped_by_supervisor"))))
+    return conds, out
+
+
 def fig_cpu_overshoot():
-    m0 = json.load(open(os.path.join(ROOT, "evidence", "m0", "win_experiments_ac_r3.json"), encoding="utf-8"))
-    summ = m0["experiments"]["cpu_time_limit"]["per_process_after_assign_summary"]
-    m0_over = [c - summ["limit_s"] for c in summ["cpu_s_when_stopped"]]
+    conds, trials = _m0_cpu_trials()
     sel = json.load(open(glob.glob(os.path.join(ROOT, "evidence", "resources", "win_limits_selftest_*.json"))[0],
                          encoding="utf-8"))
     forge_over = [run["checks"]["cpu_time"]["overshoot_s"] for run in sel["runs"]]
-    labels = ["M0: per-process limit\n(set after assign, 3 of 5 fired)",
-              "FORGE: job-wide limit before resume\n+ 20 ms supervisor"]
-    vals = [statistics.mean(m0_over), statistics.mean(forge_over) if forge_over else 0.0]
-    fig, ax = plt.subplots(figsize=(6.3, 1.9))
-    ax.barh([1, 0], vals, height=0.5, color=[TEXT2, SERIES["single"]], zorder=3)
-    for y, v, raw in ((1, vals[0], m0_over), (0, vals[1], forge_over)):
-        ax.text(v + 0.03, y, "%.3f s (n=%d)" % (v, len(raw)), va="center", color=TEXT, fontsize=8)
-    ax.set_yticks([1, 0])
-    ax.set_yticklabels(labels)
-    ax.set_xlabel("CPU-time overshoot past a 1.0 s / 0.5 s cap (s), Windows Job Objects")
-    ax.set_xlim(0, 2.3)
+    order = ["per_process_before", "per_process_after", "job_before", "job_after", "supervisor", "forge"]
+    labels = [conds.get(k) for k in order[:-1]] + ["FORGE: job-wide limit before\nresume + 20 ms supervisor"]
+    fig, ax = plt.subplots(figsize=(6.3, 3.0))
+    for row, key in enumerate(order):
+        y = len(order) - 1 - row
+        pts = [(o, f) for c, o, f in trials if c == key] if key != "forge" else [(o, True) for o in forge_over]
+        color = SERIES["single"] if key == "forge" else TEXT2
+        for i, (o, fired) in enumerate(pts):
+            jitter = (i - (len(pts) - 1) / 2) * 0.07
+            ax.scatter([o], [y + jitter], s=30, zorder=3, linewidths=1.2,
+                       facecolors=color if fired else "white", edgecolors=color)
+        n_f = sum(1 for _, f in pts if f)
+        ax.text(4.15, y, "fired %d/%d" % (n_f, len(pts)), va="center", fontsize=7.5, color=TEXT)
+    ax.set_yticks(range(len(order)))
+    ax.set_yticklabels(list(reversed(labels)), fontsize=7.5)
+    ax.set_xlim(-0.15, 4.0)
+    ax.set_xlabel("CPU time consumed past the cap (s); hollow = limit never fired (child ran its full ~4 s spin)")
     ax.grid(axis="x", color=GRID, linewidth=0.6, zorder=0)
     ax.tick_params(axis="y", length=0)
     fig.tight_layout()
+    fig.subplots_adjust(right=0.86)
     fig.savefig(os.path.join(OUT, "fig_cpu_overshoot.svg"))
     plt.close(fig)
-    return m0_over, forge_over
+    return trials, forge_over
 
 
 if __name__ == "__main__":
