@@ -210,3 +210,18 @@ def test_close_idempotent(tmp_path):
     f = make_forge(tmp_path)
     f.close()
     f.close()
+
+
+def test_real_optimize_module_integration(tmp_path):
+    pytest.importorskip("forge.optimize")
+    from forge.contracts.registry import REGISTRY
+    f = make_forge(tmp_path, registry=REGISTRY, optimizers={}, start_runtime=True)
+    try:
+        run = f.run_task("draw", strategy="best_of_n", budget=2)
+        assert len(run.candidates) >= 1 and run.best is not None
+        assert f._get_optimizer("best_of_n") is f._get_optimizer("best_of_n")
+        rec = f.wait(f.submit_task("bandit task", strategy="bandit", budget=1).id, timeout=20)
+        assert rec.state is JobState.SUCCEEDED, rec.error
+    finally:
+        f.close()
+    assert (tmp_path / "state" / "bandit.json").is_file()
