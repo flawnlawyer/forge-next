@@ -1,5 +1,6 @@
 """Real-Chromium sandbox tests. One shared sandbox (session fixture) = one Chromium at a time."""
 import os
+import sys
 import signal
 import threading
 import time
@@ -275,3 +276,60 @@ def test_timings_recorded(browser_sandbox):
     assert r.duration_s > 0
     assert r.resource_usage is not None
     assert "worker_pid" in r.resource_usage.limits_applied
+
+
+def _alive(pid):
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    try:
+        k32.GetExitCodeProcess(h, ctypes.byref(code))
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(h)
+
+
+def _image_names(pids):
+    if sys.platform != "win32":
+        return {}
+    import subprocess
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30).stdout
+    names = {}
+    for line in out.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) > 1 and parts[1].isdigit() and int(parts[1]) in pids:
+            names[int(parts[1])] = parts[0]
+    return names
+
+
+def test_chromium_runs_inside_job_and_dies_with_it(browser_sandbox):
+    try:
+        import forge.resources.limits  # noqa: F401
+    except ImportError:
+        pytest.skip("forge.resources not available")
+    assert run(browser_sandbox, DRAW).ok
+    info = browser_sandbox.worker_info
+    assert info["applied"]["mode"] == "spawn_limited", info
+    pids = set(browser_sandbox.worker_job_pids())
+    worker = browser_sandbox.worker_pid
+    assert worker in pids
+    names = _image_names(pids)
+    if sys.platform == "win32":
+        browsers = [p for p, n in names.items() if "chrome" in n.lower() or "headless" in n.lower()]
+        assert len(browsers) >= 2, names  # browser + renderer/gpu/utility processes inherit the job
+    r = run(browser_sandbox, "while (true) {}", timeout_s=2.0)
+    assert r.timed_out
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and any(_alive(p) for p in pids):
+        time.sleep(0.2)
+    assert not [p for p in pids if _alive(p)], "processes survived the job kill: %s" % _image_names(pids)
+    assert run(browser_sandbox, DRAW).ok

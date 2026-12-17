@@ -45,6 +45,8 @@ RECYCLE_FRACTION = 0.7             # restart before the job-wide CPU / lifetime 
 MAX_REQUESTS_PER_WORKER = 500
 MAX_LINE_BYTES = 64 * 1024 * 1024
 MAX_LIST = 200
+MIN_PROCESSES = 32                 # Chromium spawns ~6-10 processes; a low active-process cap breaks launch
+DEFAULT_MAX_PROCESSES = 64
 _SECRET_ENV = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|AUTH)", re.I)
 _EOF = object()
 
@@ -359,6 +361,16 @@ class PlaywrightSandbox:
         h = self._holder[0]
         return h.pid if h is not None and h.alive() else None
 
+    def worker_job_pids(self) -> List[int]:
+        """PIDs inside the worker's Job Object / process group (empty without forge.resources)."""
+        h = self._holder[0]
+        if h is None or h.lp is None:
+            return []
+        try:
+            return list(h.lp.pids())
+        except Exception:
+            return []
+
     @property
     def worker_info(self) -> Dict[str, Any]:
         h = self._holder[0]
@@ -378,8 +390,21 @@ class PlaywrightSandbox:
         return argv
 
     def _worker_limits(self, limits: ProcessLimits) -> ProcessLimits:
-        return dataclasses.replace(limits, wall_timeout_s=max(float(limits.wall_timeout_s), WORKER_LIFETIME_S),
-                                   kill_on_close=True)
+        """Long-lived worker limits: lifetime wall, enough processes for Chromium, whole-tree memory cap.
+
+        On Windows ``memory_bytes`` is a PER-PROCESS commit cap (each Chromium process gets it);
+        ``job_memory_bytes`` (contracts v1.2) caps the whole tree and defaults to ``memory_bytes``.
+        """
+        maxp = limits.max_processes
+        maxp = DEFAULT_MAX_PROCESSES if maxp is None else max(int(maxp), MIN_PROCESSES)
+        job_mem = getattr(limits, "job_memory_bytes", None)
+        if job_mem is None:
+            job_mem = limits.memory_bytes
+        kw = dict(wall_timeout_s=max(float(limits.wall_timeout_s), WORKER_LIFETIME_S), kill_on_close=True,
+                  max_processes=maxp)
+        if hasattr(limits, "job_memory_bytes"):
+            kw["job_memory_bytes"] = job_mem
+        return dataclasses.replace(limits, **kw)
 
     def _drop_worker(self, h: Optional[_WorkerHandle], *, kill: bool, reason: str = "cancel") -> None:
         with self._state:
@@ -549,10 +574,20 @@ class PlaywrightSandbox:
         peak = _stat(st, *_PEAK_KEYS)
         if peak is not None:
             applied = dict(applied, peak_memory_scope="worker lifetime")
-        return LimitedRunResult(exit_code=h.proc.poll(), wall_s=round(time.monotonic() - t0, 4),
-                                cpu_s=round(cpu, 4) if cpu is not None else None,
-                                peak_memory_bytes=int(peak) if peak is not None else None,
-                                killed_by=killed_by, limits_applied=applied)
+        if isinstance(st.get("limits_applied"), dict):
+            applied = dict(applied, enforced=st["limits_applied"], backend=st.get("backend"))
+        if isinstance(st.get("active_processes"), int):
+            applied = dict(applied, active_processes=st["active_processes"])
+        if killed_by is None and isinstance(st.get("killed_by"), str):
+            killed_by = st["killed_by"]
+        usage = LimitedRunResult(exit_code=h.proc.poll(), wall_s=round(time.monotonic() - t0, 4),
+                                 cpu_s=round(cpu, 4) if cpu is not None else None,
+                                 peak_memory_bytes=int(peak) if peak is not None else None,
+                                 killed_by=killed_by, limits_applied=applied)
+        hits = st.get("memory_limit_hits")
+        if isinstance(hits, int) and hasattr(usage, "memory_limit_hits"):
+            usage.memory_limit_hits = hits
+        return usage
 
     def _timeout_result(self, h, t0, blocked, applied, request, cpu_before) -> SandboxResult:
         usage = self._usage(h, t0, applied, cpu_before, killed_by="wall_timeout")
