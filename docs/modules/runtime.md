@@ -54,19 +54,26 @@ Runtime(store, *, admission=None, config: RuntimeConfig | None = None, sink=None
   raises for a timeout.
 
 ## Limitations
-- Use one runtime process per FORGE home. If two runtimes share a database, each one "recovers"
-  the other's RUNNING jobs. For that reason the CLI starts a runtime only in `worker`, `dashboard`
-  and `submit --wait`. A home lock file could fix this later.
+- **Per-home runtime lock.** A Runtime on a file DB takes `<home>/runtime.lock` when it starts
+  or recovers: `msvcrt.locking` on Windows (on a byte far past the text), `fcntl.flock` on POSIX.
+  The file holds `{pid, started_at, host}` for diagnostics. The lock is released on `stop()`, and
+  the OS releases it if the process dies, so stale locks cannot occur. If another live runtime
+  holds the lock, `start()` and `recover()` raise `RuntimeLocked` (a `RuntimeFailure`, code
+  `runtime_error`) naming the holder, and RUNNING jobs are left alone. In-memory stores take no
+  lock. `Runtime(..., lock_path=None, use_lock=True)` can override the default.
+- **Jobs submitted by other processes:** the runtime that holds the lock rescans the store for
+  QUEUED/PENDING jobs it has not indexed, throttled to `max(0.1 s, 10·poll_interval_s)`, so jobs
+  submitted with `forge submit` while a worker or dashboard runs get executed.
 - Cancellation and timeouts are cooperative. A handler that never checks `ctx.cancelled()` runs to
   completion. Sandbox and model calls enforce their own hard limits in their modules.
 - The event sink is called while the runtime lock is held. Sinks must be fast and must not call
   back into the runtime.
 
 ## Tests
-`py -3.13 -m pytest tests/runtime -q` → `19 passed`. Covered: priority, DAG, cycles, dependency
+`py -3.13 -m pytest tests/runtime -q` → `23 passed`. Covered: priority, DAG, cycles, dependency
 failure, cancel of queued, running and cross-process jobs, timeout, retry with checkpoint,
 non-retryable errors, admission denial followed by success with ticket release, crash recovery
-from a pre-seeded store, events, stop/restart. The suite was run 5 times with no flakes.
+from a pre-seeded store, events, stop/restart. The 4 lock tests cover: a second Runtime on the same DB is refused, the lock is released after stop, a subprocess holding the lock blocks recovery until it is killed, and Forge client mode with CLI `worker` exiting 8. The suite was run 5 times with no flakes.
 
 ## Contract change requests
 - Consider documenting the zero-`ResourceRequest` coordinator convention (not admitted by the
