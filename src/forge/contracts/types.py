@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Type, TypeVar
 
-CONTRACT_VERSION = "1.1"
+CONTRACT_VERSION = "1.2"
 
 T = TypeVar("T")
 
@@ -182,7 +182,7 @@ class AdmissionDecision(Serializable):
     retry_after_s: Optional[float] = None
     ticket: Optional[str] = None                  # pass to release()
     degraded: bool = False                        # admitted with reduced parameters
-    adjustments: Dict[str, Any] = field(default_factory=dict)
+    adjustments: Dict[str, Any] = field(default_factory=dict)  # keys: "num_threads", "pressure", "max_parallel"
 
 
 @dataclass
@@ -198,6 +198,8 @@ class ProcessLimits(Serializable):
     wall_timeout_s: float = 30.0
     max_processes: Optional[int] = None
     kill_on_close: bool = True
+    job_memory_bytes: Optional[int] = None        # cap on the whole process tree (Windows job-wide)
+    posix_rlimit_as: bool = False                 # apply RLIMIT_AS on POSIX (breaks Chromium; off by default)
 
 
 @dataclass
@@ -205,8 +207,9 @@ class LimitedRunResult(Serializable):
     exit_code: Optional[int]
     wall_s: float
     cpu_s: Optional[float] = None
-    peak_memory_bytes: Optional[int] = None
+    peak_memory_bytes: Optional[int] = None       # Windows: job peak COMMIT; POSIX: peak RSS (polled)
     killed_by: Optional[str] = None               # None | "wall_timeout" | "cpu_time" | "memory" | "cancel"
+    memory_limit_hits: Optional[int] = None       # allocation failures reported by the OS limit
     stdout: str = ""
     stderr: str = ""
     limits_applied: Dict[str, Any] = field(default_factory=dict)
