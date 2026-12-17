@@ -139,6 +139,13 @@ class Cli:
             add("process limits", bool(limits.get("memory")), limits)
         except Exception as exc:
             add("process limits", False, "forge.resources.limits unavailable: %s" % exc)
+        if self.args.selftest:
+            try:
+                rep = importlib.import_module("forge.resources.selftest").limits_selftest(quick=True)
+                add("limits selftest", rep.get("status") in ("ok", "skipped") or bool(rep.get("ok")),
+                    {k: rep.get(k) for k in ("status", "ok", "note", "checks") if k in rep})
+            except Exception as exc:
+                add("limits selftest", False, "unavailable: %s" % exc)
         ok = all(c["ok"] for c in checks if c["required"])
         self.emit({"ok": ok, "checks": checks}, lambda: "\n".join(
             "[%s] %-28s %s" % ("ok" if c["ok"] else ("FAIL" if c["required"] else "--"), c["name"],
@@ -365,7 +372,7 @@ class Cli:
             if path.exists() and not a.force:
                 raise ValidationError("%s already exists (use --force to overwrite)" % path)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(dump_toml(ForgeConfig()), encoding="utf-8")
+            path.write_text(dump_toml(ForgeConfig(), comment_default_budget=True), encoding="utf-8")
             self.emit({"path": str(path), "written": True}, lambda: "wrote %s" % path)
         return 0
 
@@ -450,7 +457,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.required = True
 
     sub.add_parser("version", help="print versions")
-    sub.add_parser("doctor", help="check environment, extras, Ollama, sandbox, limits")
+    dr = sub.add_parser("doctor", help="check environment, extras, Ollama, sandbox, limits")
+    dr.add_argument("--no-selftest", dest="selftest", action="store_false",
+                    help="skip the quick process-limits self-test (spawns small child processes)")
     sub.add_parser("hw", help="hardware profile")
     r = sub.add_parser("resources", help="current resource snapshot")
     r.add_argument("--watch", type=float, metavar="N", help="refresh every N seconds")

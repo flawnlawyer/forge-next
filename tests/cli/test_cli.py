@@ -124,7 +124,7 @@ def test_hw_resources_models_doctor(cli):
     assert cli("models", "load", "fake-coder")[0] == 0
     assert cli("models", "show", "fake-coder")[1]["name"] == "fake-coder"
     assert cli("models", "show", "missing")[0] == 3
-    code, doc = cli("doctor")
+    code, doc = cli("doctor", "--no-selftest")
     assert code == 0 and doc["ok"] is True
     names = {c["name"] for c in doc["checks"]}
     assert {"python", "storage", "models (provider)", "sandbox", "hardware", "process limits"} <= names
