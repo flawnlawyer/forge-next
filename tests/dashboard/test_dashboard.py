@@ -148,3 +148,33 @@ def test_artifacts_served_with_strict_ids(dash):
         assert not body.startswith(b"SQLite"), bad
     assert raw(server, "GET", "/artifacts/" + "0" * 64)[0] == 404
     assert raw(server, "GET", "/../../etc/passwd")[0] == 404
+
+
+@pytest.mark.parametrize("value", ["abc", "-5", "99999999999999999999", "1e3"])
+def test_e19_malformed_content_length_gets_400(dash, value):
+    import socket
+    f, server = dash
+    s = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+    try:
+        s.sendall(("POST /api/jobs/x/cancel HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: %s\r\n"
+                   "Connection: close\r\n\r\n" % (server.port, value)).encode())
+        data = s.recv(4096)
+    finally:
+        s.close()
+    assert data.split(b"\r\n", 1)[0].endswith(b"400 Bad Request"), data[:80]
+    assert get_json(server, "/api/health")[0] == 200
+
+
+def test_e20_host_check_stays_on_for_wildcard_bind(tmp_path):
+    from forge.dashboard import make_server
+    f = make_forge(tmp_path, start_runtime=False)
+    server = make_server(f, "0.0.0.0", 0, allowed_hosts=["forge.lan"])   # bound, never served
+    try:
+        assert not server.host_allowed("evil.example:80")
+        assert not server.host_allowed(None)
+        assert server.host_allowed("127.0.0.1:%d" % server.port)
+        assert server.host_allowed("localhost") and server.host_allowed("[::1]:8765")
+        assert server.host_allowed("forge.lan:8765")
+    finally:
+        server.server_close()
+        f.close()

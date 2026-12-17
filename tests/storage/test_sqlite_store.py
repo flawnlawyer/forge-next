@@ -185,3 +185,40 @@ def test_open_store_uses_home(tmp_path):
         assert (tmp_path / "home" / "forge.db").exists()
     finally:
         s.close()
+
+
+def test_e2_update_job_validates_state_and_protects_terminal(store):
+    store.put_job(_job("a"))
+    with pytest.raises(e.ValidationError):
+        store.update_job("a", state="bogus")
+    store.update_job("a", state=t.JobState.CANCELLED)
+    with pytest.raises(e.ValidationError, match="already cancelled"):
+        store.update_job("a", state=t.JobState.RUNNING)
+    assert store.get_job("a").state is t.JobState.CANCELLED
+    store.update_job("a", progress=0.5)              # non-state fields still allowed
+    store.update_job("a", state=t.JobState.CANCELLED)  # same state is a no-op transition
+
+
+def test_e2_update_job_atomic_across_connections(tmp_path):
+    p = str(tmp_path / "x.db")
+    a, b = SQLiteStore(p), SQLiteStore(p)
+    a.put_job(_job("j"))
+    errors = []
+
+    def bump(st):
+        try:
+            for _ in range(30):
+                with st._lock:
+                    cur = st.get_job("j")
+                st.update_job("j", attempts=st.get_job("j").attempts)  # exercises BEGIN IMMEDIATE path
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    ths = [threading.Thread(target=bump, args=(s,)) for s in (a, b)]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join(30)
+    assert not errors
+    a.close()
+    b.close()

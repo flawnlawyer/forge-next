@@ -81,7 +81,13 @@ sandbox backend raises `SandboxUnavailable`; there is no silent fallback to `fak
   set when the provider is `scripted` or `fake*`.
 - Both jobs use a zero `ResourceRequest`: they are coordinators, and their stages request
   admission through the pipeline.
-- `budget=None` is passed through to the optimizer, which then uses its own default (v1.1).
+- If `budget` is None, `config.pipeline.budget` is used. The facade never passes None to an
+  optimizer, because `SingleShot` rejected it (fix for E15).
+- **Model outage, not a bad answer (E18):** `run_task` and `pipeline.run` first check
+  `provider.health()` and raise `ModelUnavailable` if it is not ok. If every candidate of a run
+  failed at the generate stage with `model_unavailable`, the run is still stored, and then
+  `ModelUnavailable` is raised (CLI exit 6) with `details.run_id`. URL credentials are scrubbed
+  from these messages and from the provider details shown by `health()`.
 - `run_task` runs synchronously in the caller's thread, not through the queue.
 
 ### Client mode

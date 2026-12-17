@@ -146,6 +146,30 @@ class _StoreSink:
         self._bc.emit(event)
 
 
+def _scrub(text: str) -> str:
+    """Strip URL credentials (user:pass@) from a message before it is stored or shown."""
+    from .config import _URL_USERINFO
+    return _URL_USERINFO.sub(r"\g<scheme>***@", text)
+
+
+def _all_generate_unavailable(run: PipelineRun) -> Optional[ModelUnavailable]:
+    """INTERFACES: no model → ``ModelUnavailable``. The pipeline scores a failed generation 0
+    instead of raising, so detect a run where EVERY candidate failed at the generate stage with
+    ``model_unavailable`` (a model outage, not a bad answer)."""
+    if not run.candidates or run.config.get("cancelled"):
+        return None
+    msgs = []
+    for c in run.candidates:
+        st = next((x for x in c.stages if x.name == "generate"), None)
+        code = (st.error or {}).get("code") if st is not None and st.error else None
+        if code != "model_unavailable":
+            return None
+        msgs.append(str((st.error or {}).get("message", "")))
+    return ModelUnavailable("model unavailable for all %d candidate(s) of run %s: %s"
+                            % (len(run.candidates), run.id, _scrub(msgs[0])[:300]),
+                            details={"run_id": run.id})
+
+
 def _coerce_task(task: Any) -> GenerativeTask:
     if isinstance(task, GenerativeTask):
         if not task.prompt or not str(task.prompt).strip():
@@ -373,6 +397,22 @@ class Forge:
                                    % (self.config.models.provider, self._init_errors.get("models", "unknown")))
         return self.provider
 
+    def _check_provider(self) -> None:
+        """Raise ``ModelUnavailable`` if there is no provider or its health check fails."""
+        provider = self._require_provider()
+        try:
+            h = dict(provider.health() or {})
+        except ForgeError as exc:
+            if isinstance(exc, ModelUnavailable):
+                raise ModelUnavailable(_scrub(exc.message)) from None
+            return  # other provider errors surface from the run itself
+        except Exception:
+            return
+        if not h.get("ok", True):
+            raise ModelUnavailable("model provider %r is not available: %s"
+                                   % (getattr(provider, "name", self.config.models.provider),
+                                      _scrub(str(h.get("error") or "health check failed"))))
+
     def _make_pipeline(self, *, model: Optional[str] = None, cancel: Optional[Callable[[], bool]] = None,
                        sink: Any = None) -> Any:
         kwargs = dict(provider=self._require_provider(), sandbox=self.sandbox, evaluator=self._get_evaluator(),
@@ -487,7 +527,8 @@ class Forge:
         h = dict(self.provider.health() or {})
         ok = bool(h.pop("ok", False))
         err = h.pop("error", None)
-        details = dict(h)  # provider-reported fields first; ours win on key clashes
+        details = {k: (_scrub(v) if isinstance(v, str) else v) for k, v in h.items()}  # ours win on clashes
+        err = _scrub(str(err)) if err else err
         details.update(provider=getattr(self.provider, "name", self.config.models.provider),
                        default_model=self.config.models.default_model)
         return _status(ok, None if ok else (str(err) if err else "provider not healthy"), **details)
@@ -581,12 +622,13 @@ class Forge:
     def _execute(self, task: GenerativeTask, *, strategy: Optional[str], budget: Optional[int],
                  model: Optional[str], run_id: str, job_id: Optional[str],
                  cancel: Optional[Callable[[], bool]]) -> PipelineRun:
-        self._require_provider()  # fail fast with ModelUnavailable before building anything else
+        self._check_provider()  # fail fast with ModelUnavailable before building anything else
         strategy = strategy or self.config.pipeline.strategy
-        if budget is not None:
-            budget = int(budget)
-            if budget < 1:
-                raise ValidationError("budget must be >= 1")
+        # E15: fall back to config.pipeline.budget rather than passing None (not every optimizer
+        # honours the v1.1 "None = optimizer default" rule)
+        budget = int(budget) if budget is not None else int(self.config.pipeline.budget)
+        if budget < 1:
+            raise ValidationError("budget must be >= 1")
         model = model or self.config.models.default_model
         sink = _StoreSink(self.store, self._broadcast, job_id=job_id, run_id=run_id)
         optimizer = self._get_optimizer(strategy)
@@ -612,6 +654,10 @@ class Forge:
                      ("strategy", strategy)):
             run.config.setdefault(k, v)
         self.store.put_run(run)
+        failure = _all_generate_unavailable(run)
+        if failure is not None:
+            sink.emit(Event(kind="run.error", level="error", data=failure.to_dict()))
+            raise failure
         best = run.best
         sink.emit(Event(kind="run.end", data={"best_id": run.best_id, "best_reward": best.reward if best else 0.0,
                                               "candidates": len(run.candidates),

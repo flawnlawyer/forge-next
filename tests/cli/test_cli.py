@@ -192,3 +192,21 @@ def test_python_dash_m_forge_version(tmp_path):
                        timeout=60, env=env)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["forge"]
+
+
+def test_e18_model_unavailable_exit_code(cli):
+    from core_fakes import FakeProvider
+
+    def factory(cfg, *, start_runtime=False, telemetry=False):
+        return make_forge(cli.home, start_runtime=start_runtime, config=cfg, provider=FakeProvider(healthy=False))
+
+    out, err = io.StringIO(), io.StringIO()
+    code = main(["--home", str(cli.home), "--json", "run", "x"], forge_factory=factory, stdout=out, stderr=err)
+    assert code == EXIT_CODES["model_unavailable"] == 6
+    assert json.loads(out.getvalue())["error"]["code"] == "model_unavailable"
+
+
+def test_e17_json_flag_after_subcommand(cli):
+    out = io.StringIO()
+    code = main(["--home", str(cli.home), "version", "--json"], stdout=out, stderr=io.StringIO())
+    assert code == 0 and json.loads(out.getvalue())["forge"]

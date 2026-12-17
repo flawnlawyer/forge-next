@@ -7,7 +7,8 @@ The CLI is `forge` (entry point `forge.cli:main`) and also `python -m forge`.
 Global flags:
 - `--config FILE`
 - `--home DIR`, which also reads `<DIR>/forge.toml`
-- `--json` for machine-readable output. Streaming commands print one JSON object per line.
+- `--json` for machine-readable output. It is also accepted after the subcommand
+  (`forge doctor --json`) anywhere before a `--` separator (fix for E17). Streaming commands print one JSON object per line.
 
 | Command | Notes |
 |---|---|

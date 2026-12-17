@@ -43,8 +43,12 @@ The page refreshes every 2 s; models and experiments refresh every 10 s.
 
 ## Security
 - The server binds to 127.0.0.1 by default. Config validation warns about non-loopback hosts.
-- The Host header must be loopback or the bound address (DNS-rebinding defence), unless the
-  server is bound to 0.0.0.0.
+- The Host header must be a loopback name, the bound address, or a name in
+  `make_server(..., allowed_hosts=[...])`. This DNS-rebinding defence also stays on when the
+  server is bound to 0.0.0.0; in that case the machine's hostname, FQDN and its IPs are added to
+  the allowed names (fix for E20).
+- POST requests with a `Content-Length` that is not a decimal number from 0 to 65536 get an
+  immediate 400 (or 413 if too large), and the connection is closed (fix for E19).
 - POST requests need an `X-Forge-Token` header matching the per-server token. The token comes from
   `secrets.token_urlsafe(32)`, is embedded in a meta tag on the index page, and is compared with
   `hmac.compare_digest`. POSTs are also rejected if `Origin` does not match, or if `Sec-Fetch-Site`
