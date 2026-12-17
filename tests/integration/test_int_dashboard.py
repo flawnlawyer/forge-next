@@ -58,9 +58,10 @@ def test_jobs_runs_events_reflect_api(dash):
     assert any(r.get("id") == run.id for r in items), runs
     one = _get_json(d, "/api/runs/%s" % run.id)
     assert one.get("id") == run.id
-    events = _get_json(d, "/api/events?run_id=%s" % run.id)
+    events = _get_json(d, "/api/events?run=%s&run_id=%s" % (run.id, run.id))
     items = events.get("items", events) if isinstance(events, dict) else events
     assert items, "no events over HTTP"
+    assert all(e.get("run_id") in (run.id, None) for e in items), "run filter ignored"
     _get_json(d, "/api/jobs")
 
 

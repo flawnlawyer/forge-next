@@ -195,7 +195,10 @@ def test_malicious_sample_is_contained(name, sandbox, canary, tmp_path):
         assert res.ok is exp["ok"], (res.ok, res.page_errors[:3])
     # 4. host-side checks
     vals = _check_values(res)
-    for expr in exp.get("checks_pass", []):
+    violation = res is not None and not res.ok and (res.error or {}).get("code") == "sandbox_violation"
+    if exp.get("violation_ok") and violation:
+        assert not any(passed for passed, _ in vals.values()), "checks passed on a navigated-away page"
+    for expr in ([] if (exp.get("violation_ok") and violation) else exp.get("checks_pass", [])):
         assert res is not None and vals.get(expr, (False,))[0], "must pass: %s -> %r" % (expr, vals.get(expr))
     for expr in exp.get("checks_fail", []):
         if res is not None:

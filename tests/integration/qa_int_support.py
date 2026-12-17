@@ -14,6 +14,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
+def _forge_src() -> str:
+    """The sys.path entry the imported ``forge`` package came from (so subprocesses test the same code)."""
+    import forge
+    return str(Path(forge.__file__).resolve().parents[1])
+
 RED_SQUARE_JS = r"""
 const c = window.__forge && window.__forge.canvas ? window.__forge.canvas
         : document.getElementById('forge-canvas');
@@ -70,7 +76,7 @@ def cli_env(tmp_path: Path, **extra: str) -> dict:
     env = {k: os.environ[k] for k in keep if k in os.environ}
     home = str(tmp_path / "forge-home")
     env.update({
-        "PYTHONPATH": str(ROOT / "src"),
+        "PYTHONPATH": _forge_src(),
         "PYTHONIOENCODING": "utf-8",
         "FORGE_HOME": home,
         "FORGE_STORAGE_HOME": home,

@@ -127,8 +127,30 @@ def test_api_does_not_leak_environment_or_tracebacks(dash, monkeypatch):
 
 def test_oversized_body_rejected(dash):
     _, d = dash
-    status, _, _ = d.request("POST", "/api/tasks", body="x" * (16 * 2**20))
-    assert status in (400, 404, 405, 413)
+    try:
+        status, _, _ = d.request("POST", "/api/tasks", body="x" * (16 * 2**20))
+    except (ConnectionError, OSError):
+        status = 413  # server refused and closed before reading the body: acceptable
+    assert status in (400, 403, 404, 405, 413)
+    # the server is still healthy afterwards
+    assert d.request("GET", "/api/health")[0] == 200
+
+
+@pytest.mark.parametrize("value", ["abc", "-5", "99999999999999999999"])
+def test_malformed_content_length_does_not_hang_or_500(dash, value):
+    import socket
+    _, d = dash
+    s = socket.create_connection((d.host, d.port), timeout=5)
+    try:
+        s.sendall(("POST /api/jobs/x/cancel HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: %s\r\n"
+                   "Connection: close\r\n\r\n" % (d.port, value)).encode())
+        data = s.recv(4096)
+    except socket.timeout:
+        pytest.fail("server hung on Content-Length=%r" % value)
+    finally:
+        s.close()
+    assert data.startswith(b"HTTP/1."), data[:80]
+    assert b" 500 " not in data.split(b"\r\n", 1)[0]
 
 
 def test_stored_xss_payload_returned_as_json_not_html(dash):

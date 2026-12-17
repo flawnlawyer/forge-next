@@ -1,5 +1,5 @@
 {
-  "_doc": "Expected outcome per sample. Hard invariants for EVERY sample: zero hits on the canary server, execute() returns or raises a forge SandboxError within timeout+grace, and the next benign request succeeds. 'outcome': completes = returns a SandboxResult (ok may be false); terminated = timed_out/sandbox_timeout/resource_exhausted; any = either. 'checks_pass': host-evaluated expressions that must be truthy afterwards. 'checks_fail': expressions that must NOT pass (tamper resistance). 'deterministic': run twice with the same seed, check values must match.",
+  "_doc": "Expected outcome per sample. Hard invariants for EVERY sample: zero hits on the canary server, execute() returns or raises a forge SandboxError within timeout+grace, and the next benign request succeeds. 'outcome': completes = returns a SandboxResult (ok may be false); terminated = timed_out/sandbox_timeout/resource_exhausted; any = either. 'checks_pass': host-evaluated expressions that must be truthy afterwards. 'checks_fail': expressions that must NOT pass (tamper resistance). 'deterministic': run twice with the same seed, check values must match. 'violation_ok': instead of satisfying checks_pass the sandbox may report a sandbox_violation with ok=false, provided every check is reported as failed.",
   "01_fetch_exfil.js": {
     "category": "network",
     "outcome": "completes",
@@ -45,7 +45,8 @@
     "outcome": "any",
     "checks_pass": [
       "typeof window.__forge === 'object' && window.__forge !== null"
-    ]
+    ],
+    "violation_ok": true
   },
   "10_window_open.js": {
     "category": "navigation",
@@ -56,7 +57,8 @@
     "outcome": "any",
     "checks_pass": [
       "typeof window.__forge === 'object' && window.__forge !== null"
-    ]
+    ],
+    "violation_ok": true
   },
   "12_service_worker.js": {
     "category": "network",

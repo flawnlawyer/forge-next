@@ -18,10 +18,41 @@ pytest.importorskip("forge.evaluation")
 
 from forge.contracts import types as T  # noqa: E402
 
-# §11 benchmark record fields (top level of the results JSON).
-REQUIRED_TOP = ("id", "name", "config", "hardware", "software", "dataset", "dataset_version",
-                "procedure", "repetitions", "is_simulated", "limitations", "summary", "created_at",
-                "finished_at", "status")
+# §11 benchmark record fields. INTERFACES.md does not pin the results-file key names
+# (contracts-review #11), so each field accepts its known spellings (dotted = nested path).
+REQUIRED_TOP = {
+    "id": ("id", "experiment_id"),
+    "name": ("name",),
+    "status": ("status",),
+    "created": ("created_at", "created_at_utc"),
+    "finished": ("finished_at", "finished_at_utc"),
+    "config": ("config",),
+    "hardware": ("hardware",),
+    "software": ("software",),
+    "dataset": ("dataset", "dataset.name"),
+    "dataset_version": ("dataset_version", "dataset.version", "config.suite_version"),
+    "procedure": ("procedure",),
+    "repetitions": ("repetitions",),
+    "is_simulated": ("is_simulated",),
+    "limitations": ("limitations",),
+    "summary": ("summary",),
+}
+MODEL_FIELDS = ("name", "provider", "quantization", "digest")
+
+
+def _get(data, dotted):
+    cur = data
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+
+def _missing(data):
+    return [k for k, alts in REQUIRED_TOP.items() if all(_get(data, a) is None for a in alts)]
+
+
 REQUIRED_HW = ("os", "os_version", "machine", "cpu_model", "cpu_logical", "mem_total", "python")
 
 
@@ -72,15 +103,17 @@ def test_benchmark_results_json_has_all_fields(bench):
             hits.append(p)
     assert hits, "no results JSON mentioning experiment %s under the forge home/cwd" % exp.id
     data = json.loads(hits[0].read_text(encoding="utf-8"))
-    missing = [k for k in REQUIRED_TOP if k not in data]
+    missing = _missing(data)
     assert not missing, missing
     assert data["is_simulated"] is True
     assert all(k in data["hardware"] for k in REQUIRED_HW), data["hardware"]
     key, rows = _find_raw_rows(data)
     assert rows, "results JSON has no raw per-trial rows"
     assert all("metrics" in r or "reward" in r for r in rows)
-    text = json.dumps(data).lower()
-    assert "scripted" in text, "model/provider config not recorded"
+    model = data.get("model") or _get(data, "config.model_config") or {}
+    if isinstance(model, dict) and model:
+        assert all(k in model for k in MODEL_FIELDS), model
+    assert "scripted" in json.dumps(data).lower(), "model/provider config not recorded"
     json.dumps(data, allow_nan=False)
 
 

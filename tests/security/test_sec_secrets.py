@@ -13,6 +13,12 @@ from forge.contracts import errors as E
 from forge.contracts.config import ForgeConfig
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _forge_src() -> str:
+    """The sys.path entry the imported ``forge`` package came from (so subprocesses test the same code)."""
+    import forge
+    return str(Path(forge.__file__).resolve().parents[1])
 ENV_SECRET = "fake-secret-QA-ENV-51e0c9d2"
 EXTRA_SECRET = "fake-secret-QA-EXTRA-8d77aa01"
 URL_SECRET = "fakeQAurlpw4417"
@@ -138,10 +144,10 @@ def test_cli_output_has_no_env_secrets(tmp_path):
     env = {k: os.environ[k] for k in ("SYSTEMROOT", "PATH", "TEMP", "TMP", "LOCALAPPDATA", "USERPROFILE", "HOME")
            if k in os.environ}
     home = str(tmp_path / "home")
-    env.update({"PYTHONPATH": str(ROOT / "src"), "FORGE_HOME": home, "FORGE_STORAGE_HOME": home,
+    env.update({"PYTHONPATH": _forge_src(), "FORGE_HOME": home, "FORGE_STORAGE_HOME": home,
                 "FORGE_MODELS_PROVIDER": "scripted", "FORGE_SANDBOX_BACKEND": "fake",
                 "OPENAI_API_KEY": ENV_SECRET, "FORGE_QA_SECRET_TOKEN": ENV_SECRET, "PYTHONIOENCODING": "utf-8"})
-    for args in (["doctor", "--json"], ["run", "draw a red square", "--json"], ["--help"]):
+    for args in (["--json", "doctor"], ["--json", "run", "draw a red square"], ["--help"]):
         r = subprocess.run([sys.executable, "-m", "forge", *args], capture_output=True, text=True, env=env,
                            timeout=180, cwd=str(ROOT))
         assert ENV_SECRET not in r.stdout + r.stderr, "secret printed by `forge %s`" % " ".join(args)
