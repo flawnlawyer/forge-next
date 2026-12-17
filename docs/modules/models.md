@@ -107,7 +107,7 @@ Estimates (**heuristic, not measured**):
 | model | params | quant | download GB (approx) | KV@4k GiB | est@4k GiB | est@16k GiB | capabilities |
 |---|---|---|---|---|---|---|---|
 | qwen2.5-coder:0.5b | 0.5B | Q4_K_M | 0.40 | 0.05 | 0.69 | 0.83 | completion, code, insert |
-| qwen2.5-coder:1.5b | 1.5B | Q4_K_M | 0.99 | 0.11 | 1.32 | 1.65 | completion, code, insert |
+| qwen2.5-coder:1.5b | 1.5B | Q4_K_M | 0.99 | 0.11 | 1.32 | 1.65 | completion, code, insert, tools |
 | qwen2.5-coder:3b | 3.1B | Q4_K_M | 1.90 | 0.14 | 2.25 | 2.67 | completion, code, insert |
 | qwen2.5-coder:7b | 7.6B | Q4_K_M | 4.68 | 0.22 | 5.05 | 5.70 | completion, code, insert, tools |
 | llama3.2:1b | 1.2B | Q8_0 | 1.30 | 0.12 | 1.65 | 2.02 | completion, tools |
