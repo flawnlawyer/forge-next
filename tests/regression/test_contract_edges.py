@@ -1,6 +1,7 @@
 """Contract edge cases (A7 QA review of src/forge/contracts). See docs/reviews/contracts-review.md.
 
-Tests marked ``known_bug`` reproduce real defects found in contract v1. They are strict xfails so
+Tests formerly marked ``known_bug`` reproduced CR-01..CR-07, all fixed in contract v1.4;
+the marker helper is kept for future findings. They are strict xfails so
 main stays green while the defect exists and the suite turns red the moment a fix lands without
 the marker being removed (XPASS(strict) = FAIL). Set ``FORGE_QA_STRICT_CONTRACTS=1`` to run them
 as plain failing tests.
@@ -90,31 +91,29 @@ def test_default_mutables_not_shared():
 
 
 # ------------------------------------------------------------------ real defects
-@known_bug("CR-01", "enum dict keys serialise as 'JobState.RUNNING' (str() of a str-mixin Enum)")
 def test_enum_dict_keys_serialise_to_values():
     out = T._to_jsonable({T.JobState.RUNNING: 1})
     assert out == {"running": 1}
 
 
-@known_bug("CR-02", "from_dict on malformed input raises TypeError/ValueError, not a ForgeError")
 def test_from_dict_missing_required_field_raises_validation_error():
     with pytest.raises(E.ValidationError):
         T.JobSpec.from_dict({})
 
 
-@known_bug("CR-02", "from_dict with an invalid enum value raises ValueError, not a ForgeError")
 def test_from_dict_bad_enum_raises_validation_error():
     with pytest.raises(E.ValidationError):
         T.JobRecord.from_dict({"id": "j", "spec": {"kind": "k"}, "state": "bogus"})
 
 
-@known_bug("CR-03", "a str where List[str] is expected is split into characters")
 def test_from_dict_string_for_list_is_not_split_into_chars():
-    task = T.GenerativeTask.from_dict({"id": "t", "prompt": "p", "checks": "window.ok === true"})
+    try:
+        task = T.GenerativeTask.from_dict({"id": "t", "prompt": "p", "checks": "window.ok === true"})
+    except E.ValidationError:
+        return  # fixed in contract v1.4: rejected instead of split
     assert task.checks != list("window.ok === true"), "each character became a check expression"
 
 
-@known_bug("CR-03", "a str where List[str] is expected is split into characters (config.plugins)")
 def test_config_plugins_string_not_split():
     try:
         cfg = C.ForgeConfig.from_dict({"plugins": "mypkg"})
@@ -123,7 +122,6 @@ def test_config_plugins_string_not_split():
     assert cfg.plugins == ["mypkg"], cfg.plugins
 
 
-@known_bug("CR-04", "scalar types are not validated: 'false' is accepted for a bool and stays truthy")
 def test_from_dict_rejects_or_coerces_wrong_scalar_types():
     try:
         cfg = C.ForgeConfig.from_dict({"runtime": {"recover_on_start": "false"}})
@@ -132,25 +130,20 @@ def test_from_dict_rejects_or_coerces_wrong_scalar_types():
     assert cfg.runtime.recover_on_start is False
 
 
-@known_bug("CR-04", "scalar types are not validated: width='huge' accepted")
 def test_from_dict_rejects_non_numeric_dimensions():
     with pytest.raises(E.ForgeError):
         T.GenerativeTask.from_dict({"id": "t", "prompt": "p", "width": "huge"})
 
 
-@known_bug("CR-04", "None accepted for a required non-Optional nested dataclass")
 def test_from_dict_rejects_none_for_required_spec():
     with pytest.raises(E.ForgeError):
         T.JobRecord.from_dict({"id": "j", "spec": None})
 
 
-@known_bug("CR-05", "to_dict emits NaN/Infinity, which is not valid JSON for the dashboard/JS")
 def test_to_dict_is_strict_json():
     json.dumps(T.EvalResult(score=float("nan"), passed=False).to_dict(), allow_nan=False)
 
 
-@known_bug("CR-06", "Registry entry-point loading race: a concurrent get() sees NotFound while "
-                    "another thread is still loading plugins")
 def test_registry_get_waits_for_concurrent_entry_point_loading(monkeypatch):
     started, release = threading.Event(), threading.Event()
 
@@ -186,7 +179,6 @@ def test_registry_get_waits_for_concurrent_entry_point_loading(monkeypatch):
     assert outcome.get("v") == "ok", outcome
 
 
-@known_bug("CR-07", "entry-point load errors are discarded by Registry.get and unrecoverable later")
 def test_registry_entry_point_errors_are_observable(monkeypatch):
     class BadEP:
         name = "bad"

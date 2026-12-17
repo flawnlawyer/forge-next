@@ -20,6 +20,9 @@ class Registry:
         self._lock = threading.RLock()
         self._items: Dict[Tuple[str, str], Callable[..., Any]] = {}
         self._entry_points_loaded = False
+        self._ep_lock = threading.RLock()     # serialises entry-point loading (CR-06)
+        self._ep_loading = False
+        self.errors: List[str] = []           # entry-point load failures, observable later (CR-07)
 
     def register(self, kind: str, name: str, factory: Callable[..., Any], *, replace: bool = False) -> None:
         if kind not in KINDS:
@@ -43,7 +46,8 @@ class Registry:
                 return self._items[(kind, name)]
             except KeyError:
                 raise NotFound("no %s named %r" % (kind, name),
-                               details={"available": self.names(kind)}) from None
+                               details={"available": self.names(kind),
+                                        "plugin_errors": list(self.errors)}) from None
 
     def create(self, kind: str, name: str, *args: Any, **kwargs: Any) -> Any:
         return self.get(kind, name)(*args, **kwargs)
@@ -53,23 +57,33 @@ class Registry:
             return sorted(n for (k, n) in self._items if k == kind)
 
     def load_entry_points(self) -> List[str]:
-        """Load third-party plugins once. Failures are reported, never fatal."""
-        with self._lock:
-            if self._entry_points_loaded:
-                return []
-            self._entry_points_loaded = True
-        errors: List[str] = []
-        try:
-            from importlib.metadata import entry_points
-            eps = entry_points(group=ENTRY_POINT_GROUP)
-        except Exception as exc:  # pragma: no cover - metadata backend failure
-            return ["entry point discovery failed: %r" % exc]
-        for ep in eps:
+        """Load third-party plugins once. Failures are recorded in ``self.errors``, never fatal.
+
+        Concurrent callers block until loading has finished, so ``get()`` never observes a
+        half-loaded registry. Re-entrant calls from a plugin's own ``register`` return at once.
+        """
+        if self._entry_points_loaded:
+            return list(self.errors)
+        with self._ep_lock:
+            if self._entry_points_loaded or self._ep_loading:
+                return list(self.errors)
+            self._ep_loading = True
             try:
-                ep.load()(self)
-            except Exception as exc:
-                errors.append("%s: %r" % (ep.name, exc))
-        return errors
+                try:
+                    from importlib.metadata import entry_points
+                    eps = entry_points(group=ENTRY_POINT_GROUP)
+                except Exception as exc:  # pragma: no cover - metadata backend failure
+                    self.errors.append("entry point discovery failed: %r" % exc)
+                    eps = []
+                for ep in eps:
+                    try:
+                        ep.load()(self)
+                    except Exception as exc:
+                        self.errors.append("%s: %r" % (getattr(ep, "name", "?"), exc))
+            finally:
+                self._ep_loading = False
+                self._entry_points_loaded = True
+            return list(self.errors)
 
 
 REGISTRY = Registry()

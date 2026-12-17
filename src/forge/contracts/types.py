@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import math
 import time
 import typing
 import uuid
 from dataclasses import dataclass, field
+from .errors import ValidationError
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Type, TypeVar
 
-CONTRACT_VERSION = "1.3"
+CONTRACT_VERSION = "1.4"
 
 T = TypeVar("T")
 
@@ -38,15 +40,21 @@ def _to_jsonable(v: Any) -> Any:
         return {f.name: _to_jsonable(getattr(v, f.name)) for f in dataclasses.fields(v)}
     if isinstance(v, enum.Enum):
         return v.value
+    if isinstance(v, float) and not math.isfinite(v):
+        return None                                   # strict JSON: no NaN/Infinity (CR-05)
     if isinstance(v, (list, tuple)):
         return [_to_jsonable(x) for x in v]
     if isinstance(v, (set, frozenset)):
         return sorted(_to_jsonable(x) for x in v)
     if isinstance(v, dict):
-        return {str(k): _to_jsonable(x) for k, x in v.items()}
+        return {_key(k): _to_jsonable(x) for k, x in v.items()}
     if isinstance(v, bytes):
         raise TypeError("bytes are not JSON-serialisable; store them as an artifact")
     return v
+
+
+def _key(k: Any) -> str:
+    return str(k.value) if isinstance(k, enum.Enum) else str(k)   # CR-01
 
 
 class Serializable:
@@ -54,7 +62,9 @@ class Serializable:
 
     ``from_dict`` resolves real type hints, so nested dataclasses, enums, Optional[...],
     List[...], Dict[str, ...], Set and Tuple all round-trip. Unknown keys are ignored
-    (forward compatibility with newer stored records).
+    (forward compatibility with newer stored records). It is also a validator: malformed input
+    (missing required fields, wrong scalar types, a string where a list is expected, None for a
+    required value, bad enum values) raises ``ValidationError`` (CR-02..CR-04).
     """
 
     def to_dict(self) -> dict:
@@ -64,12 +74,23 @@ class Serializable:
     def from_dict(cls: Type[T], data: Mapping[str, Any]) -> T:
         if isinstance(data, cls):
             return data  # type: ignore[return-value]
+        if not isinstance(data, Mapping):
+            raise ValidationError("%s expects an object, got %s" % (cls.__name__, type(data).__name__))
         hints = _hints(cls)
         kwargs = {}
-        for f in dataclasses.fields(cls):  # type: ignore[arg-type]
-            if f.name in data:
-                kwargs[f.name] = _coerce(hints.get(f.name, Any), data[f.name])
-        return cls(**kwargs)  # type: ignore[call-arg]
+        try:
+            for f in dataclasses.fields(cls):  # type: ignore[arg-type]
+                if f.name in data:
+                    try:
+                        kwargs[f.name] = _coerce(hints.get(f.name, Any), data[f.name])
+                    except ValidationError:
+                        raise
+                    except (TypeError, ValueError) as exc:
+                        raise ValidationError("%s.%s: %s" % (cls.__name__, f.name, exc),
+                                              details={"field": f.name}) from exc
+            return cls(**kwargs)  # type: ignore[call-arg]
+        except TypeError as exc:
+            raise ValidationError("%s: %s" % (cls.__name__, exc)) from exc
 
 
 _HINT_CACHE: Dict[type, Dict[str, Any]] = {}
@@ -83,33 +104,67 @@ def _hints(cls: type) -> Dict[str, Any]:
     return h
 
 
+_TRUE = {"true", "1", "yes", "on"}
+_FALSE = {"false", "0", "no", "off"}
+
+
 def _coerce(tp: Any, value: Any) -> Any:
-    if value is None or tp is Any:
+    if tp is Any:
         return value
     origin = typing.get_origin(tp)
     args = typing.get_args(tp)
     if origin is typing.Union:
-        non_none = [a for a in args if a is not type(None)]
-        for a in non_none:
+        if value is None:
+            if type(None) in args:
+                return None
+            raise ValueError("null is not allowed")
+        last: Optional[Exception] = None
+        for a in (a for a in args if a is not type(None)):
             try:
                 return _coerce(a, value)
-            except (TypeError, ValueError):
-                continue
-        return value
-    if origin in (list, List):
-        return [_coerce(args[0] if args else Any, x) for x in value]
-    if origin in (set, frozenset):
-        return set(_coerce(args[0] if args else Any, x) for x in value)
-    if origin is tuple:
-        return tuple(value)
+            except (TypeError, ValueError) as exc:
+                last = exc
+        raise ValueError(str(last) if last else "no matching type")
+    if value is None:
+        raise ValueError("null is not allowed for %s" % getattr(tp, "__name__", tp))
+    if origin in (list, List, set, frozenset, tuple):
+        if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple, set, frozenset)):
+            raise ValueError("expected a list, got %s" % type(value).__name__)
+        et = args[0] if args and args[-1] is not Ellipsis else (args[0] if args else Any)
+        items = [_coerce(et, x) for x in value]
+        if origin in (set, frozenset):
+            return set(items)
+        return tuple(items) if origin is tuple else items
     if origin in (dict, Dict):
+        if not isinstance(value, Mapping):
+            raise ValueError("expected an object, got %s" % type(value).__name__)
         vt = args[1] if len(args) == 2 else Any
         return {k: _coerce(vt, v) for k, v in value.items()}
     if isinstance(tp, type):
         if issubclass(tp, enum.Enum):
             return tp(value)
-        if dataclasses.is_dataclass(tp) and isinstance(value, Mapping):
+        if dataclasses.is_dataclass(tp):
+            if not isinstance(value, Mapping):
+                if isinstance(value, tp):
+                    return value
+                raise ValueError("expected an object for %s" % tp.__name__)
             return tp.from_dict(value) if hasattr(tp, "from_dict") else tp(**value)
+        if tp is bool:
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, str) and value.strip().lower() in _TRUE | _FALSE:
+                return value.strip().lower() in _TRUE
+            raise ValueError("expected a boolean, got %r" % (value,))
+        if tp is int:
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            if isinstance(value, float) and value.is_integer():
+                return int(value)
+            raise ValueError("expected an integer, got %r" % (value,))
+        if tp is float:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return value
+            raise ValueError("expected a number, got %r" % (value,))
     return value
 
 
