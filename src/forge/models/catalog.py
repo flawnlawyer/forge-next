@@ -167,9 +167,11 @@ _GB = 1000 * _MB
 CATALOG: List[ModelInfo] = [
     _entry("qwen2.5-coder:0.5b", "qwen2", "0.5B", "Q4_K_M", 398 * _MB,
            ["completion", "code", "insert"], 32768, _arch(24, 14, 2, 896)),
-    _entry("qwen2.5-coder:1.5b", "qwen2", "1.5B", "Q4_K_M", 986 * _MB,
-           ["completion", "code", "insert"], 32768, _arch(28, 12, 2, 1536),
-           recommended_default=True),
+    _entry("qwen2.5-coder:1.5b", "qwen2", "1.5B", "Q4_K_M", 986062089,
+           ["completion", "code", "insert", "tools"], 32768, _arch(28, 12, 2, 1536),
+           recommended_default=True,
+           verified_locally="size/quantization/context read from local Ollama 0.13.3 "
+                            "(digest d7372fd82851)"),
     _entry("qwen2.5-coder:3b", "qwen2", "3.1B", "Q4_K_M", 1900 * _MB,
            ["completion", "code", "insert"], 32768, _arch(36, 16, 2, 2048)),
     _entry("qwen2.5-coder:7b", "qwen2", "7.6B", "Q4_K_M", 4683087561,
