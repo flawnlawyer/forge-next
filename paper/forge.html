@@ -181,10 +181,12 @@ derives a budget: concurrency, browser and loaded-model counts, a free-memory fl
 The admission governor grants a request only if concurrency, browser, model and memory constraints
 all hold after counting outstanding reservations. Under elevated memory pressure it defers work
 rather than shrinking it.</p>
-<p>One measured interaction shaped this rule. Changing Ollama's thread count between requests forced
-the model runner to restart, adding a cold load of 1.4–2.3 s, and four threads decoded more slowly
-than Ollama's own default (26–32 versus 30–36 tokens/s). FORGE therefore fixes the thread count once
-per loaded model and expresses pressure only through admission timing, never through thread counts.</p>
+<p>One observation shaped this rule. When the thread count passed to Ollama changed between
+requests, the model runner was restarted (its process id changed) and the next request paid a cold
+load of 1.4–2.3 s; we saw this once, on a machine under concurrent load, and four threads gave no
+benefit over Ollama's own default (warm medians 30.1 and 31.4 tokens/s, overlapping ranges, n = 5).
+Because a restart is expensive and the benefit is unproven, FORGE fixes the thread count once per
+loaded model and expresses memory pressure only through admission timing.</p>
 
 <h3>3.4&nbsp;&nbsp;The sandbox</h3>
 <p>Generated JavaScript reaches the browser through five layers:</p>
@@ -226,12 +228,14 @@ never raises: an internal failure scores zero with a recorded reason.</p>
 
 <h3>3.6&nbsp;&nbsp;Optimisation</h3>
 <p>All strategies implement one interface and stop between candidates when cancelled.
-<i>Single</i> draws one sample. <i>Best-of-N</i> draws up to N samples with distinct seeds and a
-rising temperature schedule, keeps the highest reward and stops at a reward of 0.99 or above.
+<i>Single</i> draws one sample. <i>Best-of-N</i> draws up to N samples with seeds 0, 1, 2, … and temperatures 0.2, 0.6, 0.8, 0.8, …,
+keeps the highest reward and stops at a reward of 0.99 or above.
 <i>Refine</i> generates, converts the best candidate's failures into short, bounded feedback
 (failed checks with observed values, page errors, blocked requests, timeouts) and regenerates,
-stopping on threshold, budget or lack of improvement. A UCB1/Thompson bandit over prompt templates
-keeps persistent statistics across tasks. Every run can be exported as reward-scored groups for
+stopping on threshold, budget or one round without improvement (patience 1). A UCB1/Thompson bandit over prompt templates
+keeps persistent statistics across tasks. Both selection and feedback read the task's own checks:
+they are oracle verifiers, which suits a benchmark but would require user-supplied checks in
+deployment. Every run can be exported as reward-scored groups for
 offline GRPO; FORGE contains no training loop.</p>
 
 <h2>4&nbsp;&nbsp;Measuring the platform first</h2>
