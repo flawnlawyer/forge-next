@@ -46,6 +46,12 @@ def default_limiter() -> ProcessLimiter                    # Windows Job Object 
 def limits_supported() -> dict                             # {"memory": bool, "cpu_time": bool, "cpu_rate": bool, "platform": str, "notes": [...]}
 ```
 
+Contract v1.2 (after A2 delivery): `ProcessLimits.job_memory_bytes`, `ProcessLimits.posix_rlimit_as`,
+`LimitedRunResult.memory_limit_hits`. `recommended_threads()` is STABLE (physical cores − 1, capped by
+`max_cpu_cores`); pressure degrades by deferral (`adjustments={"pressure","max_parallel"}`), never by
+changing thread counts (an Ollama `num_thread` change forces a model reload). `derive_budget(hw, base,
+explicit=[field names])` — the config loader passes the budget keys the user actually set.
+
 `ProcessLimits.wall_timeout_s` is the child's **lifetime** limit. Long-lived workers pass a large
 value and enforce per-request deadlines themselves.
 
