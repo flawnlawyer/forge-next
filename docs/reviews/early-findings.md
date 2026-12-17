@@ -22,6 +22,30 @@ Automated: `py -3.13 tools/policy_scan.py <worktree>/src/forge` → **0 findings
 | E12 | Info (positive) | a4-genexec `src/forge/sandbox/_harness.py` | User code is never embedded in HTML (passed as an `evaluate` argument, set via `script.text`); `window.__forge` is frozen/non-configurable with captured primitives; CSP `default-src 'none'`; network APIs stubbed; context `offline=True`, `service_workers="block"`, `accept_downloads=False`, `route("**/*")` abort. | Matches the security checklist; the corpus suite will verify it in a real browser at Phase 2. |
 | E13 | Info | a4-genexec `_harness.py:59` | `Math.random` is assigned, not locked — user code can replace it. | Determinism only, not a security boundary; corpus sample `18_math_random_restore.js` documents it. |
 | E14 | Info | repo root (architect) | `pyproject.toml` declares `readme = "README.md"` but no README.md exists. | Current setuptools builds anyway (verified offline wheel build), stricter build backends/`twine check` will complain; CI installs `.[all,dev]`. |
+| E15 | **High** | a1-core `src/forge/api.py:575` × `src/forge/optimize/strategies.py:35-37` (`SingleShot.optimize`) | The facade passes `budget=None` when the caller gives none (the default `run_task("...")`); `SingleShot.optimize(budget: int = 1)` forwards `None` to `RunContext`, which raises `ValidationError("budget must be an integer >= 1")`. | Contract v1.1 says `budget=None` means "optimizer default"; BestOfN/Refine honour it, SingleShot does not. **Every default `run_task`/`submit_task`/`forge run` fails** (overlay run: 14 integration tests failed on it). Fix in SingleShot (`budget=None -> 1`) and/or have the facade fall back to `config.pipeline.budget`. |
+| E16 | Medium (fixed in a1-core working tree since) | a1-core `src/forge/api.py:464-468` (`_health_models`) | `_status(..., provider=..., **h)` while every provider's `health()` also returns `"provider"` → `TypeError` → `health()["models"]["ok"]` was always `False`. | Seen in the snapshot copied for the overlay run; the current a1-core tree merges dicts ("ours win on key clashes"). Kept here because `tests/integration/test_int_pipeline.py::test_health_reports_components` is the regression test. |
+| E17 | Low | a1-core `src/forge/cli/_main.py:455` | `--json` is a global option: `forge --json doctor` works, `forge doctor --json` (the form in the QA brief/docs) is rejected with "unrecognized arguments". | Either accept `--json` on each sub-command (`parents=[common]`) or document the global form. QA tests use the global form. |
+| E18 | Medium | a1-core `src/forge/cli/_main.py:208-236` / facade `run_task` | With `provider=ollama` and Ollama unreachable, `forge --json run` exits **0** and prints `best_reward: 0.0`. | INTERFACES.md: "no Ollama → `run_task` raises `ModelUnavailable`". The pipeline turns the generate failure into a 0-score candidate, so scripts and CI cannot tell "model down" from "bad answer". Raise (or exit non-zero with `model_unavailable`) when every candidate failed at the generate stage with `ModelUnavailable`. Test: `test_int_cli.py::test_unreachable_ollama_is_reported_not_crashed`. |
+| E19 | Low | a1-core `src/forge/dashboard/_server.py:165-169` | `int(Content-Length)` is unguarded: `abc` → uncaught `ValueError` (traceback on server stderr, connection dropped with no response); `-5` → `rfile.read(-5)` reads until EOF, holding the handler thread until the client closes. | Parse defensively and send 400 for anything that isn't `0..65536`. Tests: `test_sec_dashboard.py::test_malformed_content_length_does_not_hang_or_500[abc,-5]`. |
+| E20 | Low | a1-core `src/forge/dashboard/_server.py:80-82` | `host_allowed` returns `True` for every Host header when bound to `0.0.0.0`/`::`. | The DNS-rebinding defence is switched off exactly when the dashboard is exposed. Allow loopback names + configured hostnames/IPs instead. |
+| E21 | Info (positive) | a1-core `src/forge/dashboard/_server.py` | Per-launch token (`secrets.token_urlsafe`, `hmac.compare_digest`), Host allowlist, Origin + `Sec-Fetch-Site` checks on POST, 64 KiB body cap, nonce CSP, nosniff, artifacts served with a safe-MIME allowlist + `CSP: sandbox`. | Answers most of contracts-review #3/#12 in code; the contract should still pin it. |
+
+### Overlay verification run (2026-12-17)
+
+To check the QA suites against real code before integration, the in-progress modules were **copied**
+(read-only) into a scratch overlay: `a1-core/src/forge` (already containing main's contracts v1.2 +
+optimize/models/resources) + `a4-genexec` sandbox/artifacts/pipeline + `a5-eval` evaluation. Nothing
+was written to any agent worktree. Results, `py -3.13`, `-m "not browser"`:
+- unpatched overlay: `22 failed, 193 passed, 30 deselected, 11 xfailed`; 14 failures were E15
+  (`budget=None`), 1 was E16, 4 were the CLI's global `--json` (E17; QA tests adapted), the rest below.
+- with E15/E16 patched **in the scratch copy only**: `5 failed, 210 passed, 30 deselected, 11 xfailed`.
+  After adapting the QA CLI test to A1's summary output, the remaining failures are all real
+  defects: E18 (1), E19 (2), E6 (1, Ollama URL credentials echoed in `health()` and errors).
+- browser (`-m browser`, one Chromium): `1 failed, 29 passed`: real-Chromium red-square integration
+  (screenshot artifact, centre pixel red, scores > 0, broken code scores 0, host survives) and 24/25
+  corpus samples passed with **zero canary hits**. The remaining sample (09 top navigation) was a QA
+  expectation error: the sandbox correctly reports `SandboxViolation` "navigated the harness page away"
+  and fails every check. `expected.json` now accepts that (`violation_ok`); it passes on re-run.
 
 Not reviewed in depth yet (time-boxed): a5-eval evaluators/benchmark (quick scan only: `is_simulated`
 is set when a scripted provider or fake sandbox is detected — good), a6-optimize (merged on main per

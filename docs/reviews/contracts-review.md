@@ -46,7 +46,7 @@ API (constructor/factory, port-0 support, shutdown), the endpoint list, or the a
 per-launch random token (and how the CLI hands it to the browser), `Host`-header allowlist against
 DNS rebinding (a loopback bind alone does **not** protect a local HTTP API from a malicious web page),
 `Origin` check / no CORS for mutations, request-body cap, which endpoints mutate, and how artifacts
-are served (see 12). QA suites `tests/integration/test_int_dashboard.py` and
+are served (see 12). A1's in-progress `forge.dashboard` implements most of this (early-findings E21), but none of it is binding. QA suites `tests/integration/test_int_dashboard.py` and
 `tests/security/test_sec_dashboard.py` encode the expected behaviour and currently skip via a probing
 adapter (`tests/integration/dashboard_probe.py`). **Fix:** add `DashboardConfig.token: str = ""`
 (empty = generate per launch), `allowed_hosts`, `max_body_bytes`; specify
@@ -129,7 +129,7 @@ exist twice (`SandboxConfig.max_code_bytes`, `extract_code(max_bytes)`). **Fix:*
 (screenshots accumulate on a small disk). `ArtifactRef.path` is absolute and will be sent over HTTP
 (home-path disclosure). `mime` is caller-supplied: if the dashboard serves an artifact with its stored
 MIME (`text/html`, `image/svg+xml`) it becomes stored XSS on the dashboard origin.
-**Fix:** add `delete`/`iter_refs`; dashboard must serve artifacts with an allowlisted MIME map,
+(A1's dashboard already serves artifacts with a safe-MIME allowlist and `CSP: sandbox`, see early-findings E21.) **Fix:** add `delete`/`iter_refs`; the contract should require the dashboard to serve artifacts with an allowlisted MIME map,
 `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`.
 
 ### 13. Low-Medium — Child environment default
