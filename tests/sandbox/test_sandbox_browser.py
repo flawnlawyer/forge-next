@@ -48,12 +48,14 @@ def test_draw_screenshot_and_checks(browser_sandbox, session_artifacts):
         "__forge.colorFraction('#00ff00') > 0.01",           # absent -> fail
         "JSON.stringify(__forge.pixel(10, 10)) === '[255,0,0,255]'",
         "__forge.pixel(150, 150)[2] === 255",
-        "__forge.pixel(199, 0)[0] === 255 && __forge.pixel(199, 0)[1] === 255",  # untouched = white
+        "JSON.stringify(__forge.pixel(199, 0)) === '[0,0,0,0]'",          # raw: untouched = transparent
         "__forge.pixel(500, 500) === null",
         "undefinedVariable.x",                                # throws -> fail with error
     ])
     assert r.ok, r
     assert [c.passed for c in r.checks] == [True, False, True, True, True, True, False]
+    comp = run(browser_sandbox, DRAW, checks=["JSON.stringify(__forge.compositedPixel(199, 0)) === '[255,255,255,255]'"])
+    assert comp.checks[0].passed
     assert r.checks[6].error and "undefinedVariable" in r.checks[6].error
     assert r.screenshot is not None and r.screenshot.mime == "image/png"
     img, px = colors(session_artifacts.read_bytes(r.screenshot.id))

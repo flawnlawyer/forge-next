@@ -202,16 +202,18 @@ _PRELUDE = r"""
   function inBounds(x, y) {
     return x >= 0 && y >= 0 && x < apply(cw.get, canvas, []) && y < apply(ch.get, canvas, []);
   }
+  // Contract v1.3: pixel() is the RAW canvas RGBA (getImageData, no compositing).
   function pixel(x, y) {
     x = MathFloor(NumberFn(x)); y = MathFloor(NumberFn(y));
     if (!inBounds(x, y)) { return null; }
-    var d = region(x, y, 1, 1);
+    var d = rawRegion(x, y);
     return [d[0], d[1], d[2], d[3]];
   }
-  function rawPixel(x, y) {
+  // Colour as displayed: composited onto the white page background (what the screenshot shows).
+  function compositedPixel(x, y) {
     x = MathFloor(NumberFn(x)); y = MathFloor(NumberFn(y));
     if (!inBounds(x, y)) { return null; }
-    var d = rawRegion(x, y);
+    var d = region(x, y, 1, 1);
     return [d[0], d[1], d[2], d[3]];
   }
   function parseHex(hex) {
@@ -270,7 +272,8 @@ _PRELUDE = r"""
 
   var api = {
     pixel: pixel,
-    rawPixel: rawPixel,
+    rawPixel: pixel,
+    compositedPixel: compositedPixel,
     colorFraction: colorFraction
   };
   defineProperty(api, 'canvas', {value: canvas, enumerable: true});
@@ -282,7 +285,7 @@ _PRELUDE = r"""
   defineProperty(api, 'stats', {enumerable: true, get: function () {
     return {consoleDropped: stats.consoleDropped, dialogs: stats.dialogs, errorsDropped: stats.errorsDropped};
   }});
-  freeze(pixel); freeze(rawPixel); freeze(colorFraction);
+  freeze(pixel); freeze(compositedPixel); freeze(colorFraction);
   defineProperty(W, '__forge', {value: freeze(api), writable: false, configurable: false, enumerable: false});
 })();
 """
