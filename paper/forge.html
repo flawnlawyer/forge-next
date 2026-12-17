@@ -273,8 +273,14 @@ unbounded.</figcaption>
 <p>All measurements were taken on one machine: an AMD Ryzen 5 8640HS (6 cores, 12 threads),
 16 GB LPDDR5, integrated Radeon 760M graphics (unused), Windows 11, Python 3.13.7, Ollama 0.13.3,
 Playwright 1.62 with headless Chromium. The model is <code>qwen2.5-coder:1.5b</code>, Q4_K_M,
-digest <code>d7372fd82851</code>. The laptop stayed in normal use during the runs, with a web
-browser, an editor and a chat client open, as a target user's machine would be. Every result file
+digest <code>d7372fd82851</code>. Load was not controlled, and differed between measurements. The
+microbenchmarks in Table 2 and the limits self-test were recorded while other development processes
+(including automated test suites) ran concurrently, and the self-test ran on battery. The canvas
+benchmarks ran with no other development work, but with ordinary desktop applications open (web
+browser, editor, chat client, antivirus) and between 2 and 4.5 GB of RAM free. Wall-clock figures
+are therefore indicative only: for example, the same 57-token completion took 5.4 s to generate in
+one run and 7.9 s in another. Quality metrics (pass rate, reward) do not depend on timing except
+through the efficiency component, whose weight is zero. Every result file
 records the hardware, operating system, software versions, model digest, dataset hash, procedure,
 repetitions and raw per-trial rows.</p>
 
@@ -312,9 +318,11 @@ candidate once warm; model generation dominates the cost of a task.</caption>
 difficulty levels: fills and stripes, shapes, gradients, patterns, charts, curves, compositing,
 text, seeded randomness and a composite face. Each task has a precise prompt, pixel-level checks
 written to tolerate anti-aliasing, visual expectations, and a hand-written reference solution.
-Before any model was run, we validated the suite in real Chromium: every reference solution passes
-all of its own checks with reward 1.0, a blank canvas fails every task, and no task's checks are
-fully satisfied by another task's reference solution.</p>
+Before any model was run, we validated the suite in real Chromium through the production sandbox
+and evaluator: every reference solution passes all of its own checks with reward 1.0, and a blank
+canvas fails every task. A cross-check that no task's checks are fully satisfied by another task's
+reference solution was run against a test double of the harness page that implements the same
+helper contract, not the production page.</p>
 <p>We compared three strategies under the same evaluator and reward. Single-shot was repeated three
 times per task; best-of-4 and refinement with a budget of four candidates were run once.
 Table 3 summarises the results; Figure 3 shows every task.</p>
@@ -353,7 +361,7 @@ from feedback.</p>
 
 <h3>5.5&nbsp;&nbsp;An incident: the admission controller corrupted a benchmark</h3>
 <p>Our first best-of-4 run reported a pass rate of 0.583, lower than single-shot. Inspection showed
-that 9 of 24 tasks had scored zero in about a millisecond each. Free memory on the laptop had fallen
+that 9 of 24 tasks had scored zero, eight of them within 7–19 ms. Free memory on the laptop had fallen
 to about 1.95 GB from ordinary desktop use, the governor correctly refused new model and browser work
 to protect its 1.64 GB floor and asked the caller to retry in five seconds, and the pipeline treated
 that retryable refusal as a failed candidate. The result looked like a model regression and was in
@@ -391,7 +399,7 @@ unit-tested against fixtures but have not been run on a Linux host. On Linux, me
 polling and are weaker than on Windows.</li>
 <li>Cancellation and job timeouts are cooperative inside the runtime; hard stops exist only at the
 process boundary of the sandbox.</li>
-<li>Timings were taken on a machine in ordinary use and are indicative, not controlled.</li>
+<li>Load during measurements was not controlled (§5.1); timings are indicative only.</li>
 <li>Chromium sandbox escapes and timing side channels are outside the threat model.</li>
 <li>Known open defects are listed with the release: a sandbox memory-cap hit is reported as a generic
 failure rather than resource exhaustion, and a request can overrun its timeout by up to about
@@ -408,14 +416,20 @@ held-out task suite, a verification run on Linux, and a vision-model evaluator. 
 be added if measurements show that the cheaper inference-time strategies have stopped improving.</p>
 
 <h2>Availability</h2>
-<p>The source code, task suites, raw benchmark files and all evidence referenced in this paper are
-kept in the FORGE repository by the first author (GitHub: flawnlawyer). The figures are regenerated
-from the committed result files by a script in the repository.</p>
+<p>FORGE is released under the MIT License at https://github.com/flawnlawyer/forge-next. The source
+code, task suites, raw benchmark files, all evidence referenced in this paper and the scripts that
+regenerate its figures are in that repository; the results in this version of the paper correspond
+to release tag <code>v0.1.0rc1</code>. The preliminary study's original repository is
+https://github.com/flawnlawyer/forge.</p>
 
 <h2>Acknowledgments</h2>
-<p>Implementation and drafting were assisted by AI coding tools (Claude, Anthropic). The authors
-made all design decisions, ran and verified every measurement, and take responsibility for all
-claims.</p>
+<p>AI assistance: the FORGE implementation was written largely with Claude Code (Anthropic), run as
+several coding agents working on separate modules under a coordinating agent, and the first draft of
+this paper was produced with the same tool. An independent AI review of the draft, which checked
+every number against the raw data, prompted this revision. The authors set the goals and
+constraints, approved the design decisions and every installation or download, chose what to
+measure, and are responsible for all claims; every number in the paper is traceable to a committed
+file produced by the code.</p>
 
 <h2>Appendix A&nbsp;&nbsp;Back-of-envelope: is GRPO training practical on this machine?</h2>
 <p>Nothing in this appendix was measured; it is arithmetic from stated assumptions, recorded so that a
