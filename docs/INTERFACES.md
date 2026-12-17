@@ -16,7 +16,12 @@ Each module registers its built-ins **at import time of the package** (`forge/<m
 | `evaluator` | `default` | `f(config: ForgeConfig, *, artifacts: ArtifactStore)` | `Evaluator` |
 | `reward` | `weighted`, `gated` | `f(config: ForgeConfig)` | `RewardFunction` |
 | `optimizer` | `single`, `best_of_n`, `refine`, `bandit` | `f(config: ForgeConfig)` | `Optimizer` |
-| `job` | `pipeline.run`, `benchmark.run` | `JobHandler` (registered by `forge.api`) | — |
+| `job` | third-party only | `JobHandler` | — |
+
+Built-in job handlers `pipeline.run` and `benchmark.run` are bound to one `Forge` instance and are
+registered on that instance's `Runtime` (not the global REGISTRY). A job whose `ResourceRequest` is all
+zero is a **coordinator**: the runtime does not admit it; its pipeline stages request admission
+themselves (model, browser).
 
 ## forge.resources (A2)
 
@@ -193,6 +198,10 @@ class Forge:
     def close(self) -> None                                # also context manager
 def open_forge(config_path: str | None = None, **overrides) -> Forge
 ```
+
+Additional keyword-only injection arguments (evaluator, reward, optimizers, pipeline_factory, registry,
+telemetry) and helper methods are documented in `docs/modules/core.md`. Only one runtime should run per
+FORGE home at a time (`forge worker` / `forge dashboard`); a home lock is planned.
 
 Missing optional pieces degrade: no Ollama → `health()["models"]["ok"] is False` and `run_task` raises
 `ModelUnavailable` (unless provider is `scripted`); no Playwright → sandbox `fake` is NOT substituted
