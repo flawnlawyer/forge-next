@@ -1,0 +1,132 @@
+# Security policy — FORGE
+
+FORGE asks a language model for JavaScript, runs it in a headless browser, takes a screenshot and
+scores it, all on the user's own machine. **Every byte the model produces is treated as hostile.**
+This document gives the threat model, the defences at each layer, what FORGE does **not**
+guarantee, and how to report a problem.
+
+## 1. Assets
+
+- The user's machine: files, other processes, CPU and memory (it is a 16 GB laptop, not a server).
+- Secrets in the environment and config (API keys, tokens, credentials inside URLs).
+- The FORGE data directory: SQLite database, artifacts, benchmark results.
+- The integrity of scores and benchmark results (they drive optimisation and published numbers).
+
+## 2. Threats
+
+| # | Threat | Source |
+|---|---|---|
+| T1 | Generated JS tries to exfiltrate data, reach the LAN/Internet, read local files, navigate away, open popups, download files, or register workers | the model (or a prompt injection that steers it) |
+| T2 | Generated JS tries to exhaust the host: infinite loops, timer storms, memory bombs, deep recursion, console/dialog floods | the model |
+| T3 | Generated JS tries to inflate its own score ("reward hacking"): tampering with `window.__forge`, prototypes, `Math.random`, canvas read-back | the model, and optimisers that reward whatever works |
+| T4 | Model text reaches a Python code-execution sink (`eval`, `exec`, `pickle`, shell) | the model |
+| T5 | A malicious web page in the user's browser drives the local dashboard (CSRF, DNS rebinding, cross-origin reads) | any website the user visits |
+| T6 | Path traversal through artifact ids/names or dashboard URLs | dashboard clients, task files |
+| T7 | Secrets leak into logs, events, the database, CLI output, error messages, benchmark files or child processes | FORGE itself |
+| T8 | Supply chain: compromised dependencies, plugins auto-loaded via entry points, unpinned model downloads | third parties |
+
+## 3. Defences by layer
+
+**Pipeline (Python).** Model output is only ever *text*: `forge.pipeline.extract_code` pulls the
+code out, caps its size and rejects external `<script src>`. That string is passed only to the
+sandbox as `SandboxRequest.code`. Python never evaluates, compiles, unpickles or shells it.
+Enforced statically for all of `src/forge` by `tools/policy_scan.py` (rules FP001–FP011: no
+`eval`/`exec`/`compile`, no `shell=True`, no `os.system`/`os.popen`, no `pickle`/`marshal` loads,
+no `yaml.load`, list argv only, no wildcard binds, no whole-environment logging, no hard-coded
+secrets, no disabled TLS) and dynamically by `tests/security/test_sec_harness.py`.
+
+**Harness page.** User code is never written into HTML. It is passed to the page as a value and
+run as an inline script element, so `</script>`/`<!--` cannot break out. The page has a strict CSP
+(`default-src 'none'`, `connect-src 'none'`, `form-action 'none'`, no frames/workers/objects).
+Network APIs (`fetch`, XHR, WebSocket, EventSource, workers, WebRTC, `sendBeacon`) are stubbed and
+reported. `window.__forge` (helpers used by checks) is frozen and non-configurable, built from
+primitives captured before user code runs. `Math.random` and `crypto.getRandomValues` are seeded.
+
+**Browser.** Each request runs in a fresh, offline browser context. All requests go through
+`route("**/*")`, which aborts anything that isn't the harness and lists it in `blocked_requests`.
+WebSocket routes are blocked too. Downloads are refused, service workers blocked, dialogs dismissed,
+popups closed. Navigating away is reported as `SandboxViolation` and every check fails. Chromium's
+own OS sandbox is used when the platform allows it.
+
+**Process isolation.** The Playwright driver and Chromium run in a separate worker process, never in
+the FORGE interpreter. On Windows it is placed in a Job Object: a memory cap (enforced as allocation
+failure, measured in M0), a job-wide CPU-time cap set *before* assignment plus a 20 ms supervisor
+(the per-process limit proved unreliable in M0), and kill-on-close for the whole tree. On POSIX it
+gets its own session, `RLIMIT_CPU` and a supervisor that polls group RSS/CPU. The host enforces a
+wall-clock deadline per request and kills and restarts the worker if it overruns. Peak memory is
+read from kernel counters (PeakWorkingSetSize / VmHWM), not from polling.
+
+**Scores.** Visual scores are computed from the screenshot in Python. Check expressions come from
+task definitions (not the model) and run against the frozen helpers. Runs with a scripted provider
+or fake sandbox are labelled `is_simulated`.
+
+**Artifacts.** Content-addressed: the id is the sha256 of the bytes and must match
+`^[0-9a-f]{64}$`. Caller-supplied names never form a path. Sizes are capped. Files are written
+under the artifact root only.
+
+**Dashboard.** Binds to `127.0.0.1` by default (a policy test fails if the default changes).
+Mutating requests need a per-launch random token (compared in constant time) and are rejected if
+`Origin`/`Sec-Fetch-Site` show a cross-site caller. The `Host` header must be a loopback name,
+which blocks DNS rebinding. No CORS. Request bodies are capped. Responses carry a nonce CSP,
+`nosniff` and `frame-ancestors 'none'`. Artifacts are served with an allowlisted MIME type and
+`CSP: sandbox`. Errors never include tracebacks.
+
+**Secrets.** Config output and stored config snapshots go through `forge.config.redact`, which
+masks secret-named keys and strips URL credentials. Child processes get a filtered environment.
+Nobody logs the whole environment (policy rule FP008). `tests/security/test_sec_secrets.py` plants
+fake secrets in the environment and config, then searches events, runs, jobs, health, the DB file,
+logs and CLI output for them.
+
+**Offline core.** The Ollama provider refuses non-loopback hosts unless `allow_remote=True` and
+ignores proxy environment variables. The core has no third-party dependencies. Torch and
+Transformers are not used.
+
+## 4. Explicit non-guarantees
+
+- **Chromium sandbox escapes are out of scope.** A renderer or V8 zero-day that escapes Chromium
+  runs with the worker process's user rights. Job Object/rlimit caps contain resource use, not code
+  execution. If you need that guarantee, run FORGE inside a VM or a dedicated low-privilege account.
+- **Linux limits are weaker than Windows limits.** Linux does not use `RLIMIT_AS` (Chromium
+  reserves huge virtual ranges). Memory is policed by polling, which can miss short spikes, and
+  peak memory for child processes may be under-reported. A cgroup v2 limit, when available, is the
+  stronger option.
+- If `forge.resources` limits are unavailable, the sandbox currently falls back to an unlimited
+  worker process and only records it (QA finding E7). Check `health()["sandbox"]` and
+  `resource_usage.limits_applied`.
+- The page can still burn CPU up to its caps and the wall timeout. Timing side channels inside the
+  page are not addressed.
+- Check expressions run in the page realm. The harness hardens the helpers, but a check that reads
+  arbitrary page globals can be satisfied by the model. Write checks against `window.__forge.*` only.
+- The dashboard is for a single local user. Binding it to a non-loopback address exposes it to the
+  network. The token is in the served index page, and the Host check is off for wildcard binds (E20).
+- FORGE does not authenticate model files or verify Ollama model digests beyond recording them.
+- Third-party plugins (entry-point group `forge.plugins`, `config.plugins`) run with full rights
+  when loaded. Only install plugins you trust.
+
+## 5. Verification
+
+| Control | Test |
+|---|---|
+| Static policy over `src/forge` | `tests/security/test_static_policy.py`, `python tools/policy_scan.py` (CI job `policy`) |
+| 25-sample malicious JS corpus, canary server, host survival | `tests/security/test_sec_sandbox_corpus.py` (`-m browser`) |
+| Harness breakout, model output never evaluated | `tests/security/test_sec_harness.py` |
+| Artifact traversal and caps | `tests/security/test_sec_artifacts.py` |
+| Dashboard token/CSRF/rebinding/traversal/headers | `tests/security/test_sec_dashboard.py` |
+| Secret leakage and redaction | `tests/security/test_sec_secrets.py` |
+| Process limits (M0 facts) | `tests/regression/test_reg_m0_facts.py` |
+
+Current status of each item is in `docs/ACCEPTANCE.md`. Open findings are in `docs/reviews/`.
+
+## 6. Reporting a vulnerability
+
+Do **not** open a public issue for a security problem. Contact the repository owner privately
+(GitHub: the owner of the `forge` repository, via a private security advisory, "Report a
+vulnerability", if enabled, or by direct message). Please include:
+
+1. affected version/commit and platform (Windows/Linux, Python version, Chromium version);
+2. a minimal reproduction: the generated JS, task file or HTTP request;
+3. what you observed (network hit, file read, crash, score inflation) and what you expected.
+
+We aim to acknowledge within 7 days. Once a fix is available we will publish an advisory, add a
+regression test (corpus sample or security test) and credit you if you want. Supported version:
+the latest `main` and the latest release candidate.
