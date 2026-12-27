@@ -245,12 +245,13 @@ def _find_unknown(value: Any, path: str = "") -> Dict[str, str]:
 def build_manifest(*, generator: Any, optimizer: Any, seed_attr: Optional[str], tasks: Sequence[GenerativeTask],
                    suite: Mapping[str, Any], schedule: Mapping[str, Sequence[int]], budget: int, repetitions: int,
                    model_info: Optional[ModelInfo], model_name: Any, arguments: Any, software: Mapping[str, Any], hardware: Any,
-                   seed_rules: Mapping[str, Any], scoring: Mapping[str, Any]) -> Dict[str, Any]:
+                   seed_rules: Mapping[str, Any], scoring: Mapping[str, Any],
+                   replication: Optional[str] = None) -> Dict[str, Any]:
     """Describe the run about to start. ``optimizer`` is the benchmark's own, not yet seeded or used."""
     own = describe(generator)
     parts = {k: getattr(generator, k, None) for k in ("provider", "sandbox", "evaluator", "reward")}
     provider = describe(parts["provider"])
-    requested: Dict[str, Any] = {"budget": budget, "repetitions": repetitions}
+    requested: Dict[str, Any] = {"budget": budget, "repetitions": repetitions, "replication": replication}
     if arguments is not None:
         requested["arguments"] = _redact(plain(arguments))
     if optimizer is None:

@@ -102,6 +102,29 @@ gate component (default `executed`) is 0.
   Results recorded before this scheme have no `seed_scheme`: all their tasks shared seeds, so tasks were
   less independent than the bootstrap and sign test assume. New runs do not repeat those seeds; use tag
   `v0.1.0rc1` to rerun them.
+- **Repetition, repeat, replication** are three different things:
+
+  | | Model seeds | What it adds |
+  |---|---|---|
+  | *repetition* (`repetitions=n`) | different for each repetition of a task, within one run | within-task variation |
+  | *repeat*: the same run again, with the same replication identifier or again without one | the same | a check that the result reproduces; **not new evidence** |
+  | *replication* (`replication="r2"`, CLI `--replication r2`) | different from the default and from other identifiers | new model samples for the same tasks |
+
+  Do not pool repeats or count them as separate observations. A replication has new seeds, but a different identifier
+  alone does not make results statistically independent:
+  - *What is guaranteed:* with an identifier the base seed is
+    `int(sha256('forge-trial-replication|' + compact JSON of [replication, task id, repetition]).hex[:16], 16) % 2147418112`.
+    Without one the formula is the earlier one, unchanged. A run is refused if any of its planned seeds (base seed to
+    base seed + budget - 1) is also in the default plan of the same size or in a recorded run of the same suite with
+    another identifier in the same store. `config.seed_schedule.compared_with` says how many runs were searched.
+  - *How likely a collision is:* seeds are 31-bit, so identifiers can collide. For plans of `n1` and `n2` trials with
+    `w1` and `w2` seeds each, about `n1 * n2 * (w1 + w2 - 1) / 2147418112` pairs overlap by chance: about 0.00001
+    for two runs of `canvas-basic` with 3 repetitions and budget 3.
+  - *What is not checked:* runs in other stores, runs that start at the same moment, and records without a seed plan.
+    `forge.evaluation.shared_seeds(a, b)` compares any two experiment records afterwards.
+  - *What stays the same:* the tasks, model, machine and prompts, and a bandit's own arm-choice seed. More
+    replications narrow the uncertainty from sampling, not the uncertainty from having few tasks, so tasks remain
+    the unit of analysis.
 - **Confidence intervals:** 95% percentile bootstrap over tasks (2000 resamples, seed 0).
   These intervals are reproducible.
 - **pass@k:** the unbiased estimator of Chen et al. (2021), `1 - C(n-c, k)/C(n, k)`, computed

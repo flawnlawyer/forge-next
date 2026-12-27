@@ -755,7 +755,8 @@ class Forge:
     # ================================================================ benchmarks
     def benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1, repetitions: int = 1,
                   model: Optional[str] = None, name: str = "", results_dir: Optional[str] = None,
-                  cancel: Optional[Callable[[], bool]] = None, job_id: Optional[str] = None) -> ExperimentRecord:
+                  cancel: Optional[Callable[[], bool]] = None, job_id: Optional[str] = None,
+                  replication: Optional[str] = None) -> ExperimentRecord:
         try:
             ev = importlib.import_module("forge.evaluation")
         except Exception as exc:
@@ -783,13 +784,14 @@ class Forge:
                             repetitions=repetitions, name=name or suite_obj.name, config=cfg,
                             hardware=self.hardware(), model_info=model_info,
                             simulated=str(provider_name).startswith(_SIMULATED_PROVIDERS),
-                            results_dir=out_dir, sink=sink, cancel=cancel, **own)
+                            results_dir=out_dir, sink=sink, cancel=cancel, replication=replication, **own)
 
     def submit_benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1,
-                         repetitions: int = 1, model: Optional[str] = None, priority: int = 0) -> JobRecord:
+                         repetitions: int = 1, model: Optional[str] = None, priority: int = 0,
+                         replication: Optional[str] = None) -> JobRecord:
         spec = JobSpec(kind="benchmark.run", name="bench %s" % suite,
                        params={"suite": suite, "strategy": strategy, "budget": budget,
-                               "repetitions": repetitions, "model": model},
+                               "repetitions": repetitions, "model": model, "replication": replication},
                        priority=priority, resources=ResourceRequest(**_COORDINATOR), tags=["benchmark"])
         return self.runtime.submit(spec)
 
@@ -797,7 +799,7 @@ class Forge:
         p = spec.params
         exp = self.benchmark(p["suite"], strategy=p.get("strategy"), budget=int(p.get("budget") or 1),
                              repetitions=int(p.get("repetitions") or 1), model=p.get("model"),
-                             cancel=ctx.cancelled, job_id=ctx.job_id)
+                             cancel=ctx.cancelled, job_id=ctx.job_id, replication=p.get("replication"))
         ctx.raise_if_cancelled()
         return {"experiment_id": exp.id, "status": exp.status, "summary": exp.summary}
 

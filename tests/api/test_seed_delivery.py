@@ -246,3 +246,37 @@ def test_cancelled_job_keeps_the_seed_of_the_call_in_progress(forge, ollama, tmp
     seen = [d["seed"] for a in audits for c in a["candidates"] for d in c["delivered"]]
     assert seen == [s for _, s in on_the_wire(ollama, "a")] == [s for _, s in planned("a", 3, 1, 2)[:3]]
     assert data["status"] == "cancelled" and data["config"]["seed_schedule"]["applied"] is False
+
+
+@pytest.mark.parametrize("strategy", sorted(STRATEGIES))
+def test_replications_of_one_suite_at_the_wire(forge, ollama, tmp_path, strategy):
+    """Two queued jobs differ only in their replication; the server must receive exactly the seeds of both plans."""
+    meet, budget = threading.Barrier(2, timeout=WAIT_S), STRATEGIES[strategy]
+
+    def answer(handler, body):
+        if body.get("stream"):
+            meet.wait()
+        ollama.route(handler, body)
+    ollama.overrides["/api/generate"] = answer
+    if strategy == "refine":
+        ollama.tokens = ["no code"]
+    f = forge()
+    path = write_suite(tmp_path, "a")
+    jobs = {k: f.submit_benchmark(path, strategy=strategy, budget=budget, repetitions=2, replication=k) for k in (None, "r1")}
+    wire, plans = on_the_wire, {}
+    for k, job in jobs.items():
+        rec = f.wait(job.id, timeout=WAIT_S)
+        assert rec.state is JobState.SUCCEEDED, rec.error
+        data = load(f, rec.result["experiment_id"])
+        plans[k] = [("a-%d" % t, trial_seed("a-%d" % t, r, k) + i) for r in range(2) for t in range(2) for i in range(budget)]
+        assert facts(data, "delivered") == facts(data, "recorded") == plans[k]
+        assert [x for x in wire(ollama, "a") if x in plans[k]] == plans[k]
+        assert data["config"]["replication"] == k and data["config"]["seed_schedule"]["applied"] is True
+    assert not set(plans[None]) & set(plans["r1"]) and len(wire(ollama, "a")) == len(plans[None]) * 2
+
+
+def test_empty_identifier_is_an_error_and_not_the_default(forge, ollama, tmp_path):
+    f = forge()
+    rec = f.wait(f.submit_benchmark(write_suite(tmp_path, "a"), strategy="single", replication="").id, timeout=WAIT_S)
+    assert rec.state is JobState.FAILED and "replication must be" in str(rec.error)
+    assert on_the_wire(ollama, "a") == [] and f.experiments() == []

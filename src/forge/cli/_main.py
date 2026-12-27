@@ -342,7 +342,8 @@ class Cli:
             suites = f.suites()
             self.emit(suites, lambda: "\n".join(suites))
             return 0
-        exp = f.benchmark(a.suite, strategy=a.strategy, budget=a.budget, repetitions=a.repetitions, model=a.model)
+        exp = f.benchmark(a.suite, strategy=a.strategy, budget=a.budget, repetitions=a.repetitions, model=a.model,
+                          replication=a.replication)
         self.emit(exp.to_dict(), lambda: "experiment %s (%s) status=%s%s\n%s" % (
             exp.id, exp.name, exp.status, " [SIMULATED]" if exp.is_simulated else "",
             json.dumps(exp.summary, indent=2, default=str)))
@@ -538,6 +539,8 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--strategy")
     br.add_argument("--budget", type=int, default=1)
     br.add_argument("--repetitions", type=int, default=1)
+    br.add_argument("--replication", metavar="ID", help="use another set of seeds; the same ID gives the same seeds "
+                                                        "again (default: the standard seeds)")
     br.add_argument("--model")
 
     x = sub.add_parser("experiments", help="experiment records")

@@ -150,7 +150,9 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Store | Non
               budget: int = 1, repetitions: int = 1, name: str = "", config: dict | None = None, hardware: HardwareProfile | None = None,
               model_info: ModelInfo | None = None, simulated: bool = False,
               results_dir: str | None = None, sink: EventSink | None = None,
-              cancel: Callable[[], bool] | None = None) -> ExperimentRecord
+              cancel: Callable[[], bool] | None = None,
+              replication: str | None = None) -> ExperimentRecord      # another set of model seeds; None = default seeds
+def shared_seeds(a: ExperimentRecord, b: ExperimentRecord) -> list[dict] | None    # planned in both; None = unknown
 def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b) -> dict
 # forge.evaluation.stats: mean, stdev, median, percentile, bootstrap_ci, pass_at_k, paired_bootstrap
 # forge.evaluation.image: decode_png(bytes) -> Image(width, height, rgba bytes); pure-python fallback when Pillow absent

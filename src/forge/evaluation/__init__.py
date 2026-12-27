@@ -17,7 +17,7 @@ from forge.contracts.errors import PluginError
 from forge.contracts.registry import REGISTRY
 
 from . import image, stats
-from .benchmark import compare_experiments, render_markdown, run_suite, trial_seed
+from .benchmark import compare_experiments, render_markdown, run_suite, shared_seeds, trial_seed
 from .evaluators import CompositeEvaluator, DefaultEvaluator
 from .image import Image, decode_png, encode_png
 from .rewards import DEFAULT_WEIGHTS, GatedReward, WeightedReward
@@ -27,7 +27,7 @@ from .tracking import ExperimentTracker, capture_environment, capture_hardware
 __all__ = [
     "DefaultEvaluator", "CompositeEvaluator", "WeightedReward", "GatedReward", "DEFAULT_WEIGHTS",
     "BenchmarkSuite", "load_suite", "list_suites", "capture_environment", "capture_hardware",
-    "ExperimentTracker", "run_suite", "trial_seed", "compare_experiments", "render_markdown", "Image",
+    "ExperimentTracker", "run_suite", "trial_seed", "shared_seeds", "compare_experiments", "render_markdown", "Image",
     "decode_png", "encode_png", "stats", "image",
 ]
 

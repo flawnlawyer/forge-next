@@ -210,3 +210,14 @@ def test_e17_json_flag_after_subcommand(cli):
     out = io.StringIO()
     code = main(["--home", str(cli.home), "version", "--json"], stdout=out, stderr=io.StringIO())
     assert code == 0 and json.loads(out.getvalue())["forge"]
+
+
+def test_bench_run_passes_the_replication_on(cli, monkeypatch):
+    from forge.api import Forge
+    from forge.contracts.types import ExperimentRecord
+    seen = []
+    monkeypatch.setattr(Forge, "benchmark", lambda self, suite, **kw: seen.append(kw["replication"]) or ExperimentRecord(id="e", name="n"))
+    assert cli("bench", "run", "smoke", "--replication", "r1")[0] == 0
+    assert cli("bench", "run", "smoke")[0] == 0
+    assert cli("bench", "run", "smoke", "--replication", "")[0] == 0
+    assert seen == ["r1", None, ""]                       # "" reaches the check that refuses it, it is not dropped

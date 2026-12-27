@@ -62,6 +62,12 @@ named by `config.pipeline.reward`.
     `seed` (scored candidate, `null` if unknown), `candidate_seeds` (all samples) and `sandbox_seed`
     (`Math.random`, equal to the candidate's seed in the pipeline). The bootstrap seed is fixed at 0;
     a bandit's `seed` drives only its arm choice.
+  - *Replications:* `run_suite(..., replication="r2")` adds an identifier to the hash and gives another set of seeds;
+    `None` keeps the formula and seeds above. It is recorded in `config.replication`, the manifest (`requested`,
+    `effective.seeds`), every row, the journal, the events and the report. The scheme is then
+    `per-task-replication-v1`. Identifiers are lower-case (`[a-z0-9][a-z0-9._-]{0,63}`); `default`, `none` and
+    `null` are refused because they would look like no identifier. Seeds shared with the default plan or with
+    another recorded replication are refused; terms and limits are in `BENCHMARKS.md`.
   - *Verified:* `config.seed_schedule.applied` is `false` until the run ends. It becomes `true` only if every planned
     trial finished and, for every candidate, three facts exist and are equal (`metrics.seed_audit`, `_seeds.py`):
     `planned` (base seed + position of the call), `delivered` (reported by the provider from the request it sends,

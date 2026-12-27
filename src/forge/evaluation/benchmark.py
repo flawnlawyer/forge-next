@@ -37,7 +37,7 @@ from .tracking import ExperimentTracker, capture_environment, capture_hardware
 
 log = logging.getLogger(__name__)
 
-__all__ = ["run_suite", "trial_seed", "compare_experiments", "render_markdown", "RESULTS_SCHEMA",
+__all__ = ["run_suite", "trial_seed", "shared_seeds", "compare_experiments", "render_markdown", "RESULTS_SCHEMA",
            "summarize_trials"]
 
 RESULTS_SCHEMA = "forge.benchmark.results/1"
@@ -85,7 +85,7 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
                    error: Optional[Dict[str, Any]] = None,
                    candidate_seeds: Sequence[Optional[int]] = (), *, index: int = 0,
                    requests: Sequence[Mapping[str, Any]] = (),
-                   seed_audit: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                   seed_audit: Optional[Mapping[str, Any]] = None, replication: Optional[str] = None) -> Dict[str, Any]:
     m: Dict[str, Any] = OrderedDict()
     ev = cand.evaluation if cand is not None else None
     m["reward"] = float(ev.score) if ev is not None else 0.0
@@ -95,6 +95,7 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
     m["task_weight"] = task.weight
     # repetition_seed: base seed the runner assigned. seed: sampling seed ACTUALLY used by the scored
     # candidate (review M1), None if unknown. sandbox_seed: Math.random seed, as recorded by the sandbox.
+    m["replication"] = replication       # None: the default seeds
     m["repetition_seed"] = seed
     m["seed"] = cand.seed if cand is not None else None
     m["candidate_seeds"] = list(candidate_seeds)
@@ -258,29 +259,112 @@ def _model_config(model_info: Optional[ModelInfo], config: Mapping[str, Any],
 
 # ------------------------------------------------------------------ runner
 SEED_SCHEME = "per-task-v1"
+REPLICATION_SCHEME = "per-task-replication-v1"
+_REPLICATION_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+_RESERVED_IDS = ("default", "none", "null")          # would read like "no identifier" but give other seeds
 _MAX_SEED_WIDTH = 2 ** 16              # samples per trial; base seeds leave room for base_seed + i < 2**31
 _SEED_SPAN = 2 ** 31 - _MAX_SEED_WIDTH
+_MAX_CHECKED_EXPERIMENTS = 100_000
 
 
-def trial_seed(task_id: str, repetition: int) -> int:
+def _check_replication(replication: Any) -> None:
+    if replication is None:
+        return
+    if not isinstance(replication, str) or not _REPLICATION_ID.fullmatch(replication) or replication in _RESERVED_IDS:
+        raise ValidationError("replication must be a string matching %s and not one of %s, or None for the default seeds; got %r"
+                              % (_REPLICATION_ID.pattern, ", ".join(_RESERVED_IDS), replication))
+
+
+def trial_seed(task_id: str, repetition: int, replication: Optional[str] = None) -> int:
     """Base sampling seed of one trial: distinct per (task, repetition), the same for every strategy.
 
     One seed shared by all tasks makes the model repeat one coding style, and its bugs, across the suite,
     so tasks are not the independent units that the task bootstrap and the sign test assume.
+
+    ``replication`` selects another set of seeds. Without it the result is what it was before replications existed.
     """
     if not isinstance(task_id, str) or not task_id:
         raise ValidationError("task_id must be a non-empty string")
     if isinstance(repetition, bool) or not isinstance(repetition, int) or repetition < 0:
         raise ValidationError("repetition must be an integer >= 0")
-    h = hashlib.sha256(("forge-trial|%s|%d" % (task_id, repetition)).encode("utf-8")).hexdigest()
+    _check_replication(replication)
+    if replication is None:
+        text = "forge-trial|%s|%d" % (task_id, repetition)
+    else:           # another prefix, so never the text of a default seed; JSON keeps the three parts apart
+        text = "forge-trial-replication|" + json.dumps([replication, task_id, repetition], separators=(",", ":"))
+    h = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return int(h[:16], 16) % _SEED_SPAN
 
 
-def _seed_schedule(task_ids: Sequence[str], repetitions: int, width: int) -> Dict[str, List[int]]:
+def _overlaps(a: Mapping[str, Sequence[int]], width_a: int, b: Mapping[str, Sequence[int]], width_b: int) -> List[Dict[str, Any]]:
+    """Trials of two plans whose seeds ``base .. base + width - 1`` have a seed in common."""
+    marks = sorted([(s, 0, t, r) for t, seeds in a.items() for r, s in enumerate(seeds)]
+                   + [(s, 1, t, r) for t, seeds in b.items() for r, s in enumerate(seeds)])
+    found, open_ = [], ([], [])           # per plan: the trials whose seeds may still reach the next one
+    widths = (width_a, width_b)
+    for s, side, t, r in marks:
+        other = 1 - side
+        open_[other][:] = [m for m in open_[other] if m[0] + widths[other] > s]
+        for s2, t2, r2 in open_[other]:
+            pair = ([t, r], [t2, r2]) if side == 0 else ([t2, r2], [t, r])
+            found.append({"a": pair[0], "b": pair[1], "first_seed": s,
+                          "count": min(s + widths[side], s2 + widths[other]) - s})
+        open_[side].append((s, t, r))
+    return found
+
+
+def _recorded_plan(config: Any) -> Optional[Tuple[Mapping[str, Sequence[int]], int]]:
+    """Seed plan and seeds per trial from an experiment's config; None if it has no usable plan."""
+    plan = (config.get("seed_schedule") or {}).get("base_seeds") if isinstance(config, Mapping) else None
+    width = 1 if plan and config.get("optimizer") == "none" else config.get("budget") if plan else None
+    return (plan, width) if isinstance(width, int) else None
+
+
+def shared_seeds(a: ExperimentRecord, b: ExperimentRecord) -> Optional[List[Dict[str, Any]]]:
+    """Model seeds that the plans of two experiments have in common, as pairs of [task id, repetition].
+
+    An empty list means that no model seed was planned in both. It does not mean that the results are statistically
+    independent. ``None`` means unknown: a record without a seed plan, like the published v0.1.0rc1 results.
+    """
+    pa, pb = _recorded_plan(a.config), _recorded_plan(b.config)
+    return None if pa is None or pb is None else _overlaps(*pa, *pb)
+
+
+def _check_other_replications(schedule: Mapping[str, Sequence[int]], width: int, replication: str, repetitions: int,
+                              dataset: str, store: Optional[Store]) -> Dict[str, Any]:
+    """Refuse a replication that would reuse seeds of the default plan or of another replication in ``store``."""
+    def refuse(what: str, shared: List[Dict[str, Any]], **details: Any) -> None:
+        if shared:
+            raise ValidationError("replication %r would reuse %d model seed(s) of %s; choose another identifier"
+                                  % (replication, sum(x["count"] for x in shared), what),
+                                  details=dict(details, replication=replication, shared=shared[:20]))
+    refuse("the default plan", _overlaps(schedule, width, _seed_plan(list(schedule), repetitions), width))
+    checked = without_plan = 0
+    for exp in store.list_experiments(limit=_MAX_CHECKED_EXPERIMENTS) if store is not None else ():
+        plan = _recorded_plan(exp.config)
+        if exp.dataset != dataset or exp.config.get("replication") == replication:
+            continue                      # the same identifier repeats the same seeds on purpose
+        if plan is None:
+            without_plan += 1
+            continue
+        other = exp.config.get("replication")
+        refuse("experiment %s (%s)" % (exp.id, "default plan" if other is None else "replication %r" % other),
+               _overlaps(schedule, width, *plan), experiment_id=exp.id)
+        checked += 1
+    return {"default_plan": True, "stored_experiments": checked, "stored_without_plan": without_plan}
+
+
+def _seed_plan(task_ids: Sequence[str], repetitions: int, replication: Optional[str] = None) -> Dict[str, List[int]]:
+    extra = () if replication is None else (replication,)
+    return OrderedDict((t, [trial_seed(t, r, *extra) for r in range(repetitions)]) for t in task_ids)
+
+
+def _seed_schedule(task_ids: Sequence[str], repetitions: int, width: int,
+                   replication: Optional[str] = None) -> Dict[str, List[int]]:
     """Base seeds per task. Refuses a plan in which two trials could draw the same ``base + i`` (i < width)."""
     if width > _MAX_SEED_WIDTH:
         raise ValidationError("budget must be <= %d" % _MAX_SEED_WIDTH)
-    plan = OrderedDict((t, [trial_seed(t, r) for r in range(repetitions)]) for t in task_ids)
+    plan = _seed_plan(task_ids, repetitions, replication)
     used = sorted((s, t, r) for t, seeds in plan.items() for r, s in enumerate(seeds))
     for (s1, t1, r1), (s2, t2, r2) in zip(used, used[1:]):
         if s2 - s1 < width:
@@ -296,7 +380,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
               hardware: Optional[HardwareProfile] = None, model_info: Optional[ModelInfo] = None,
               simulated: bool = False, results_dir: Optional[str] = None,
               sink: Optional[EventSink] = None,
-              cancel: Optional[Callable[[], bool]] = None) -> ExperimentRecord:
+              cancel: Optional[Callable[[], bool]] = None,
+              replication: Optional[str] = None) -> ExperimentRecord:
     """Run every task of ``suite`` ``repetitions`` times and record an experiment.
 
     Without an optimizer each trial is ``generator.generate_candidate(task, seed=trial_seed(task.id, rep))``;
@@ -309,6 +394,9 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     ``optimizer_factory()``, so runs that overlap in time cannot change each other's seeds or learning
     state. An optimizer that cannot be isolated is refused with ``ValidationError`` before any work.
     So is a suite in which a task id occurs more than once.
+
+    ``replication`` names another set of model seeds for the same configuration; None keeps the default ones. The
+    same name gives the same seeds again, so running it twice is a repeat and not new evidence.
     """
     if not isinstance(repetitions, int) or repetitions < 1:
         raise ValidationError("repetitions must be an integer >= 1")
@@ -317,6 +405,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if not suite.tasks:
         raise ValidationError("suite has no tasks")
     check_unique_ids(suite.tasks)
+    _check_replication(replication)
     for t in suite.tasks:                    # suites built in code skip the checks of parse_suite
         check_timeout(t.timeout_s, "task %r: timeout_s" % t.id)
     optimizer = own_optimizer(optimizer, optimizer_factory)      # from here on, private to this benchmark
@@ -335,7 +424,10 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if str(cfg.get("sandbox", "")).lower() == "fake":
         sim_reasons.append("sandbox is 'fake'")
 
-    schedule = _seed_schedule([t.id for t in suite.tasks], repetitions, budget if optimizer else 1)
+    width = budget if optimizer else 1                           # model seeds per trial
+    schedule = _seed_schedule([t.id for t in suite.tasks], repetitions, width, replication)
+    compared = None if replication is None else \
+        _check_other_replications(schedule, width, replication, repetitions, suite.name, store)
     # "base_seed" first: PromptBandit also has "seed", which seeds its arm choice, not the model
     seed_attr = next((a for a in ("base_seed", "seed") if hasattr(optimizer, a)), None) if optimizer else None
     seeds_paired = optimizer is None or seed_attr is not None
@@ -356,6 +448,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
            ("A single candidate per trial was generated (budget ignored)." if budget > 1 else
             "A single candidate per trial was generated."),
            BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED))
+    if replication is not None:
+        procedure += " Replication '%s': its seeds also depend on that identifier." % replication
     limitations = [
         "Checks are pixel probes and colour-coverage heuristics; they test the specified "
         "drawing, not code quality or visual aesthetics.",
@@ -373,18 +467,25 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if not seeds_paired:
         limitations.append("Optimizer '%s' has no base_seed/seed attribute, so the assigned seeds were not "
                            "applied; its trials are not seed-paired with other strategies." % opt_name)
+    if replication is not None and seed_attr == "base_seed" and hasattr(optimizer, "seed"):
+        limitations.append("Optimizer '%s' has a seed of its own (seed = %r) for its choices. The replication changes the "
+                           "model seeds, not that one, so replications share it." % (opt_name, plain(optimizer.seed)))
     if any("fallback hardware profile" in n for n in (hw.notes or [])):
         limitations.append("Hardware profile is a platform-module fallback (memory/tier not "
                            "measured).")
 
-    derivation = "int(sha256('forge-trial|<task id>|<repetition>').hex[:16], 16) %% %d" % _SEED_SPAN
+    scheme = SEED_SCHEME if replication is None else REPLICATION_SCHEME
+    derivation = "int(sha256('%s').hex[:16], 16) %% %d" % (
+        "forge-trial|<task id>|<repetition>" if replication is None else
+        "forge-trial-replication|<compact JSON of [replication, task id, repetition]>", _SEED_SPAN)
     manifest = build_manifest(
         generator=generator, optimizer=optimizer, seed_attr=seed_attr, tasks=suite.tasks, schedule=schedule,
         suite={"name": suite.name, "version": suite.version,
                "sha256": suite.sha256 or {"unknown": "the suite was built in code; see tasks[].sha256"}},
         budget=budget, repetitions=repetitions, model_info=model_info, model_name=cfg.get("model"),
+        replication=replication,
         arguments=cfg.pop("requested", None), software=software, hardware=hw,
-        seed_rules={"scheme": SEED_SCHEME, "derivation": derivation, "candidate": "base seed + candidate index",
+        seed_rules={"scheme": scheme, "replication": replication, "derivation": derivation, "candidate": "base seed + candidate index",
                     "sandbox": "the candidate's sampling seed", "bootstrap": BOOTSTRAP_SEED},
         scoring={"scored_candidate": "highest reward, earliest on ties", "failed_trial_reward": 0,
                  "aggregation": "mean over repetitions per task, then over tasks", "intervals": "percentile bootstrap over tasks",
@@ -419,10 +520,11 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     run_config = dict(cfg)
     run_config.update({"manifest": manifest, "optimizer": opt_name, "budget": budget, "repetitions": repetitions,
                        "suite": suite.name, "suite_version": suite.version,
-                       "suite_sha256": suite.sha256, "seed_scheme": SEED_SCHEME,
+                       "suite_sha256": suite.sha256, "seed_scheme": scheme, "replication": replication,
                        "seed_schedule": {
                            "base_seeds": schedule,      # task id -> base seed per repetition
                            "derivation": derivation,
+                           "compared_with": compared,   # plans searched for shared seeds; null without a replication
                            "applied": False,            # true only after every candidate of every trial was verified
                            "verification": pending(),
                            "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed",
@@ -448,13 +550,13 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
             tracker.finish({"n_trials": 0}, status="failed")
             raise
     _emit(sink, "benchmark.start", {"experiment_id": exp.id, "suite": suite.name,
-                                    "trials": total})
+                                    "replication": replication, "trials": total})
     status = "completed"
     observed: List[Tuple[str, str]] = []
     done = 0
     audits: List[Dict[str, Any]] = []    # per started trial: were the planned seeds delivered and recorded?
-    width = budget if optimizer else 1
-    journal = Journal(path[:-5] + ".journal.jsonl" if path else None, {"experiment_id": exp.id, "name": name})
+    journal = Journal(path[:-5] + ".journal.jsonl" if path else None, {"experiment_id": exp.id, "name": name,
+                                                                          "replication": replication})
 
     def verify_seeds() -> List[str]:
         """Settle ``seed_schedule``; returns the limitation to add if the seeds are not verified."""
@@ -486,7 +588,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 where = {"task_id": task.id, "repetition": rep}
                 calls = RequestRecorder(generator, functools.partial(journal.write, **where))
                 journal.write("trial", planned=[seed + i for i in range(width)], **where)
-                current = {"task_id": task.id, "repetition": rep, "repetition_seed": seed,
+                current = {"task_id": task.id, "repetition": rep, "replication": replication, "repetition_seed": seed,
                            "candidate_requests": calls.requests}
                 arms = None
                 try:
@@ -525,7 +627,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 if returned is None:      # nothing came back: say which seeds were used, not that there were none
                     cand_seeds = [c["recorded"] for c in audit["candidates"]]
                 metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds,
-                                         index=done, requests=calls.requests, seed_audit=audit)
+                                         index=done, requests=calls.requests, seed_audit=audit, replication=replication)
                 if arms is not None:
                     metrics["arm_stats_after"] = plain(arms)
                 if metrics["provider"] == "scripted" and \
@@ -759,6 +861,8 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
         ("Python / forge", "%s / %s" % (exp.software.get("python", ""), exp.software.get("forge", ""))),
         ("Trials", "%s of %s" % (s.get("trials_completed", len(rows)), s.get("trials_planned", len(rows)))),
     ]
+    if "replication" in exp.config:          # reports of older results stay as they are
+        fields.insert(7, ("Replication", exp.config["replication"] or "none (default seeds)"))
     for k, v in fields:
         out.append("| %s | %s |" % (k, str(_f(v)).replace("|", "\\|")))
     out.append("")

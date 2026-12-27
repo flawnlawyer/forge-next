@@ -76,7 +76,7 @@ sandbox backend raises `SandboxUnavailable`; there is no silent fallback to `fak
 
   Under contract v1.1, a returned run with `config["cancelled"] is True` ends the job CANCELLED
   (`JobCancelled`, with the result in `error.details`).
-- `benchmark.run` takes params `{suite, strategy, budget, repetitions, model}` and calls
+- `benchmark.run` takes params `{suite, strategy, budget, repetitions, model, replication}` and calls
   `forge.evaluation.run_suite`. The results file goes under `<home>/results`. `simulated=True` is
   set when the provider is `scripted` or `fake*`.
 - Both jobs use a zero `ResourceRequest`: they are coordinators, and their stages request

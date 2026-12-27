@@ -78,6 +78,9 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   repaired, and scoring is unchanged. Custom providers must call `forge.models.report_delivery` to be verifiable.
 - **Benchmarks: duplicate task ids are refused in every suite.** Only suite files were checked. A suite built in code
   could repeat an id; those tasks got the same seeds and were averaged as one task in a `completed` result.
+- **Benchmarks: optional replication identifiers** (`replication=`, `forge bench run --replication ID`). An identifier
+  gives another reproducible set of model seeds, is recorded in every result record, and is refused if it would reuse
+  seeds of the default plan or of another recorded replication. Without one, seeds are exactly as before.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 
