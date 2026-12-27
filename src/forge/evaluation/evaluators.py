@@ -10,6 +10,8 @@ Component definitions (all in [0, 1]) for :class:`DefaultEvaluator`:
     Fraction of the task's JS checks that passed. The denominator is
     ``max(len(task.checks), len(results))`` so checks the sandbox never reported count as
     failed. A task with no checks scores 1.0 (vacuously satisfied; ``details`` says so).
+    ``page:`` checks run in the generated code's own realm, so they count as not passed and are
+    listed under ``details["checks"]["not_authoritative"]``.
 ``visual``
     Mean of the sub-scores of ``task.visual`` evaluated on the screenshot artifact
     (non_blank, distinct colours, each dominant colour coverage, reference distance; each
@@ -34,6 +36,7 @@ from forge.contracts.errors import EvaluationError, ForgeError
 from forge.contracts.protocols import ArtifactStore, Evaluator, RewardFunction
 from forge.contracts.types import (ArtifactRef, Candidate, EvalResult, GenerativeTask,
                                    SandboxResult, VisualExpectation)
+from forge.sandbox import is_page_check
 
 from . import image as _image
 from .rewards import WeightedReward, clamp01
@@ -168,10 +171,13 @@ class DefaultEvaluator:
             details["checks"] = "no checks defined (vacuously satisfied)"
             return 1.0, True
         total = max(expected, len(results))
-        passed = sum(1 for r in results if r.passed)
+        forgeable = [r.expression[:200] for r in results if is_page_check(r.expression)]
+        passed = sum(1 for r in results if r.passed and not is_page_check(r.expression))
         failed = [r.expression[:200] for r in results if not r.passed]
         details["checks"] = {"passed": passed, "total": total, "failed": failed[:10],
                              "missing": max(0, expected - len(results))}
+        if forgeable:
+            details["checks"]["not_authoritative"] = forgeable[:10]
         return passed / total, passed == total
 
     def _visual(self, task: GenerativeTask, sb: Optional[SandboxResult],

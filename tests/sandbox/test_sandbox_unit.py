@@ -14,7 +14,7 @@ from forge.contracts.protocols import Sandbox
 from forge.contracts.registry import REGISTRY
 from forge.contracts.types import LimitedRunResult, ProcessLimits, SandboxRequest, SandboxResult
 from forge.sandbox import CSP, FakeSandbox, PlaywrightSandbox, build_harness, fake_png
-from forge.sandbox._harness import check_js, harness_config
+from forge.sandbox._harness import check_js, harness_config, seal_js, split_check
 from forge.sandbox._png import decode_png, encode_png
 
 
@@ -51,6 +51,18 @@ def test_harness_seed_wraps_to_uint32():
 def test_check_js_wraps_expression_on_own_lines():
     js = check_js("1 // trailing comment")
     assert "\n1 // trailing comment\n" in js
+
+
+def test_split_check_only_strips_a_leading_page_prefix():
+    assert split_check("page: window.x") == (" window.x", True)
+    assert split_check("  page:window.x") == ("window.x", True)
+    assert split_check("a ? page : 0") == ("a ? page : 0", False)
+
+
+def test_page_strings_reach_the_trusted_world_only_as_json():
+    js = seal_js(["');evil();//\u2028"], [], {"dialogs": 1})
+    assert json.loads(js[len("__forgeSeal("):-1])["errors"] == ["');evil();//\u2028"]
+    assert js.isascii()
 
 
 # ------------------------------------------------------------------ png

@@ -4,8 +4,8 @@ from forge.contracts.config import ForgeConfig
 from forge.contracts.errors import ValidationError
 from forge.contracts.protocols import Evaluator, RewardFunction
 from forge.contracts.registry import REGISTRY
-from forge.contracts.types import (ArtifactRef, Candidate, EvalResult, GenerativeTask,
-                                   VisualExpectation)
+from forge.contracts.types import (ArtifactRef, Candidate, CheckResult, EvalResult, GenerativeTask,
+                                   SandboxResult, VisualExpectation)
 from forge.evaluation import (CompositeEvaluator, DefaultEvaluator, GatedReward, WeightedReward,
                               encode_png)
 from forge.evaluation.rewards import DEFAULT_WEIGHTS
@@ -304,3 +304,12 @@ def test_composite_evaluator():
     assert r3.score == 1.0
     with pytest.raises(Exception):
         CompositeEvaluator([])
+
+
+def test_page_checks_never_count_as_passed():
+    """``page:`` answers come from the code under test: they must not buy reward or a pass."""
+    t = GenerativeTask(id="t", prompt="p", checks=["a", "page:window.ok"])
+    sb = SandboxResult(ok=True, checks=[CheckResult("a", True, True), CheckResult("page:window.ok", True, True)])
+    r = DefaultEvaluator().evaluate(t, Candidate(id="c", task_id="t", prompt="", sandbox=sb))
+    assert not r.passed and r.components["checks"] == 0.5
+    assert r.details["checks"]["not_authoritative"] == ["page:window.ok"]

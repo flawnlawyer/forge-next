@@ -25,7 +25,8 @@ from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
-from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, build_harness, check_js)
+from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, TRUSTED_WORLD_NAME,
+                                    build_harness, build_trusted_world, check_js, seal_js, split_check)
 
 CHROMIUM_ARGS = [
     "--disable-extensions",
@@ -82,6 +83,47 @@ class _Out:
     def send(self, obj: Dict[str, Any]) -> None:
         line = json.dumps(obj, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
         self._fh.write(line.encode("ascii"))
+
+
+class _TrustedWorld:
+    """Isolated JavaScript world of the harness page: same DOM, separate globals and prototypes.
+
+    Bound by ``uniqueContextId``: if the document is replaced, evaluation raises instead of reaching some
+    other context that happens to get the same numeric id. There is no fallback to the page's world.
+    """
+
+    def __init__(self, ctx: Any, page: Any, setup_js: str) -> None:
+        self._cdp = ctx.new_cdp_session(page)
+        unique: Dict[Any, Any] = {}
+        self._cdp.on("Runtime.executionContextCreated",
+                     lambda ev: unique.update({ev["context"]["id"]: ev["context"].get("uniqueId")}))
+        self._cdp.send("Runtime.enable")
+        frame = self._cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+        context_id = self._cdp.send("Page.createIsolatedWorld", {
+            "frameId": frame, "worldName": TRUSTED_WORLD_NAME})["executionContextId"]
+        self._cdp.send("Runtime.disable")        # only the id was needed; do not stream page events here
+        self._world = unique.get(context_id)
+        if not self._world:
+            raise SandboxError("cannot identify the isolated world for checks")
+        self.evaluate(setup_js)
+
+    def evaluate(self, js: str) -> Any:
+        return self._send(js, uniqueContextId=self._world)
+
+    def evaluate_in_page(self, js: str) -> Any:
+        """Evaluate in the generated code's realm; the result is UNTRUSTED data.
+
+        Unlike ``page.evaluate`` this serialises natively, so replaced page built-ins cannot break it.
+        """
+        return self._send(js, userGesture=True)
+
+    def _send(self, js: str, **kw: Any) -> Any:
+        res = self._cdp.send("Runtime.evaluate", dict(kw, expression=js, returnByValue=True))
+        exc = res.get("exceptionDetails")
+        if exc:
+            text = (exc.get("exception") or {}).get("description") or exc.get("text") or "evaluation failed"
+            raise SandboxError(_trunc(str(text).split("\n")[0], 300))
+        return (res.get("result") or {}).get("value")
 
 
 class Worker:
@@ -268,29 +310,22 @@ class Worker:
 
             page.set_content(harness, wait_until="load", timeout=remaining_ms())
             state["harness_loaded"] = True
-            ran = page.evaluate(RUN_USER_CODE_JS, req.code)
+            # created before the user code runs, so nothing in the page can influence it
+            trusted = _TrustedWorld(ctx, page, build_trusted_world(req))
+            ran = trusted.evaluate_in_page("(%s)(%s)" % (RUN_USER_CODE_JS, json.dumps(req.code)))
             if ran is not True:
                 raise SandboxError("harness runner unavailable")
             settle = max(0.0, min(float(req.settle_ms), remaining_ms(reserve=min(1.5, timeout_s * 0.3))))
             if settle > 0:
                 page.wait_for_timeout(settle)
 
+            seal_error = ""
             if not state["navigated"]:
-                for expr in list(req.checks):
-                    try:
-                        r = page.evaluate(check_js(str(expr)))
-                        if not isinstance(r, dict):
-                            r = {"ok": False, "error": "check returned a non-object"}
-                    except PWError as exc:
-                        r = {"ok": False, "error": _trunc(exc, 300)}
-                        if state["crashed"]:
-                            raise
-                    result["checks"].append({
-                        "expression": str(expr), "passed": bool(r.get("ok") and r.get("passed")),
-                        "value": _json_safe(r.get("value")), "error": None if r.get("ok") else _trunc(r.get("error"), 500)})
                 try:
-                    st = page.evaluate(READ_STATE_JS)
-                except PWError:
+                    st = trusted.evaluate_in_page("(%s)()" % READ_STATE_JS)
+                    if not isinstance(st, dict):
+                        raise SandboxError("harness state is not an object")
+                except (PWError, SandboxError):
                     if state["crashed"]:
                         raise
                     st = None
@@ -316,6 +351,34 @@ class Worker:
                     errs = st.get("errors")
                     if isinstance(errs, list):
                         result["dom_stats"]["inpage_errors"] = [_trunc(e, 300) for e in errs[:10]]
+                    try:
+                        trusted.evaluate(seal_js(
+                            [_trunc(e, 500) for e in errs[:MAX_ERRORS]] if isinstance(errs, list) else [],
+                            [_trunc(x, MAX_CONSOLE_LEN) for x in inpage[:MAX_CONSOLE]]
+                            if isinstance(inpage, list) else [],
+                            {str(k): v for k, v in stats.items() if isinstance(v, int)}))
+                    except SandboxError as exc:      # canvas gone or unreadable: no measurement, no pass
+                        seal_error = _trunc(exc, 300)
+                    except PWError:                  # the world died with its document
+                        if state["crashed"]:
+                            raise
+                        state["navigated"].append("harness lost")
+            if not state["navigated"]:
+                for expr in list(req.checks):
+                    js, in_page = split_check(str(expr))
+                    try:
+                        if seal_error and not in_page:
+                            raise SandboxError(seal_error)
+                        r = page.evaluate(check_js(js)) if in_page else trusted.evaluate(check_js(js))
+                        if not isinstance(r, dict):
+                            r = {"ok": False, "error": "check returned a non-object"}
+                    except (PWError, SandboxError) as exc:
+                        r = {"ok": False, "error": _trunc(exc, 300)}
+                        if state["crashed"]:
+                            raise
+                    result["checks"].append({
+                        "expression": str(expr), "passed": bool(r.get("ok") and r.get("passed")),
+                        "value": _json_safe(r.get("value")), "error": None if r.get("ok") else _trunc(r.get("error"), 500)})
             else:
                 for expr in list(req.checks):
                     result["checks"].append({"expression": str(expr), "passed": False, "value": None,
@@ -326,6 +389,16 @@ class Worker:
                                       clip={"x": 0, "y": 0, "width": int(req.width), "height": int(req.height)})
                 shot_b64 = base64.b64encode(png).decode("ascii")
 
+            if not state["navigated"]:
+                try:
+                    trusted.evaluate("true")
+                except (PWError, SandboxError):      # document replaced during the checks or the screenshot
+                    if state["crashed"]:
+                        raise
+                    state["navigated"].append("harness lost")
+            if state["navigated"]:                   # never keep a pass measured around a navigation
+                for c in result["checks"]:
+                    c.update(passed=False, error=c["error"] or "harness navigated away")
             if state["navigated"]:
                 result["error"] = SandboxViolation("generated code navigated the harness page away",
                                                    details={"urls": state["navigated"][:5]}).to_dict()

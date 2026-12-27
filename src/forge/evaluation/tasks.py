@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from forge.contracts.errors import NotFound, ValidationError
 from forge.contracts.types import GenerativeTask, VisualExpectation
+from forge.sandbox import is_page_check
 
 __all__ = ["BenchmarkSuite", "load_suite", "list_suites", "parse_suite", "suite_sha256",
            "SUITE_FORMAT"]
@@ -207,6 +208,8 @@ def _parse_task(rt: Any, i: int, defaults: Mapping[str, Any],
             errs.append("%s: check[%d] must be a non-empty string expression" % (where, j))
         elif len(c) > MAX_CHECK_CHARS:
             errs.append("%s: check[%d] too long" % (where, j))
+        elif is_page_check(c):
+            errs.append("%s: check[%d] uses 'page:', which the code under test can forge" % (where, j))
     if len(set(c for c in checks if isinstance(c, str))) != len(checks):
         errs.append("%s: duplicate checks" % where)
     width = rt.get("width", defaults.get("width", 512))

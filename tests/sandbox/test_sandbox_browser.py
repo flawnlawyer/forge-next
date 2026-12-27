@@ -83,7 +83,7 @@ def test_deterministic_random(browser_sandbox):
 def test_frozen_time(browser_sandbox):
     code = "window.__t = [Date.now(), new Date().getTime(), performance.now()];"
     r = run(browser_sandbox, code, frozen_time_ms=1_000_000.0,
-            checks=["__t[0] === 1000000", "__t[1] === 1000000", "__t[2] < 1"])
+            checks=["page:__t[0] === 1000000", "page:__t[1] === 1000000", "page:__t[2] < 1"])
     assert all(c.passed for c in r.checks), r.checks
 
 
@@ -91,7 +91,7 @@ def test_onload_handlers_are_invoked(browser_sandbox):
     code = ("window.onload = () => { window.__a = 1; };"
             "document.addEventListener('DOMContentLoaded', () => { window.__b = 2; });"
             "window.addEventListener('load', function () { window.__c = 3; });")
-    r = run(browser_sandbox, code, checks=["window.__a === 1", "window.__b === 2", "window.__c === 3"])
+    r = run(browser_sandbox, code, checks=["page:window.__a === 1", "page:window.__b === 2", "page:window.__c === 3"])
     assert all(c.passed for c in r.checks), r.checks
 
 
@@ -195,26 +195,28 @@ def test_forge_api_tamper_resistant(browser_sandbox):
     Array.prototype.slice = function () { return ['poisoned']; };
     """
     r = run(browser_sandbox, code, checks=[
+        "page:JSON.stringify(__forge.pixel(5, 5)) === '[0,255,0,255]'",      # the page's own copy is hardened too
+        "page:__forge.colorFraction('#00ff00') === 1",
         "JSON.stringify(__forge.pixel(5, 5)) === '[0,255,0,255]'",
         "__forge.colorFraction('#00ff00') === 1",
         "__forge.canvas === document.getElementById('forge-canvas')",
         "Object.isFrozen(__forge)",
         "Array.isArray(__forge.errors)",
     ])
-    assert [c.passed for c in r.checks] == [True] * 5, r.checks
+    assert [c.passed for c in r.checks] == [True] * 7, r.checks
 
 
 def test_let_redeclare_of_forge_fails(browser_sandbox):
     r = run(browser_sandbox, "let __forge = {pixel: () => [0,0,0,0]};",
-            checks=["typeof __forge.colorFraction === 'function'"])
-    assert r.checks[0].passed
+            checks=["typeof __forge.colorFraction === 'function'", "page:typeof __forge.colorFraction === 'function'"])
+    assert all(c.passed for c in r.checks)
     assert r.page_errors  # SyntaxError: already declared
 
 
 def test_script_close_tag_in_code(browser_sandbox):
     code = ("const s = '</script><script>window.__pwned = 1</script><!--';\n"
             "window.__len = s.length; // </script>\n")
-    r = run(browser_sandbox, code, checks=["window.__len === %d" % len("</script><script>window.__pwned = 1</script><!--"), "window.__pwned === undefined"])
+    r = run(browser_sandbox, code, checks=["page:window.__len === %d" % len("</script><script>window.__pwned = 1</script><!--"), "page:window.__pwned === undefined"])
     assert r.ok, r
     assert all(c.passed for c in r.checks), r.checks
 
@@ -231,7 +233,7 @@ def test_alert_spam_does_not_hang(browser_sandbox):
 def test_real_dialog_from_fresh_realm_dismissed(browser_sandbox):
     code = ("const f = document.createElement('iframe'); document.body.appendChild(f);"
             "f.contentWindow.alert('x'); window.__after = 1;")
-    r = run(browser_sandbox, code, checks=["window.__after === 1"])
+    r = run(browser_sandbox, code, checks=["page:window.__after === 1"])
     assert r.checks and r.checks[0].passed, r
 
 
