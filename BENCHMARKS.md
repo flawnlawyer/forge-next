@@ -96,6 +96,9 @@ gate component (default `executed`) is 0.
   averaged across tasks.
 - **Seeds:** each (task, repetition) has its own base seed, the same for every strategy
   (`config.seed_scheme = per-task-v1`; assignments in `config.seed_schedule`, seeds used in every row).
+  `config.seed_schedule.applied` is true only if the planned seed, the seed the provider sent and the recorded seed
+  were compared and agree for every candidate; see `verification` beside it and `seed_audit` in each row. It does not
+  prove that the model server used the seed.
   Results recorded before this scheme have no `seed_scheme`: all their tasks shared seeds, so tasks were
   less independent than the bootstrap and sign test assume. New runs do not repeat those seeds; use tag
   `v0.1.0rc1` to rerun them.

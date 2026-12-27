@@ -17,6 +17,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 from forge.contracts.errors import ModelError, ValidationError
 from forge.contracts.types import GenerationRequest, GenerationResult, ModelInfo
 
+from ._delivery import report_delivery
+
 Responses = Union[None, Sequence[str], Callable[[GenerationRequest], str]]
 
 COLORS = {
@@ -220,6 +222,7 @@ class ScriptedProvider:
         t0 = time.perf_counter()
         with self._lock:
             self.calls.append(request)
+        report_delivery(request.seed)
         text = self._text_for(request)
         finish = "stop"
         if request.max_tokens and approx_tokens(text) > request.max_tokens:

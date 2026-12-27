@@ -13,6 +13,7 @@ from forge.contracts.types import (ArtifactRef, Candidate, CheckResult, EvalResu
                                    ExperimentRecord, GenerationResult, GenerativeTask,
                                    PipelineRun, SandboxResult, StageRecord, TrialRecord)
 from forge.evaluation.image import encode_png
+from forge.models import report_delivery
 
 
 class MemArtifacts:
@@ -114,6 +115,7 @@ class FakeGenerator:
     def generate_candidate(self, task, *, seed=None, temperature=None, feedback=None,
                            prompt_variant=None, parent_id=None):
         self.calls.append((task.id, seed))
+        report_delivery(seed)              # it stands in for the model provider too
         reward, passed = self.outcome(task, seed)
         cid = "c-%s-%s-%d" % (task.id, seed, len(self.calls))
         return Candidate(

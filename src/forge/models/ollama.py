@@ -27,6 +27,7 @@ from forge.contracts.errors import (ConfigError, ModelError, ModelTimeout, Model
                                     ValidationError)
 from forge.contracts.types import GenerationRequest, GenerationResult, ModelInfo
 
+from ._delivery import FAILED, RECEIVED, SENDING, SENT, report_delivery
 from .catalog import estimate_memory, infer_capabilities
 
 log = logging.getLogger("forge.models.ollama")
@@ -121,6 +122,13 @@ def _redact_url(url: str) -> str:
     if parts.port:
         host = "%s:%d" % (host, parts.port)
     return urllib.parse.urlunsplit((parts.scheme, "***@" + host, parts.path, parts.query, parts.fragment))
+
+
+def _delivery_state(cause: Optional[BaseException]) -> str:
+    """How far a failed request got. urllib wraps errors in URLError only until the request is fully written."""
+    if isinstance(cause, urllib.error.HTTPError):       # a subclass of URLError: the server answered
+        return RECEIVED
+    return FAILED if isinstance(cause, urllib.error.URLError) else SENT
 
 
 class OllamaProvider:
@@ -361,7 +369,13 @@ class OllamaProvider:
                   request.model, len(request.prompt), len(request.system), len(request.images))
         t0 = time.perf_counter()
         deadline = t0 + timeout
-        resp = self._open("/api/generate", payload, timeout, request.model)
+        delivery = report_delivery(payload["options"].get("seed"), SENDING)     # from the body, not from the request
+        try:
+            resp = self._open("/api/generate", payload, timeout, request.model)
+        except (ModelError, ModelTimeout, ModelUnavailable) as exc:
+            delivery.update(_delivery_state(exc.__cause__))
+            raise
+        delivery.update(RECEIVED)
         parts: List[str] = []
         final: Optional[Dict[str, Any]] = None
         first_token_s: Optional[float] = None

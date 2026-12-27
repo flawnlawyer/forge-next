@@ -8,8 +8,10 @@ Integrity rules implemented here (see BENCHMARKS.md):
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -29,8 +31,11 @@ from forge.sandbox import check_timeout
 from . import stats
 from ._isolation import own_optimizer
 from ._manifest import RequestRecorder, build_manifest, plain
+from ._seeds import Journal, audit_trial, pending, verification
 from .tasks import BenchmarkSuite
 from .tracking import ExperimentTracker, capture_environment, capture_hardware
+
+log = logging.getLogger(__name__)
 
 __all__ = ["run_suite", "trial_seed", "compare_experiments", "render_markdown", "RESULTS_SCHEMA",
            "summarize_trials"]
@@ -79,7 +84,8 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
                    n_candidates: int, seed: Optional[int],
                    error: Optional[Dict[str, Any]] = None,
                    candidate_seeds: Sequence[Optional[int]] = (), *, index: int = 0,
-                   requests: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+                   requests: Sequence[Mapping[str, Any]] = (),
+                   seed_audit: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     m: Dict[str, Any] = OrderedDict()
     ev = cand.evaluation if cand is not None else None
     m["reward"] = float(ev.score) if ev is not None else 0.0
@@ -97,6 +103,7 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
     m["candidates"] = n_candidates
     # Noted before each call, so present even if the trial crashed: "candidates" counts what came back.
     m["candidate_requests"] = [dict(r) for r in requests]
+    m["seed_audit"] = seed_audit         # planned, delivered and recorded seed of every candidate
     m["trial_index"] = index             # position in execution order
     m["wall_s"] = round(wall_s, 6)
     stages: Dict[str, float] = {}
@@ -414,7 +421,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                        "seed_schedule": {
                            "base_seeds": schedule,      # task id -> base seed per repetition
                            "derivation": derivation,
-                           "applied": seeds_paired,
+                           "applied": False,            # true only after every candidate of every trial was verified
+                           "verification": pending(),
                            "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed",
                            "bootstrap_seed": BOOTSTRAP_SEED}})
     tracker = ExperimentTracker(store)
@@ -442,6 +450,21 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     status = "completed"
     observed: List[Tuple[str, str]] = []
     done = 0
+    audits: List[Dict[str, Any]] = []    # per started trial: were the planned seeds delivered and recorded?
+    width = budget if optimizer else 1
+    journal = Journal(path[:-5] + ".journal.jsonl" if path else None, {"experiment_id": exp.id, "name": name})
+
+    def verify_seeds() -> List[str]:
+        """Settle ``seed_schedule``; returns the limitation to add if the seeds are not verified."""
+        result = verification(audits, total, done)
+        exp.config["seed_schedule"].update(applied=result["status"] == "verified", verification=result)
+        if result["status"] == "verified":
+            return []
+        text = "Seeds are not verified for this run (config.seed_schedule.verification): %s." % (
+            "%d problem(s), first: %s" % (result["problem_count"], result["problems"][0]["reason"])
+            if result["problems"] else "%d of %d trials finished, %d cut short" % (done, total, result["trials_cut_short"]))
+        log.warning("%s: %s", exp.id, text)
+        return [text]
     current: Dict[str, Any] = {}         # the trial in progress; kept in the summary if the run stops inside it
     try:
         for rep in range(repetitions):
@@ -456,37 +479,51 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 n_cands = 0
                 cand_seeds: List[Optional[int]] = []
                 run_id = None
-                calls = RequestRecorder(generator)
+                returned: Optional[List[Candidate]] = None       # None: the strategy gave nothing back
+                stopped = False
+                where = {"task_id": task.id, "repetition": rep}
+                calls = RequestRecorder(generator, functools.partial(journal.write, **where))
+                journal.write("trial", planned=[seed + i for i in range(width)], **where)
                 current = {"task_id": task.id, "repetition": rep, "repetition_seed": seed,
                            "candidate_requests": calls.requests}
                 arms = None
                 try:
-                    if optimizer is not None:
-                        run_id = new_id("run-")
-                        # Trials must be independent samples (review M1): give the optimizer a seed
-                        # per (task, repetition). Before this fix every repetition of SingleShot used
-                        # seed 0, so repetitions were identical by construction.
-                        if seed_attr:
-                            setattr(optimizer, seed_attr, seed)
-                        run = optimizer.optimize(task, calls, budget=budget, run_id=run_id, sink=sink)
-                        arms = run.config.get("arm_stats") if isinstance(run.config, dict) else None
-                        n_cands = len(run.candidates)
-                        cand_seeds = [c.seed for c in run.candidates]
-                        cand = _best_candidate(run)
-                        if store is not None:
-                            store.put_run(run)
-                    else:
-                        cand = calls.generate_candidate(task, seed=seed)
-                        n_cands = 1
-                        cand_seeds = [cand.seed]
+                    with calls.observe_unplanned():
+                        if optimizer is not None:
+                            run_id = new_id("run-")
+                            # Trials must be independent samples (review M1): give the optimizer a seed
+                            # per (task, repetition). Before this fix every repetition of SingleShot used
+                            # seed 0, so repetitions were identical by construction.
+                            if seed_attr:
+                                setattr(optimizer, seed_attr, seed)
+                            run = optimizer.optimize(task, calls, budget=budget, run_id=run_id, sink=sink)
+                            arms = run.config.get("arm_stats") if isinstance(run.config, dict) else None
+                            n_cands = len(run.candidates)
+                            cand_seeds = [c.seed for c in run.candidates]
+                            returned = list(run.candidates)
+                            stopped = isinstance(run.config, dict) and run.config.get("cancelled") is True
+                            cand = _best_candidate(run)
+                            if store is not None:
+                                store.put_run(run)
+                        else:
+                            cand = calls.generate_candidate(task, seed=seed)
+                            n_cands = 1
+                            cand_seeds = [cand.seed]
+                            returned = [cand]
                 except JobCancelled:
                     status = "cancelled"
                     break
                 except Exception as exc:
                     error = _err(exc)
+                finally:                  # also when the run stops here, so that this trial can be audited
+                    audit = audit_trial(calls, seed, width, returned, stopped)
+                    audits.append({"task_id": task.id, "repetition": rep, "seed_audit": audit})
+                    current["seed_audit"] = audit
                 wall = time.perf_counter() - t0
+                if returned is None:      # nothing came back: say which seeds were used, not that there were none
+                    cand_seeds = [c["recorded"] for c in audit["candidates"]]
                 metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds,
-                                         index=done, requests=calls.requests)
+                                         index=done, requests=calls.requests, seed_audit=audit)
                 if arms is not None:
                     metrics["arm_stats_after"] = plain(arms)
                 if metrics["provider"] == "scripted" and \
@@ -497,6 +534,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                               candidate_id=cand.id if cand is not None else None, run_id=run_id)
                 done += 1
                 current = {}
+                journal.write("row", metrics=metrics, run_id=run_id, **where)
                 _emit(sink, "benchmark.trial", {"experiment_id": exp.id, "task_id": task.id,
                                                 "repetition": rep, "reward": metrics["reward"],
                                                 "passed": metrics["passed"], "done": done,
@@ -504,12 +542,18 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
             if status == "cancelled":
                 break
     except BaseException:
-        tracker.finish({"n_trials": done, "interrupted_trial": plain(current) or None}, status="failed")
-        if path:
-            try:
-                save(initial_model)
-            except OSError:           # the original error matters more, and the "running" file is still there
-                pass
+        stored = False
+        try:
+            tracker.finish({"n_trials": done, "interrupted_trial": plain(current) or None}, status="failed",
+                           limitations=verify_seeds())
+            if path:
+                try:
+                    save(initial_model)
+                    stored = True
+                except OSError:       # the original error matters more, and the "running" file is still there
+                    pass
+        finally:
+            journal.close(remove=stored)
         raise
 
     rows = [t.to_dict() for t in tracker.trials]
@@ -519,7 +563,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if current:
         summary["interrupted_trial"] = plain(current)
     summary["is_simulated"] = bool(sim_reasons)
-    final_limits: List[str] = []
+    final_limits: List[str] = verify_seeds()
     if status == "cancelled":
         final_limits.append("Cancelled after %d of %d trials; the summary covers completed "
                             "trials only." % (done, total))
@@ -530,9 +574,17 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     exp.config["model_config"] = model_cfg
     if path:
         summary["results_file"] = path
-    exp = tracker.finish(summary, status=status, limitations=final_limits)
+    if journal.error:
+        final_limits.append("The benchmark journal could not be written: %s." % journal.error)
+    stored = False
+    try:
+        exp = tracker.finish(summary, status=status, limitations=final_limits)
+        if path:
+            save(model_cfg)
+            stored = True
+    finally:
+        journal.close(remove=stored)      # if saving failed, the journal is the only file with the rows
     if path:
-        save(model_cfg)
         md_path = path[:-5] + ".md"
         with open(md_path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(render_markdown(exp, tracker.trials))

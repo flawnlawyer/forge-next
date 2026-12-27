@@ -1,4 +1,5 @@
 """Real-Chromium sandbox tests. One shared sandbox (session fixture) = one Chromium at a time."""
+import json
 import os
 import sys
 import signal
@@ -69,6 +70,30 @@ def test_blank_canvas_is_white(browser_sandbox, session_artifacts):
     assert r.ok and r.checks[0].passed
     _, px = colors(session_artifacts.read_bytes(r.screenshot.id))
     assert px == {b"\xff\xff\xff"}
+
+
+def _mulberry32(a, n):
+    out, m = [], 0xFFFFFFFF
+    for _ in range(n):
+        a = (a + 0x6D2B79F5) & m
+        t = ((a ^ (a >> 15)) * (a | 1)) & m
+        t = ((t + (((t ^ (t >> 7)) * (t | 61)) & m)) & m) ^ t
+        out.append((t ^ (t >> 14)) / 4294967296)
+    return out
+
+
+@pytest.mark.parametrize("seed", [0, 42, 2 ** 32 + 5, 1023958186])
+def test_random_streams_follow_the_recorded_derivation(browser_sandbox, seed):
+    """The manifest names how Math.random and crypto derive from the sandbox seed; computed here independently."""
+    rule = browser_sandbox.effective_config()["random_seeding"]
+    assert rule == {"Math.random": "mulberry32(seed mod 2**32)", "crypto": "mulberry32((seed mod 2**32) xor 0x9E3779B9)"}
+    r = run(browser_sandbox, "console.log(JSON.stringify([Math.random(), Math.random()]));"
+            "console.log(JSON.stringify(Array.from(crypto.getRandomValues(new Uint8Array(4)))));", seed=seed)
+    text = "\n".join(str(line) for line in r.console)
+    low = seed % 2 ** 32
+    assert json.dumps(_mulberry32(low, 2), separators=(",", ":")) in text, text
+    assert json.dumps([int(x * 256) for x in _mulberry32(low ^ 0x9E3779B9, 4)], separators=(",", ":")) in text, text
+    assert r.screenshot.meta["seed"] == seed
 
 
 def test_deterministic_random(browser_sandbox):

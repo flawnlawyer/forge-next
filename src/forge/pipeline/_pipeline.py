@@ -230,17 +230,18 @@ class GenerationPipeline:
 
     def _stage_sandbox(self, cand: Candidate, task: GenerativeTask, record: StageRecord) -> Dict[str, Any]:
         timeouts = self._timeouts(task)
-        record.output = {"timeouts": timeouts}
+        req = self._sandbox_request(cand.code, task, cand.seed)
+        record.output = {"timeouts": timeouts, "seed": req.seed}
         ticket = self._admit(ResourceRequest(memory_bytes=_BROWSER_MEMORY_BYTES, cpu_cores=1.0,
                                              expected_wall_s=timeouts["effective_s"], tag="browser"))
         try:
-            res = self.sandbox.execute(self._sandbox_request(cand.code, task, cand.seed))
+            res = self.sandbox.execute(req)
         finally:
             self._release(ticket)
         cand.sandbox = res
         if res.screenshot is not None:
             record.artifacts.append(res.screenshot.id)
-        out = {"timeouts": timeouts, "ok": res.ok, "timed_out": res.timed_out, "duration_s": res.duration_s,
+        out = {"timeouts": timeouts, "seed": req.seed, "ok": res.ok, "timed_out": res.timed_out, "duration_s": res.duration_s,
                "checks_passed": sum(1 for c in res.checks if c.passed and not is_page_check(c.expression)),
                "checks_total": len(res.checks),
                "checks_not_authoritative": sum(1 for c in res.checks if is_page_check(c.expression)),

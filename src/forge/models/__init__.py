@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from forge.contracts.registry import REGISTRY
 
+from ._delivery import observe_deliveries, report_delivery
 from .bench import measure_inference
 from .catalog import (CATALOG, RECOMMENDED_CODE_MODEL, catalog_entry, estimate_memory,
                       infer_capabilities, select_model)
@@ -26,4 +27,5 @@ REGISTRY.register("provider", "scripted", _scripted_factory, replace=True)
 
 __all__ = ["OllamaProvider", "ScriptedProvider", "ModelManager", "CATALOG",
            "RECOMMENDED_CODE_MODEL", "catalog_entry", "estimate_memory", "select_model",
-           "infer_capabilities", "measure_inference", "describe_image", "demo_program"]
+           "infer_capabilities", "measure_inference", "describe_image", "demo_program",
+           "report_delivery", "observe_deliveries"]

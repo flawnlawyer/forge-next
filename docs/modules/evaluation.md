@@ -62,6 +62,26 @@ named by `config.pipeline.reward`.
     `seed` (scored candidate, `null` if unknown), `candidate_seeds` (all samples) and `sandbox_seed`
     (`Math.random`, equal to the candidate's seed in the pipeline). The bootstrap seed is fixed at 0;
     a bandit's `seed` drives only its arm choice.
+  - *Verified:* `config.seed_schedule.applied` is `false` until the run ends. It becomes `true` only if every planned
+    trial finished and, for every candidate, three facts exist and are equal (`metrics.seed_audit`, `_seeds.py`):
+    `planned` (base seed + position of the call), `delivered` (reported by the provider from the request it sends,
+    once per attempt) and `recorded` (the seed on the candidate in the row).
+    - Each candidate is `verified`, `mismatch`, `missing` or `unverifiable`, with a reason.
+      `config.seed_schedule.verification` has the counts and the first 20 problems. Nothing is corrected, no trial is
+      stopped and no score changes; the run gets a limitation and a log warning.
+    - Delivery states: `received` (the server answered), `sent` (request written completely, no answer, for example a
+      timeout), `failed` (not sent completely), `sending` (interrupted). Only the first two count as delivered.
+    - A crashed trial keeps its audit; `recorded` then comes from the returned candidate or the request noted before the
+      call (`recorded_from`). A trial cut short by a cancellation makes the run `incomplete`.
+    - Sandbox seeds are separate (`given`, `recorded` per candidate) and do not decide `applied`. How `Math.random` and
+      `crypto` derive from them is in `config.manifest.effective.sandbox.random_seeding`.
+  - *Killed runs:* `<results file>.journal.jsonl` gets one line per trial, model call, delivery and finished row as it
+    happens. It is removed once the results file holds everything, so a leftover journal marks a run that did not
+    get that far. Lines survive the end of the process, not necessarily a power failure.
+  - *Limits of verification:* it shows what was sent to the model server, not that the server used it. Providers must
+    call `forge.models.report_delivery`; without it nothing is verified. A false report is not detected. Reports from a
+    thread the generator starts itself are not seen, and an evaluator that calls a model through a reporting provider
+    counts as an extra attempt. Runs without `verification` predate this: their `applied` was not checked.
   - *Limits:* the same config gives the same seeds, not necessarily the same model output. That also
     depends on the model digest, Ollama and llama.cpp versions, thread count and hardware.
 - **Each benchmark owns its optimizer.** `run_suite` never runs the `optimizer` it is given. It works on a new

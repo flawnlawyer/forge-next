@@ -88,6 +88,8 @@ class ModelManager:      def __init__(self, provider: ModelProvider, *, admissio
 def estimate_memory(info: ModelInfo, context_tokens: int = 4096) -> int
 def select_model(models: list[ModelInfo], *, available_bytes: int, capability: str = "code") -> ModelInfo | None
 CATALOG: list[ModelInfo]                                   # known CPU-friendly models; values marked approximate
+def report_delivery(seed, state="received") -> Delivery    # providers: once per attempt, with the seed in the request
+def observe_deliveries(callback) -> ContextManager         # hears the reports made in the current context
 ```
 
 ## forge.sandbox (A4)

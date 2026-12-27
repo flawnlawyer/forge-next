@@ -408,7 +408,9 @@ class PlaywrightSandbox:
                 "timeout_s": c.timeout_s, "headless": c.headless, "reuse_browser": c.reuse_browser, "max_code_bytes": c.max_code_bytes,
                 "worker_limits": self._worker_limits(c.worker_limits).to_dict(), "timeout_grace_s": GRACE_S,
                 "max_task_timeout_s": self._max_timeout_s(c.worker_limits),
-                "max_requests_per_worker": MAX_REQUESTS_PER_WORKER}
+                "max_requests_per_worker": MAX_REQUESTS_PER_WORKER,
+                "random_seeding": {"Math.random": "mulberry32(seed mod 2**32)",      # as in _harness
+                                   "crypto": "mulberry32((seed mod 2**32) xor 0x9E3779B9)"}}
 
     # ------------------------------------------------------------ availability
     def available(self) -> bool:

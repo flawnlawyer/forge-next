@@ -19,9 +19,10 @@ import math
 import os
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from forge.contracts.types import GenerativeTask, ModelInfo
+from forge.models._delivery import Delivery, observe_deliveries
 
 from ._isolation import _scan
 
@@ -303,11 +304,24 @@ def build_manifest(*, generator: Any, optimizer: Any, seed_attr: Optional[str], 
 
 
 class RequestRecorder:
-    """Generator that notes what the strategy asked for before each call, so a crash cannot erase it."""
+    """Generator that notes what the strategy asked for before each call, so a crash cannot erase it.
 
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
+    ``calls`` runs parallel to ``requests``: what the provider reported to have sent, and the candidate that came
+    back. ``unplanned`` holds reports made outside any of these calls. ``note(event, **data)`` hears all of it live."""
+
+    def __init__(self, inner: Any, note: Callable[..., None] = lambda event, **data: None) -> None:
+        self._inner, self._note = inner, note
         self.requests: List[Dict[str, Any]] = []
+        self.calls: List[Dict[str, Any]] = []
+        self.unplanned: List[Delivery] = []
+
+    def observe_unplanned(self) -> Any:
+        return observe_deliveries(lambda d: self._delivered(self.unplanned, None, d))
+
+    def _delivered(self, into: List[Delivery], index: Optional[int], delivery: Delivery) -> None:
+        if not any(d is delivery for d in into):
+            into.append(delivery)
+        self._note("delivery", index=index, seed=delivery.seed, state=delivery.state)
 
     def __getattr__(self, item: str) -> Any:
         return getattr(self._inner, item)
@@ -317,12 +331,18 @@ class RequestRecorder:
                                  "prompt_variant": kw.get("prompt_variant"), "feedback_chars": len(kw.get("feedback") or ""),
                                  "outcome": "not finished", "reward": None,
                                  "effective": unknown("the generator did not report what it sent")}
+        call: Dict[str, Any] = {"delivered": [], "candidate": None}
+        index = len(self.requests)
         self.requests.append(entry)
+        self.calls.append(call)
+        self._note("call", index=index, seed=entry["seed"])
         try:
-            cand = self._inner.generate_candidate(task, *args, **kw)
+            with observe_deliveries(lambda d: self._delivered(call["delivered"], index, d)):
+                cand = self._inner.generate_candidate(task, *args, **kw)
         except BaseException as exc:
             entry["outcome"] = "raised " + type(exc).__name__
             raise
+        call["candidate"] = cand
         entry["outcome"] = "returned"
         entry["reward"] = plain(getattr(cand, "reward", None))
         for stage in getattr(cand, "stages", None) or []:

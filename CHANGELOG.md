@@ -71,6 +71,11 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   of every component, bandit initial state, task order, planned seeds, commit and environment, with undeterminable
   values marked unknown. Rows gain `candidate_requests`, `trial_index` and `arm_stats_after`; results files now
   exist from the start with status `running`. Scoring is unchanged and older results stay readable.
+- **Benchmarks: seeds are verified, not assumed.** `config.seed_schedule.applied` was true whenever the optimizer had a
+  seed attribute, even if it ignored it. It now requires planned, delivered (reported by the provider at the moment
+  of sending) and recorded seeds to agree for every candidate of a finished run. Rows gain `seed_audit`; crashed
+  trials keep their seeds in `candidate_seeds`; a killed run leaves a journal. Mismatches are reported, never
+  repaired, and scoring is unchanged. Custom providers must call `forge.models.report_delivery` to be verifiable.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 
