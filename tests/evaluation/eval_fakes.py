@@ -133,10 +133,11 @@ class FakeOptimizer:
 
     def __init__(self):
         self.calls = []
+        self.seed = 0          # set per trial by run_suite
 
     def optimize(self, task, generator, *, budget, run_id, sink=None):
         self.calls.append((task.id, budget, run_id))
-        cands = [generator.generate_candidate(task, seed=i) for i in range(budget)]
+        cands = [generator.generate_candidate(task, seed=self.seed + i) for i in range(budget)]
         best = max(cands, key=lambda c: c.reward)
         return PipelineRun(id=run_id, task=task, candidates=cands, best_id=best.id,
                            strategy=self.name)

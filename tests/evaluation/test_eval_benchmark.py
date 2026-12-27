@@ -6,7 +6,7 @@ import pytest
 from forge.contracts.errors import JobCancelled, ModelTimeout, ValidationError
 from forge.contracts.types import ExperimentRecord, HardwareProfile, ModelInfo, TrialRecord
 from forge.evaluation import (ExperimentTracker, capture_environment, compare_experiments,
-                              load_suite, render_markdown, run_suite)
+                              load_suite, render_markdown, run_suite, trial_seed)
 from forge.evaluation import benchmark as bm
 from forge.evaluation import tracking
 from forge.evaluation.tasks import parse_suite
@@ -29,8 +29,14 @@ def tiny_suite(n=4):
                         "references": {}})
 
 
+def seed_offset(task_id, seed):
+    """repetition + sample index encoded in a runner seed (tests need a parity to alternate on)."""
+    return next(r + seed - trial_seed(task_id, r) for r in range(8) if 0 <= seed - trial_seed(task_id, r) < 8)
+
+
 def outcome_by_seed(task, seed):
     i = int(task.id[1:])
+    seed = seed_offset(task.id, seed)
     passed = (i + seed) % 2 == 0
     return (1.0 if passed else 0.25), passed
 
@@ -103,11 +109,12 @@ def test_run_suite_writes_complete_results_file(tmp_path):
     assert exp.status == "completed"
     assert exp.is_simulated
     assert len(gen.calls) == 12
-    assert [s for _, s in gen.calls[:4]] == [0, 0, 0, 0]       # seed = repetition
+    assert len({s for _, s in gen.calls}) == 12                # no seed is shared by tasks or repetitions
+    assert exp.config["seed_scheme"] == "per-task-v1"
     assert len(store.trials) == 12
     assert store.experiments[exp.id].status == "completed"
     s = exp.summary
-    # per task mean: t0 (seeds 0,1,2): pass,fail,pass -> (1+.25+1)/3=.75 ; t1: .5 ; t2: .75 ; t3: .5
+    # per task mean: t0 (repetitions 0,1,2): pass,fail,pass -> (1+.25+1)/3=.75 ; t1: .5 ; t2: .75 ; t3: .5
     assert s["mean_reward"] == pytest.approx(0.625)
     assert s["pass_rate"] == pytest.approx((2 / 3 + 1 / 3 + 2 / 3 + 1 / 3) / 4)
     assert s["pass_at_k"]["1"] == pytest.approx(0.5)
@@ -213,7 +220,7 @@ def test_run_with_optimizer_records_runs():
                     hardware=HW, store=st)
     assert len(opt.calls) == 4 and all(b == 2 for _, b, _ in opt.calls)
     assert len(st.runs) == 4
-    # best of seeds {0,1} always contains a pass
+    # best of two consecutive seeds always contains a pass
     assert exp.summary["mean_reward"] == 1.0
     assert all(t.metrics["candidates"] == 2 and t.run_id for t in st.trials)
     assert exp.config["optimizer"] == "fake_best_of"
@@ -301,10 +308,111 @@ def test_repetitions_with_optimizer_use_distinct_seeds_regression_m1(tmp_path):
     opt = SingleShot()
     exp = run_suite(gen, tiny_suite(2), optimizer=opt, repetitions=3, name="seeds",
                     results_dir=str(tmp_path))
-    seeds_sent = sorted({s for _, s in gen.calls})
-    assert seeds_sent == [0, 1, 2], gen.calls
+    assert [s for _, s in gen.calls] == [trial_seed(t, r) for r in range(3) for t in ("t0", "t1")]
+    assert len({s for _, s in gen.calls}) == 6
     assert opt.seed == 0, "optimizer seed must be restored after the run"
     import glob
     import json
     rows = json.load(open(glob.glob(str(tmp_path / "*.json"))[0], encoding="utf-8"))["rows"]
-    assert all(r["metrics"]["seed"] == r["metrics"]["repetition_seed"] == r["repetition"] for r in rows)
+    assert all(r["metrics"]["seed"] == r["metrics"]["repetition_seed"] == trial_seed(r["task_id"], r["repetition"])
+               for r in rows)
+
+
+def test_trial_seeds_are_unique_and_stable():
+    """Regression: one seed for all tasks made failures cluster by seed."""
+    from forge.evaluation import load_suite
+    ids = {t.id for n in ("canvas-basic", "smoke") for t in load_suite(n).tasks}
+    used = [trial_seed(t, r) + i for t in ids for r in range(10) for i in range(16)]
+    assert len(set(used)) == len(used) and 0 <= min(used) and max(used) < 2 ** 31
+    assert trial_seed("bar-chart", 0) == 72411019               # stable across processes and versions
+
+
+@pytest.mark.parametrize("task_id,rep", [("", 0), (None, 0), ("t", -1), ("t", True), ("t", 1.0), ("t", None)])
+def test_trial_seed_rejects_invalid_input(task_id, rep):
+    with pytest.raises(ValidationError):
+        trial_seed(task_id, rep)
+
+
+def test_colliding_seed_plan_is_refused(monkeypatch):
+    monkeypatch.setattr(bm, "trial_seed", lambda t, r: 100 + 3 * int(t[1:]) + 50 * r)
+    gen = FakeGenerator(lambda task, seed: (0.5, False))
+    run_suite(gen, tiny_suite(2), hardware=HW)                                   # width 1: no overlap
+    run_suite(gen, tiny_suite(2), optimizer=FakeOptimizer(), budget=3, hardware=HW)
+    n = len(gen.calls)
+    with pytest.raises(ValidationError):                                         # 100..103 and 103..106
+        run_suite(gen, tiny_suite(2), optimizer=FakeOptimizer(), budget=4, hardware=HW)
+    assert len(gen.calls) == n                                                   # refused before any work
+
+
+def _first_seeds(optimizers, suite, reps=2, budget=3):
+    out = {}
+    for opt in optimizers:
+        gen = FakeGenerator(lambda task, seed: (0.5, False))
+        st = MemStore()
+        run_suite(gen, suite, optimizer=opt, budget=budget if opt else 1, repetitions=reps, hardware=HW, store=st)
+        out[getattr(opt, "name", "none")] = {(t.task_id, t.repetition): t.metrics["candidate_seeds"][0] for t in st.trials}
+        for t in st.trials:
+            base = t.metrics["repetition_seed"]
+            assert t.metrics["candidate_seeds"] == [base + i for i in range(t.metrics["candidates"])]
+            assert t.metrics["seed"] in t.metrics["candidate_seeds"]
+        assert [s for t in st.trials for s in t.metrics["candidate_seeds"]] == [s for _, s in gen.calls]
+    return out
+
+
+def test_strategies_are_seed_paired_whatever_the_order():
+    from dataclasses import replace
+    from forge.optimize import BestOfN, IterativeRefinement, PromptBandit, SingleShot
+    make = lambda: [None, SingleShot(), BestOfN(threshold=2.0), IterativeRefinement(threshold=2.0, patience=9),
+                    PromptBandit(threshold=2.0)]
+    suite = tiny_suite(3)
+    a = _first_seeds(make(), suite)
+    assert len(a) == 5 and all(v == a["none"] for v in a.values())               # paired
+    assert len(set(a["none"].values())) == 6                                     # distinct per trial
+    assert _first_seeds(make()[::-1], suite) == a                                # strategy order
+    shared = make()
+    _first_seeds(shared, suite)
+    assert _first_seeds(shared, suite) == a                                      # reused optimizer objects
+    assert _first_seeds(make(), replace(suite, tasks=suite.tasks[::-1])) == a    # task order
+    assert _first_seeds([None], replace(suite, tasks=suite.tasks[1:]))["none"].items() <= a["none"].items()
+
+
+def test_seed_metadata_is_complete_and_stable(tmp_path):
+    def once():
+        st = MemStore()
+        e = run_suite(FakeGenerator(outcome_by_seed), tiny_suite(), repetitions=2, hardware=HW, store=st,
+                      results_dir=str(tmp_path))
+        return e, st
+    (a, sa), (b, _) = once(), once()
+    assert a.config == b.config
+    plan = a.config["seed_schedule"]
+    assert plan["applied"] is True and plan["bootstrap_seed"] == 0
+    assert all(t.metrics["repetition_seed"] == plan["base_seeds"][t.task_id][t.repetition] for t in sa.trials)
+    saved = json.loads(open(a.summary["results_file"], encoding="utf-8").read())
+    assert json.dumps(plan) in json.dumps(saved)                                 # on disk too
+
+
+def test_unknown_and_unpaired_seeds_are_not_invented():
+    class NoSeed:
+        name = "noseed"
+
+        def optimize(self, task, generator, *, budget, run_id, sink=None):
+            from forge.contracts.types import PipelineRun
+            c = generator.generate_candidate(task, seed=None)
+            c.seed = None
+            return PipelineRun(id=run_id, task=task, candidates=[c], best_id=c.id, strategy=self.name)
+
+    st = MemStore()
+    e = run_suite(FakeGenerator(lambda task, seed: (0.5, False)), tiny_suite(2), optimizer=NoSeed(), hardware=HW, store=st)
+    assert e.config["seed_schedule"]["applied"] is False
+    assert any("not seed-paired" in x for x in e.limitations)
+    assert len(st.trials) == 2 and all(t.metrics["seed"] is None and t.metrics["candidate_seeds"] == [None] for t in st.trials)
+
+
+def test_compare_warns_when_seed_schemes_differ():
+    st = MemStore()
+    a = run_suite(FakeGenerator(outcome_by_seed), tiny_suite(), hardware=HW, store=st)
+    b = run_suite(FakeGenerator(outcome_by_seed), tiny_suite(), hardware=HW)
+    rows = [t for t in st.trials if t.experiment_id == a.id]
+    assert not any("seed scheme" in w for w in compare_experiments(a, b, rows, rows)["warnings"])
+    del a.config["seed_scheme"]                                # as in files recorded before the fix
+    assert any("seed scheme" in w for w in compare_experiments(a, b, rows, rows)["warnings"])

@@ -8,6 +8,7 @@ Integrity rules implemented here (see BENCHMARKS.md):
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -27,7 +28,7 @@ from . import stats
 from .tasks import BenchmarkSuite
 from .tracking import ExperimentTracker, capture_environment, capture_hardware
 
-__all__ = ["run_suite", "compare_experiments", "render_markdown", "RESULTS_SCHEMA",
+__all__ = ["run_suite", "trial_seed", "compare_experiments", "render_markdown", "RESULTS_SCHEMA",
            "summarize_trials"]
 
 RESULTS_SCHEMA = "forge.benchmark.results/1"
@@ -72,7 +73,8 @@ def _best_candidate(run: PipelineRun) -> Optional[Candidate]:
 
 def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: float,
                    n_candidates: int, seed: Optional[int],
-                   error: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   error: Optional[Dict[str, Any]] = None,
+                   candidate_seeds: Sequence[Optional[int]] = ()) -> Dict[str, Any]:
     m: Dict[str, Any] = OrderedDict()
     ev = cand.evaluation if cand is not None else None
     m["reward"] = float(ev.score) if ev is not None else 0.0
@@ -80,9 +82,13 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
     m["components"] = dict(ev.components) if ev is not None else {}
     m["category"] = task.category
     m["task_weight"] = task.weight
-    # record the seed ACTUALLY used for the selected candidate (review M1), not the repetition index
+    # repetition_seed: base seed the runner assigned. seed: sampling seed ACTUALLY used by the scored
+    # candidate (review M1), None if unknown. sandbox_seed: Math.random seed, as recorded by the sandbox.
     m["repetition_seed"] = seed
-    m["seed"] = cand.seed if (cand is not None and cand.seed is not None) else seed
+    m["seed"] = cand.seed if cand is not None else None
+    m["candidate_seeds"] = list(candidate_seeds)
+    shot = cand.sandbox.screenshot if cand is not None and cand.sandbox is not None else None
+    m["sandbox_seed"] = shot.meta.get("seed") if shot is not None else None
     m["candidates"] = n_candidates
     m["wall_s"] = round(wall_s, 6)
     stages: Dict[str, float] = {}
@@ -229,6 +235,38 @@ def _model_config(model_info: Optional[ModelInfo], config: Mapping[str, Any],
 
 
 # ------------------------------------------------------------------ runner
+SEED_SCHEME = "per-task-v1"
+_MAX_SEED_WIDTH = 2 ** 16              # samples per trial; base seeds leave room for base_seed + i < 2**31
+_SEED_SPAN = 2 ** 31 - _MAX_SEED_WIDTH
+
+
+def trial_seed(task_id: str, repetition: int) -> int:
+    """Base sampling seed of one trial: distinct per (task, repetition), the same for every strategy.
+
+    One seed shared by all tasks makes the model repeat one coding style, and its bugs, across the suite,
+    so tasks are not the independent units that the task bootstrap and the sign test assume.
+    """
+    if not isinstance(task_id, str) or not task_id:
+        raise ValidationError("task_id must be a non-empty string")
+    if isinstance(repetition, bool) or not isinstance(repetition, int) or repetition < 0:
+        raise ValidationError("repetition must be an integer >= 0")
+    h = hashlib.sha256(("forge-trial|%s|%d" % (task_id, repetition)).encode("utf-8")).hexdigest()
+    return int(h[:16], 16) % _SEED_SPAN
+
+
+def _seed_schedule(task_ids: Sequence[str], repetitions: int, width: int) -> Dict[str, List[int]]:
+    """Base seeds per task. Refuses a plan in which two trials could draw the same ``base + i`` (i < width)."""
+    if width > _MAX_SEED_WIDTH:
+        raise ValidationError("budget must be <= %d" % _MAX_SEED_WIDTH)
+    plan = OrderedDict((t, [trial_seed(t, r) for r in range(repetitions)]) for t in task_ids)
+    used = sorted((s, t, r) for t, seeds in plan.items() for r, s in enumerate(seeds))
+    for (s1, t1, r1), (s2, t2, r2) in zip(used, used[1:]):
+        if s2 - s1 < width:
+            raise ValidationError("trials would share sampling seeds; rename a task or lower the budget",
+                                  details={"trials": [[t1, r1], [t2, r2]], "seeds": [s1, s2], "budget": width})
+    return plan
+
+
 def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[Store] = None,
               optimizer: Optional[Optimizer] = None, budget: int = 1, repetitions: int = 1,
               name: str = "", config: Optional[dict] = None,
@@ -238,7 +276,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
               cancel: Optional[Callable[[], bool]] = None) -> ExperimentRecord:
     """Run every task of ``suite`` ``repetitions`` times and record an experiment.
 
-    Without an optimizer each trial is ``generator.generate_candidate(task, seed=rep)``;
+    Without an optimizer each trial is ``generator.generate_candidate(task, seed=trial_seed(task.id, rep))``;
     with one, ``optimizer.optimize(task, generator, budget=budget, ...)`` and the run's best
     candidate is scored. Generator/optimizer failures become failed rows (reward 0), never
     an aborted benchmark. ``cancel()`` is checked before each trial; a cancelled experiment
@@ -265,21 +303,26 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if str(cfg.get("sandbox", "")).lower() == "fake":
         sim_reasons.append("sandbox is 'fake'")
 
+    schedule = _seed_schedule([t.id for t in suite.tasks], repetitions, budget if optimizer else 1)
+    # "base_seed" first: PromptBandit also has "seed", which seeds its arm choice, not the model
+    seed_attr = next((a for a in ("base_seed", "seed") if hasattr(optimizer, a)), None) if optimizer else None
+    seeds_paired = optimizer is None or seed_attr is not None
+
     total = repetitions * len(suite.tasks)
     procedure = (
         "For each of %d repetition(s), every task of suite '%s' v%s (sha256 %s, %d tasks) was run "
-        "once, in suite order (repetition-major). %s Each candidate's JavaScript runs in the "
-        "configured sandbox; the generator's evaluator scores components executed/checks/visual/"
-        "safety/efficiency in [0,1] and its reward function combines them. Failures are kept as "
+        "once, in suite order (repetition-major). %s Base sampling seeds are derived from (task id, "
+        "repetition), so tasks do not share seeds and every strategy gets the same ones. Each "
+        "candidate's JavaScript runs in the configured sandbox; the generator's evaluator scores "
+        "components executed/checks/visual/safety/efficiency in [0,1] and its reward function combines them. Failures are kept as "
         "rows with reward 0. Aggregation: mean over repetitions per task, then across tasks; "
         "95%% CIs are percentile bootstrap over tasks (%d resamples, seed %d); pass@k uses the "
         "unbiased estimator of Chen et al. (2021) over repetitions."
         % (repetitions, suite.name, suite.version, suite.sha256 or "unknown", len(suite.tasks),
            ("Candidates came from optimizer '%s' with budget %d; the run's best candidate was "
             "scored." % (opt_name, budget)) if optimizer else
-           ("A single candidate per trial was generated with seed = repetition index"
-            " (budget ignored)." if budget > 1 else
-            "A single candidate per trial was generated with seed = repetition index."),
+           ("A single candidate per trial was generated (budget ignored)." if budget > 1 else
+            "A single candidate per trial was generated."),
            BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED))
     limitations = [
         "Checks are pixel probes and colour-coverage heuristics; they test the specified "
@@ -295,6 +338,9 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                            "only for k=1.")
     if optimizer is None and budget > 1:
         limitations.append("budget=%d ignored because no optimizer was given." % budget)
+    if not seeds_paired:
+        limitations.append("Optimizer '%s' has no base_seed/seed attribute, so the assigned seeds were not "
+                           "applied; its trials are not seed-paired with other strategies." % opt_name)
     if any("fallback hardware profile" in n for n in (hw.notes or [])):
         limitations.append("Hardware profile is a platform-module fallback (memory/tier not "
                            "measured).")
@@ -302,7 +348,14 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     run_config = dict(cfg)
     run_config.update({"optimizer": opt_name, "budget": budget, "repetitions": repetitions,
                        "suite": suite.name, "suite_version": suite.version,
-                       "suite_sha256": suite.sha256})
+                       "suite_sha256": suite.sha256, "seed_scheme": SEED_SCHEME,
+                       "seed_schedule": {
+                           "base_seeds": schedule,      # task id -> base seed per repetition
+                           "derivation": "int(sha256('forge-trial|<task id>|<repetition>').hex[:16], 16) %% %d"
+                                         % _SEED_SPAN,
+                           "applied": seeds_paired,
+                           "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed",
+                           "bootstrap_seed": BOOTSTRAP_SEED}})
     tracker = ExperimentTracker(store)
     exp = tracker.start(name, config=run_config, hardware=hw, software=software,
                         dataset=suite.name, dataset_version=suite.version, procedure=procedure,
@@ -320,21 +373,22 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 if cancel is not None and cancel():
                     status = "cancelled"
                     break
+                seed = schedule[task.id][rep]
                 t0 = time.perf_counter()
                 cand: Optional[Candidate] = None
                 error = None
                 n_cands = 0
+                cand_seeds: List[Optional[int]] = []
                 run_id = None
                 try:
                     if optimizer is not None:
                         run_id = new_id("run-")
-                        # Repetitions must be independent samples (review M1): give the optimizer a
-                        # per-repetition seed. Before this fix every repetition of SingleShot used
+                        # Trials must be independent samples (review M1): give the optimizer a seed
+                        # per (task, repetition). Before this fix every repetition of SingleShot used
                         # seed 0, so repetitions were identical by construction.
-                        seed_attr = next((a for a in ("seed", "base_seed") if hasattr(optimizer, a)), None)
                         saved_seed = getattr(optimizer, seed_attr) if seed_attr else None
                         if seed_attr:
-                            setattr(optimizer, seed_attr, rep)
+                            setattr(optimizer, seed_attr, seed)
                         try:
                             run = optimizer.optimize(task, generator, budget=budget, run_id=run_id,
                                                      sink=sink)
@@ -342,19 +396,21 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                             if seed_attr:
                                 setattr(optimizer, seed_attr, saved_seed)
                         n_cands = len(run.candidates)
+                        cand_seeds = [c.seed for c in run.candidates]
                         cand = _best_candidate(run)
                         if store is not None:
                             store.put_run(run)
                     else:
-                        cand = generator.generate_candidate(task, seed=rep)
+                        cand = generator.generate_candidate(task, seed=seed)
                         n_cands = 1
+                        cand_seeds = [cand.seed]
                 except JobCancelled:
                     status = "cancelled"
                     break
                 except Exception as exc:
                     error = _err(exc)
                 wall = time.perf_counter() - t0
-                metrics = _trial_metrics(task, cand, wall, n_cands, rep, error)
+                metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds)
                 if metrics["provider"] == "scripted" and \
                         "model provider is 'scripted'" not in sim_reasons:
                     sim_reasons.append("model provider is 'scripted'")
@@ -481,6 +537,9 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
     sha_a, sha_b = a.config.get("suite_sha256"), b.config.get("suite_sha256")
     if sha_a and sha_b and sha_a != sha_b:
         warnings.append("suite content hashes differ")
+    if a.config.get("seed_scheme") != b.config.get("seed_scheme"):
+        warnings.append("experiments used different seed schemes; results recorded before per-task seeds "
+                        "share seeds across tasks, so their intervals and p-values may be too narrow")
     if a.is_simulated or b.is_simulated:
         warnings.append("at least one experiment is SIMULATED; the comparison does not measure "
                         "real models")

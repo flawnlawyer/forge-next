@@ -41,7 +41,8 @@ class PromptBandit:
 
     def __init__(self, variants: Optional[List[str]] = None, algorithm: str = "ucb1", seed: int = 0, *,
                  threshold: float = 0.99, exploration: float = math.sqrt(2.0),
-                 temperature: Optional[float] = None, cancel: Optional[CancelFn] = None) -> None:
+                 temperature: Optional[float] = None, cancel: Optional[CancelFn] = None,
+                 base_seed: Optional[int] = None) -> None:
         vs = list(variants) if variants else list(DEFAULT_VARIANTS)
         if len(set(vs)) != len(vs) or not all(isinstance(v, str) and v for v in vs):
             raise ValidationError("variants must be distinct non-empty strings", details={"variants": vs})
@@ -50,7 +51,9 @@ class PromptBandit:
                                   details={"algorithms": list(ALGORITHMS)})
         self.variants: List[str] = vs
         self.algorithm = algorithm
-        self.seed = int(seed)
+        self.seed = int(seed)             # arm choice (Thompson); not a model sampling seed
+        # model sampling seed of pull i in one run is base_seed + i; None -> global pull counter
+        self.base_seed = None if base_seed is None else int(base_seed)
         self.threshold = check_threshold(threshold)
         self.exploration = float(exploration)
         self.temperature = temperature
@@ -122,16 +125,16 @@ class PromptBandit:
         ctx = RunContext(self.name, task, generator, budget=budget, run_id=run_id, sink=sink,
                          cancel=resolve_cancel(self.cancel, cancel),
                          config={"algorithm": self.algorithm, "variants": list(self.variants),
-                                 "threshold": self.threshold, "bandit_seed": self.seed})
+                                 "threshold": self.threshold, "bandit_seed": self.seed, "base_seed": self.base_seed})
         variants_used: Dict[str, str] = {}
         try:
-            for _ in range(budget):
+            for i in range(budget):
                 if ctx.cancelled():
                     ctx.stopped_reason = "cancelled"
                     break
                 arm = self.select_arm()
                 with self._lock:
-                    seed = self._pull_seed
+                    seed = self._pull_seed if self.base_seed is None else self.base_seed + i
                     self._pull_seed += 1
                 cand = ctx.generate(seed=seed, temperature=self.temperature, prompt_variant=arm)
                 variants_used[cand.id] = arm
