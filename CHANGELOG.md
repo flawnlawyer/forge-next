@@ -22,7 +22,7 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   catalog, memory estimate, model selection, model manager with LRU unload and admission,
   inference measurement helper, optional vision helper.
 - **Sandbox & artifacts** (`forge.sandbox`, `forge.artifacts`): Playwright worker process under
-  Job Object limits; per-request fresh context; network interception, strict CSP, tamper-proof
+  Job Object limits; per-request fresh context; network interception, strict CSP, hardened
   `window.__forge` helpers, deterministic randomness/time, dialog and console caps, host-side
   deadline with worker restart; SHA-256 content-addressed artifact store; fake sandbox.
 - **Pipeline** (`forge.pipeline`): prompt variants, robust code extraction, observable
@@ -43,6 +43,16 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   SECURITY/CONTRIBUTING/DEVELOPMENT guides, contract review.
 - Evidence: M0 (carried forward), Job Object limits self-test, qwen2.5-coder:1.5b CPU inference,
   sandbox latency.
+
+### Changed after 0.1.0rc1
+- **Sandbox: page scripts can no longer redefine what checks call.** Checks ran in the page's world, where
+  `Math.abs = () => 0` made a wrong drawing pass with reward 1.0. They now run in an isolated world, on one
+  copy of the canvas, and fail if the canvas or document is replaced.
+  *Behaviour change:* checks no longer see page globals. `page:` checks do, but never count towards a score.
+- **Benchmarks: tasks no longer share seeds.** Seeds derive from (task id, repetition), are the same for every
+  strategy (now including `PromptBandit`, new `base_seed` option) and are recorded in full. `metrics.seed` is
+  `null` when unknown instead of repeating the assigned seed. New runs do not repeat published seeds.
+  Published result files are unchanged.
 
 ### Fixed during integration
 - E15: default `run_task` failed (`budget=None` rejected by single-shot optimizer).

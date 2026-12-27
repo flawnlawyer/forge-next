@@ -94,6 +94,11 @@ gate component (default `executed`) is 0.
 
 - **Unit of analysis is the task.** Per-task rewards are averaged over repetitions, then
   averaged across tasks.
+- **Seeds:** each (task, repetition) has its own base seed, the same for every strategy
+  (`config.seed_scheme = per-task-v1`; assignments in `config.seed_schedule`, seeds used in every row).
+  Results recorded before this scheme have no `seed_scheme`: all their tasks shared seeds, so tasks were
+  less independent than the bootstrap and sign test assume. New runs do not repeat those seeds; use tag
+  `v0.1.0rc1` to rerun them.
 - **Confidence intervals:** 95% percentile bootstrap over tasks (2000 resamples, seed 0).
   These intervals are reproducible.
 - **pass@k:** the unbiased estimator of Chen et al. (2021), `1 - C(n-c, k)/C(n, k)`, computed

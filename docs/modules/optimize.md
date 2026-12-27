@@ -14,7 +14,7 @@ SingleShot(*, seed=0, cancel=None)
 BestOfN(n_default=4, threshold=0.99, *, temperatures=(0.2, 0.6, 0.8), base_seed=0, cancel=None)
 IterativeRefinement(max_rounds=3, threshold=0.99, patience=1, *, temperature=None, base_seed=0,
                     feedback_chars=1200, cancel=None)
-PromptBandit(variants=None, algorithm="ucb1", seed=0, *, threshold=0.99,
+PromptBandit(variants=None, algorithm="ucb1", seed=0, *, base_seed=None, threshold=0.99,
              exploration=sqrt(2), temperature=None, cancel=None)
     .select_arm() / .update(variant, reward) / .stats() / .best_arm()
     .state_dict() / .load_state_dict(d) / .save(path) / .load(path)

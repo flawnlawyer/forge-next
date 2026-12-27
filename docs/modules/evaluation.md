@@ -52,7 +52,19 @@ named by `config.pipeline.reward`.
   `tests/evaluation/suite_hashes.json`.
 - **Unit of analysis is the task.** Bootstrap resamples tasks, not trials, so repetitions
   are not treated as independent tasks.
-- **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
+- **Seeds are per trial.** `trial_seed(task_id, repetition)` hashes both into a base seed, so it does not
+  depend on suite order, strategy or run order. Sample `i` of a trial uses `base + i`. A plan in which two
+  trials could share a seed is refused before any work.
+  - *Pairing:* every built-in strategy starts from the same base seed. `PromptBandit` still learns across
+    trials, so its prompt choice (not its seeds) depends on task order. A custom optimizer without a
+    `base_seed` or `seed` attribute cannot be paired; the run says so in its limitations.
+  - *Recorded:* `config.seed_schedule` has all assignments. Each row has `repetition_seed` (assigned),
+    `seed` (scored candidate, `null` if unknown), `candidate_seeds` (all samples) and `sandbox_seed`
+    (`Math.random`, equal to the candidate's seed in the pipeline). The bootstrap seed is fixed at 0;
+    a bandit's `seed` drives only its arm choice.
+  - *Limits:* the same config gives the same seeds, not necessarily the same model output. That also
+    depends on the model digest, Ollama and llama.cpp versions, thread count and hardware.
+- **Failures are data.**- **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
   the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
 - **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller
   says so, the config names the `scripted` provider or the `fake` sandbox, or any trial's

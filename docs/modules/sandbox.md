@@ -81,6 +81,48 @@ Helpers capture `Reflect.apply`, canvas/2D prototype methods and property access
 Poisoning `getImageData`, `getContext`, `Reflect.apply` or `Array.prototype.slice` does not change
 `pixel`/`colorFraction` (tested).
 
+## Where code runs and how checks measure
+
+| World | What runs there | Trust |
+|---|---|---|
+| Page (main) world | generated code, the harness prelude, `page:` checks | attacker-controlled |
+| Isolated world `forge-checks` | all other checks and their `__forge` helpers | not reachable from page scripts |
+| Host (Python) | screenshot decoding, visual score, reward | trusted |
+
+1. The harness page loads. The worker creates the isolated world over CDP and pins it to the canvas
+   element, before the generated code runs. The two worlds share the DOM, not globals or prototypes.
+2. The generated code runs and settles. Page-reported errors, console lines and counters are read as
+   untrusted data and passed on as a JSON literal.
+3. The isolated world copies the canvas once. `pixel`, `compositedPixel` and `colorFraction` read that copy,
+   so all checks measure the same frame. `__forge.canvas` is still the live element.
+4. Checks run one by one, then the screenshot is taken, then the world is probed again.
+
+**Failure is closed.** There is no fallback to the page world.
+
+| Event | Result |
+|---|---|
+| A check throws or has a syntax error | that check fails |
+| Canvas removed, moved to another document or unreadable | all checks fail with the reason |
+| Document replaced before, during or just after the checks | all checks fail, `ok=False`, `sandbox_violation` |
+| CDP session lost | remaining checks fail and the request reports an error |
+| Isolated world cannot be created | request error, no checks |
+
+The world is addressed by its unique context id, so a new document cannot take its place.
+
+### Migrating old checks
+
+| Old check | Now |
+|---|---|
+| Uses `__forge.*` helpers (every shipped suite) | unchanged |
+| Reads the DOM (`document.querySelector(...)`) | unchanged; the DOM itself is still written by the code |
+| `window.x === 1` (page global) | fails, `window.x` is `undefined`; measure pixels instead |
+| `typeof window.x === 'undefined'` | **passes without testing anything**; use `page:` |
+
+`page:window.x === 1` runs in the page world. It is for diagnostics and tests of the harness: suite files
+that contain it are rejected, and `DefaultEvaluator` counts it as not passed and lists it under
+`details["checks"]["not_authoritative"]`. The prefix was a syntax error before, so no old check changes
+meaning by it.
+
 ## Threat model and layers of defence
 
 Attacker: the generated JS, with full control of the page realm. Goals: reach the network or the host
@@ -119,10 +161,14 @@ They also verify:
 
 ### Not guaranteed / known limits
 
-* **In-page checks are not authoritative.** They run in the same realm as the hostile code. They are
-  hardened against casual tampering, but code can still draw whatever satisfies them or redefine
-  globals that checks reference. The screenshot, evaluated on the host, is the trustworthy signal.
-  Check expressions come from task authors and are wrapped textually; they are trusted input.
+* **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
+  one moment after settling. It does not prove that the user sees those pixels: an element can cover the
+  canvas, or the page can repaint before the screenshot. The visual score is computed from the screenshot
+  on the host and covers that. A weak check can also be satisfied by a wrong drawing.
+* `__forge.errors`, `.console` and `.stats` are reported by the page. They are hardened, not independent.
+* **`page:` checks can be forged** (see below). The evaluator never counts them as passed.
+* Isolation between worlds is Chromium's. A renderer exploit would defeat it.
+* Check expressions come from task authors and are wrapped textually; they are trusted input.
 * **Whole-tree memory cap.** On Windows `memory_bytes` is a *per-process* commit cap. The sandbox sets
   `ProcessLimits.job_memory_bytes`, but the merged `forge.resources.limits` does not apply it yet: its
   `limits_applied` has no job-memory entry. Until it does, total tree memory is bounded only by

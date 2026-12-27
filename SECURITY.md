@@ -57,7 +57,10 @@ wall-clock deadline per request and kills and restarts the worker if it overruns
 read from kernel counters (PeakWorkingSetSize / VmHWM), not from polling.
 
 **Scores.** Visual scores are computed from the screenshot in Python. Check expressions come from
-task definitions (not the model) and run against the frozen helpers. Runs with a scripted provider
+task definitions (not the model) and run in a Chromium isolated world that shares the DOM but no globals or
+built-ins with the generated code, so page scripts cannot redefine what a check calls. All checks measure
+one copy of the canvas. If the canvas, the document or the isolated world is lost, checks fail; they never
+fall back to the page's world. See `docs/modules/sandbox.md`. Runs with a scripted provider
 or fake sandbox are labelled `is_simulated`.
 
 **Artifacts.** Content-addressed: the id is the sha256 of the bytes and must match
@@ -95,8 +98,10 @@ Transformers are not used.
   `resource_usage.limits_applied`.
 - The page can still burn CPU up to its caps and the wall timeout. Timing side channels inside the
   page are not addressed.
-- Check expressions run in the page realm. The harness hardens the helpers, but a check that reads
-  arbitrary page globals can be satisfied by the model. Write checks against `window.__forge.*` only.
+- Checks prove facts about the canvas, not about what is visible: an overlay can hide a correct canvas. The
+  visual score uses the screenshot. A weak check can be satisfied by a wrong drawing.
+- `__forge.errors`, `.console` and `.stats` are collected in the page: hardened, not independent evidence.
+- `page:` checks run in the page's world and can be forged. They never count as passed in scoring.
 - The dashboard is for a single local user. Binding it to a non-loopback address exposes it to the
   network. The token is in the served index page, and the Host check is off for wildcard binds (E20).
 - FORGE does not authenticate model files or verify Ollama model digests beyond recording them.
