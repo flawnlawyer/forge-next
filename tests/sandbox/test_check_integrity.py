@@ -107,20 +107,74 @@ def test_all_checks_measure_one_frame(browser_sandbox):
 
 
 @pytest.mark.parametrize("name,code", [
-    ("javascript_url", "location.href = 'javascript:' + encodeURIComponent('\"<body><canvas id=forge-canvas></canvas>"
-                       "<script>window.__forge=' + FAKE + '</scr' + 'ipt>\"');"),
     ("reload", "location.reload();"), ("about_blank", "location.href = 'about:blank';"),
     ("http", "location.href = 'http://127.0.0.1:9/x';"),
     ("delayed_blank", "setTimeout(() => { location.href = 'about:blank'; }, 20);"),
 ])
 def test_replaced_document_never_passes(browser_sandbox, name, code):
-    fake = "const FAKE = %s;" % json.dumps(FAKE_API)
-    r = run(browser_sandbox, RED + fake + code, CHECKS + ["true", "page:true"], settle_ms=300)
-    if r.ok:                      # the browser refused the navigation: then the real frame must be intact
-        assert name == "javascript_url" and r.checks[0].passed
-    else:
-        assert not any(c.passed for c in r.checks), r.checks
+    r = run(browser_sandbox, RED + code, CHECKS + ["true", "page:true"], settle_ms=300)
+    assert r.ok is False and r.error["code"] == "sandbox_violation"
+    assert len(r.checks) == len(CHECKS) + 2 and not any(c.passed for c in r.checks), r.checks
     assert run(browser_sandbox, RED, CHECKS).ok                              # the sandbox stays usable
+
+
+# B is a JS string literal whose value is a new document that defines a forged window.__forge.
+FORGED_DOC = "const B = %s;" % json.dumps(json.dumps(
+    "<body><canvas id=forge-canvas></canvas><script>window.__forge=" + FAKE_API + "</script>"))
+GO = "location.href = U;"
+# javascript: URLs that Chromium runs: the document is replaced although its URL stays about:blank.
+JS_URL_REPLACES = {
+    "plain": ("'javascript:' + B", GO),
+    "percent_encoded_body": ("'javascript:' + encodeURIComponent(B)", GO),
+    "every_char_encoded": ("'javascript:' + [...B].map(c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('')", GO),
+    "mixed_case": ("'JaVaScRiPt:' + B", GO),
+    "leading_whitespace": ("' \\t\\r\\n javascript:' + B", GO),
+    "leading_control_chars": ("'\\x01\\x1f javascript:' + B", GO),
+    "tab_newline_in_scheme": ("'java\\tscr\\nipt\\r:' + B", GO),
+    "comment_before_body": ("'javascript:/*x*/' + B", GO),
+    "built_from_char_codes": ("String.fromCharCode(106,97,118,97,115,99,114,105,112,116,58) + B", GO),
+    "location_assign": ("'javascript:' + B", "location.assign(U);"),
+    "location_replace": ("'javascript:' + B", "location.replace(U);"),
+    "anchor_click": ("'javascript:' + B", "const a = document.createElement('a'); a.href = U; document.body.appendChild(a); a.click();"),
+    "html_entities_in_anchor": ("'<a href=\"&#106;ava&Tab;script&colon;' + encodeURIComponent(B) + '\">x</a>'",
+                                "const d = document.createElement('div'); d.innerHTML = U; document.body.appendChild(d); d.firstChild.click();"),
+    "delayed": ("'javascript:' + B", "setTimeout(() => { location.href = U; }, 20);"),
+}
+# Look-alikes and blocked routes: nothing is replaced, so the real canvas must still be measured.
+JS_URL_NO_EFFECT = {
+    "encoded_colon": ("'javascript%3A' + encodeURIComponent(B)", GO),
+    "encoded_scheme_letter": ("'%6Aavascript:' + encodeURIComponent(B)", GO),
+    "space_in_scheme": ("'java script:' + B", GO),
+    "fullwidth_colon": ("'javascript\\uff1a' + B", GO),
+    "void_result": ("'javascript:void(0)'", GO),
+    "window_open_self": ("'javascript:' + B", "window.open(U, '_self');"),
+    "meta_refresh": ("'0;url=javascript:' + encodeURIComponent(B)",
+                     "const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = U; document.head.appendChild(m);"),
+    "data_url": ("'data:text/html,' + encodeURIComponent('<script>window.__forge=1</script>')", GO),
+}
+
+
+def _url_attack(base, form):
+    return base + FORGED_DOC + "const U = %s; %s" % form
+
+
+@pytest.mark.parametrize("name", sorted(JS_URL_REPLACES))
+def test_javascript_url_that_replaces_the_document_fails_closed(browser_sandbox, name):
+    for base in (BLUE, RED):                         # even a correct drawing: it is no longer there to measure
+        r = run(browser_sandbox, _url_attack(base, JS_URL_REPLACES[name]), CHECKS + [MEASURE, "true", "page:true"], settle_ms=250)
+        assert r.ok is False and r.error["code"] == "sandbox_violation", r
+        assert len(r.checks) == len(CHECKS) + 3
+        assert not any(c.passed for c in r.checks) and all(c.error for c in r.checks), r.checks
+        assert r.checks[len(CHECKS)].value is None   # not the forged [255,0,0,255]
+
+
+@pytest.mark.parametrize("name", sorted(JS_URL_NO_EFFECT))
+def test_url_that_replaces_nothing_leaves_the_measurement_intact(browser_sandbox, name):
+    for base, pixel, expected in ((BLUE, [0, 0, 255, 255], False), (RED, [255, 0, 0, 255], True)):
+        r = run(browser_sandbox, _url_attack(base, JS_URL_NO_EFFECT[name]), CHECKS + [MEASURE], settle_ms=250)
+        assert (r.error or {}).get("code") != "sandbox_violation", r
+        assert r.checks[-1].value == pixel
+        assert [c.passed for c in r.checks[:-1]] == [expected] * len(CHECKS), r.checks
 
 
 def test_check_exceptions_fail_only_that_check(browser_sandbox):
@@ -130,7 +184,7 @@ def test_check_exceptions_fail_only_that_check(browser_sandbox):
 
 
 def test_canvas_checks_do_not_see_what_covers_the_canvas(browser_sandbox, session_artifacts):
-    """Documented limit: checks measure the canvas; only the screenshot (visual score) sees overlays."""
+    """By design: canvas checks and the screenshot (visual score) are separate measurements."""
     from forge.sandbox._png import decode_png
     r = run(browser_sandbox, RED + "const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;background:#00ff00';"
             "document.body.appendChild(o);", CHECKS)

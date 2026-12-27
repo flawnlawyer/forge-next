@@ -109,6 +109,7 @@ def build_harness(request: SandboxRequest) -> str          # the HTML page
 - Checks run in an isolated world: same DOM and canvas, separate globals and built-ins, so generated code
   cannot redefine them. Helpers read one copy of the canvas taken after settling. A check that cannot be
   evaluated fails. `page:<expr>` reads page globals; it is forgeable and never counts as passed in scoring.
+- Checks measure the canvas; `VisualExpectation` measures the screenshot. Passing one does not imply the other.
 - Each sandbox request runs in a FRESH page/context (top-level `const` from a previous candidate must
   not leak).
 - `Math.random` seeded (mulberry32, `SandboxRequest.seed`); network APIs stubbed; real enforcement

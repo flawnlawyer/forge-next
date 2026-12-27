@@ -109,6 +109,17 @@ Poisoning `getImageData`, `getContext`, `Reflect.apply` or `Array.prototype.slic
 
 The world is addressed by its unique context id, so a new document cannot take its place.
 
+### Two separate measurements
+
+| Channel | Measures | Used for |
+|---|---|---|
+| Canvas checks | pixels of the harness canvas, copied by the isolated world | did the program draw the expected canvas? |
+| Screenshot | the visible page, decoded on the host | visual score: presentation, background, anything over the canvas |
+
+They are not interchangeable and are not required to match: page styling and animation can make them differ
+for honest programs. **Passing canvas checks does not establish that the page is visually correct**, and a
+good visual score does not establish that the canvas checks hold. A task that cares about both needs both.
+
 ### Migrating old checks
 
 | Old check | Now |
@@ -162,9 +173,8 @@ They also verify:
 ### Not guaranteed / known limits
 
 * **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
-  one moment after settling. It does not prove that the user sees those pixels: an element can cover the
-  canvas, or the page can repaint before the screenshot. The visual score is computed from the screenshot
-  on the host and covers that. A weak check can also be satisfied by a wrong drawing.
+  one moment after settling. It says nothing about what is visible: an element can cover the canvas, or the
+  page can repaint before the screenshot (see "Two separate measurements"). A weak check can also be satisfied by a wrong drawing.
 * `__forge.errors`, `.console` and `.stats` are reported by the page. They are hardened, not independent.
 * **`page:` checks can be forged** (see below). The evaluator never counts them as passed.
 * Isolation between worlds is Chromium's. A renderer exploit would defeat it.
