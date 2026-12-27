@@ -72,8 +72,8 @@ def _plan(exp: ExperimentRecord) -> Mapping[str, Any]:
 
 # ------------------------------------------------------------------ one record
 def check_results(exp: ExperimentRecord, trials: Any) -> List[Dict[str, Any]]:
-    """Contradictions inside one recorded experiment, as reasons with severity ``invalid``. Empty means none was found,
-    which does not prove that the record is genuine."""
+    """Contradictions inside one recorded experiment, as reasons with severity ``invalid``. Empty means none was found.
+    This is an integrity consistency check, not cryptographic proof of authenticity: a consistent fabrication passes."""
     out: List[Dict[str, Any]] = []
 
     def bad(code: str, message: str, **details: Any) -> None:

@@ -30,6 +30,7 @@ from forge.evaluation import (
   hardware, model_info, simulated, results_dir, sink, cancel) -> ExperimentRecord`
 - `compare_experiments(a, b, trials_a, trials_b, *, varying="optimizer") -> dict` (B - A; `classification` is `paired`,
   `unpaired` or `invalid`, and inference is given only for `paired`; rules in `BENCHMARKS.md`, code in `_compare.py`).
+  Which comparison supports which claim: `docs/research/COMPARING_STRATEGIES.md`.
   `reasons` lists `code`, `severity` (`invalid`, `unpaired`, `caution`), `experiment`, `message`, `details`.
 - `check_results(exp, rows) -> list` (contradictions in one record) and `load_results(path) -> (exp, rows)`
 - `forge.evaluation.stats`: `mean, stdev, median, percentile, bootstrap_ci, pass_at_k,

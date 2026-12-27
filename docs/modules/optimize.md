@@ -82,6 +82,13 @@ Registry (`REGISTRY`, kind `optimizer`, registered on `import forge.optimize`): 
   something: for a subclass without its own `fresh()`, or an attribute the constructor does not set. A bandit
   restarts from its constructor arguments, whatever it has learned or loaded since.
 
+## Comparing strategies
+
+With the same base seed, `single`, `best_of_n` and `refine` start from the same request (at the default temperature 0.2).
+The other two add attempts and keep the best according to the task's own checks, so on the reward they cannot lose to
+`single`. That difference does not show that selection or feedback works. For equal budgets, a select-first control and
+a check-free selector, see [COMPARING_STRATEGIES.md](../research/COMPARING_STRATEGIES.md). `threshold` above 1 turns
+off early stopping in `best_of_n`. Thompson-sampling replications share the bandit's own `seed`.
 
 ## Feedback (`build_feedback`)
 

@@ -47,6 +47,13 @@ kept in `evidence/incidents/`. Neither is quoted as a result.
 Limitations: one model, one 24-task synthetic suite written by the authors (17 tasks are solved by
 every strategy, so comparisons rest on 7), single runs of best_of_n/refine, uncontrolled machine load.
 
+> **Note added 2026-12-27. The text and numbers above are as published.** Read the differences between strategies as
+> descriptions only, and do not rely on their intervals or p-values: all tasks shared the same seeds, and three
+> single-shot repetitions were compared with one run of the others. Of the +0.194, +0.111 comes from starting at seed 0
+> and +0.083 (2 tasks) from later candidates; 10 of the 12 "better" tasks used one candidate. Explanation and a fair
+> design: [COMPARING_STRATEGIES.md](docs/research/COMPARING_STRATEGIES.md). Proposed correction of the paper:
+> [paper-statistics-correction.md](docs/reviews/paper-statistics-correction.md).
+
 ## What is measured
 
 A **suite** (dataset) is a versioned JSON list of tasks. Each task has a precise prompt,
@@ -148,11 +155,15 @@ gate component (default `executed`) is 0.
   - `paired` says that the design allows a paired test. It does not say that the difference has one cause or that tasks
     are a random sample.
   - `load_results(path)` reads results files of any age, `check_results` lists the contradictions in one of them, and
-    reports of damaged records carry a warning at the top. Nothing is repaired. The checks find contradictions, not a
-    consistent forgery; confidence intervals, pass@k and timings in the summary are not recomputed.
+    reports of damaged records carry a warning at the top. Nothing is repaired. This is an integrity *consistency* check,
+    not cryptographic proof of authenticity: a file that was fabricated consistently can pass.
+    Confidence intervals, pass@k and timings in the summary are not recomputed.
   - The comparison published above was computed before these rules. Its files have no manifest or seed plan and three
     repetitions against one, so `compare_experiments` now classifies it as `unpaired`: it reproduces the differences,
     but no longer gives the intervals and p-values.
+  - Best-of-N includes the single-shot candidate and has more attempts, so comparing the two does not isolate selection.
+    Use equal candidate budgets for that; see [COMPARING_STRATEGIES.md](docs/research/COMPARING_STRATEGIES.md).
+  - Replications of a Thompson-sampling bandit share the bandit's own seed. They are not independent runs of it.
 - `forge.evaluation.stats` is stdlib-only and tested against hand-computed values.
 
 ## Recorded fields (every results file)
