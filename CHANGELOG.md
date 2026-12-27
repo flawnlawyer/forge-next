@@ -81,6 +81,10 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Benchmarks: optional replication identifiers** (`replication=`, `forge bench run --replication ID`). An identifier
   gives another reproducible set of model seeds, is recorded in every result record, and is refused if it would reuse
   seeds of the default plan or of another recorded replication. Without one, seeds are exactly as before.
+- **Benchmarks: comparisons are classified** as `paired`, `unpaired` or `invalid`, with reasons. Before, any two results
+  got a paired p-value, and duplicate task rows were averaged. Behaviour change: `diff_ci95`, `sign_test_p` and
+  `effect_size_dz` are `None` unless pairing is justified, and damaged records give no numbers. Results without a
+  manifest, including the published ones, are `unpaired`. New: `varying=`, `check_results`, `load_results`.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 

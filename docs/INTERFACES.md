@@ -153,7 +153,10 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Store | Non
               cancel: Callable[[], bool] | None = None,
               replication: str | None = None) -> ExperimentRecord      # another set of model seeds; None = default seeds
 def shared_seeds(a: ExperimentRecord, b: ExperimentRecord) -> list[dict] | None    # planned in both; None = unknown
-def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b) -> dict
+def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b, *, varying="optimizer") -> dict
+    # ["classification"]: "paired" | "unpaired" (no CI, p-value, effect size) | "invalid" (no numbers)
+def check_results(exp: ExperimentRecord, trials) -> list[dict]             # contradictions inside one record
+def load_results(path) -> tuple[ExperimentRecord, list]                    # results file of any age, unrepaired
 # forge.evaluation.stats: mean, stdev, median, percentile, bootstrap_ci, pass_at_k, paired_bootstrap
 # forge.evaluation.image: decode_png(bytes) -> Image(width, height, rgba bytes); pure-python fallback when Pillow absent
 ```

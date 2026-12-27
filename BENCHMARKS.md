@@ -131,11 +131,28 @@ gate component (default `executed`) is 0.
   per task over its `n` repetitions and averaged. It is reported only for
   k <= min repetitions (k in {1, 3, 5, 10}). With an optimizer, each repetition is already the
   best of `budget` candidates.
-- **Comparing two experiments** (`compare_experiments`): tasks are paired. The report gives
-  the mean of per-task differences (B - A), a paired bootstrap 95% CI, an exact two-sided
-  sign test (ties dropped) and the paired effect size d_z. Warnings are raised for:
-  different datasets, versions or hashes; simulated inputs; different hardware; and
-  excluded unpaired tasks.
+- **Comparing two experiments** (`compare_experiments`): the result has a `classification`, and `reasons` for it.
+
+  | Classification | Meaning | Numbers given |
+  |---|---|---|
+  | `paired` | same task definitions, repetitions and verified seeds, complete runs, and every condition except the one under study recorded and equal | mean of per-task differences (B - A), paired bootstrap 95% CI, exact two-sided sign test (ties dropped), paired effect size d_z |
+  | `unpaired` | both records are sound, but pairing is not justified or cannot be shown | differences and means as a description; no interval, p-value or effect size |
+  | `invalid` | a record contradicts itself: duplicate or missing rows, a summary or seeds that do not fit the rows, an altered manifest | none |
+
+  - `varying` declares the factor under study, `"optimizer"` (default) or `"model"`. It may differ; model, sampling,
+    evaluator, reward, scoring, sandbox, prompts, their code and the model server version must otherwise match.
+  - An equal replication identifier is never enough. Different identifiers, or one against the default seeds, are
+    `unpaired`. What a record does not say counts as "cannot be shown", so results without a manifest are `unpaired`.
+  - *Cautions* do not change the class but belong next to the numbers: unequal candidate budgets, strategies that learn
+    from task to task, simulated runs, other hardware, settings nobody could determine, and repeats of one configuration.
+  - `paired` says that the design allows a paired test. It does not say that the difference has one cause or that tasks
+    are a random sample.
+  - `load_results(path)` reads results files of any age, `check_results` lists the contradictions in one of them, and
+    reports of damaged records carry a warning at the top. Nothing is repaired. The checks find contradictions, not a
+    consistent forgery; confidence intervals, pass@k and timings in the summary are not recomputed.
+  - The comparison published above was computed before these rules. Its files have no manifest or seed plan and three
+    repetitions against one, so `compare_experiments` now classifies it as `unpaired`: it reproduces the differences,
+    but no longer gives the intervals and p-values.
 - `forge.evaluation.stats` is stdlib-only and tested against hand-computed values.
 
 ## Recorded fields (every results file)

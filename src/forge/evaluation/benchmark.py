@@ -29,9 +29,11 @@ from forge.contracts.types import (Candidate, Event, ExperimentRecord, Generativ
 from forge.sandbox import check_timeout
 
 from . import stats
+from ._compare import _map, _rows, check_results, compare_experiments
 from ._isolation import own_optimizer
 from ._manifest import RequestRecorder, build_manifest, plain
 from ._seeds import Journal, audit_trial, pending, verification
+from .stats import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED
 from .tasks import BenchmarkSuite, check_unique_ids
 from .tracking import ExperimentTracker, capture_environment, capture_hardware
 
@@ -45,8 +47,6 @@ SIMULATED_BANNER = ("SIMULATED RESULT: produced with a scripted model provider a
                     "sandbox. These numbers do not measure any real model and must not be "
                     "reported as model performance.")
 PASS_AT_K = (1, 3, 5, 10)
-BOOTSTRAP_RESAMPLES = 2000
-BOOTSTRAP_SEED = 0
 
 
 # ----------------------------------------------------------------- helpers
@@ -139,7 +139,12 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     across tasks; bootstrap CIs resample tasks.
     """
     per_task: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+    seen = set()
     for r in rows:
+        key = (r["task_id"], r.get("repetition"))
+        if key in seen:
+            raise ValidationError("duplicate rows for task %r repetition %r cannot be summarised as one task" % key)
+        seen.add(key)
         m = r["metrics"]
         d = per_task.setdefault(r["task_id"], {"rewards": [], "passes": 0, "n": 0,
                                                "category": m.get("category", ""), "errors": 0})
@@ -743,83 +748,6 @@ def _jsonable(v: Any) -> Any:
     return v
 
 
-# --------------------------------------------------------------- comparing
-def _rows(trials: Iterable[Union[TrialRecord, Mapping[str, Any]]]) -> List[Dict[str, Any]]:
-    out = []
-    for t in trials:
-        out.append(t.to_dict() if isinstance(t, TrialRecord) else dict(t))
-    return out
-
-
-def _task_means(trials) -> "OrderedDict[str, Tuple[float, float]]":
-    acc: "OrderedDict[str, List[Tuple[float, bool]]]" = OrderedDict()
-    for r in _rows(trials):
-        m = r.get("metrics", {})
-        acc.setdefault(r["task_id"], []).append((float(m.get("reward", 0.0)), bool(m.get("passed"))))
-    return OrderedDict((k, (stats.mean([x for x, _ in v]), sum(p for _, p in v) / len(v)))
-                       for k, v in acc.items())
-
-
-def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b, *,
-                        seed: int = BOOTSTRAP_SEED, tol: float = 1e-9) -> Dict[str, Any]:
-    """Paired comparison of B against A over tasks present in both.
-
-    ``diff`` is mean(B - A) of per-task mean rewards; CI is a paired bootstrap over tasks;
-    ``sign_test_p`` is an exact two-sided sign test (ties within ``tol`` dropped).
-    """
-    ma, mb = _task_means(trials_a), _task_means(trials_b)
-    common = [k for k in ma if k in mb]
-    warnings: List[str] = []
-    if a.dataset != b.dataset or a.dataset_version != b.dataset_version:
-        warnings.append("experiments used different datasets/versions (%s@%s vs %s@%s)"
-                        % (a.dataset, a.dataset_version, b.dataset, b.dataset_version))
-    sha_a, sha_b = a.config.get("suite_sha256"), b.config.get("suite_sha256")
-    if sha_a and sha_b and sha_a != sha_b:
-        warnings.append("suite content hashes differ")
-    if a.config.get("seed_scheme") != b.config.get("seed_scheme"):
-        warnings.append("experiments used different seed schemes; results recorded before per-task seeds "
-                        "share seeds across tasks, so their intervals and p-values may be too narrow")
-    if a.is_simulated or b.is_simulated:
-        warnings.append("at least one experiment is SIMULATED; the comparison does not measure "
-                        "real models")
-    ha = a.hardware.to_dict() if a.hardware else {}
-    hb = b.hardware.to_dict() if b.hardware else {}
-    if (ha.get("cpu_model"), ha.get("mem_total")) != (hb.get("cpu_model"), hb.get("mem_total")):
-        warnings.append("experiments ran on different hardware; timing comparisons are invalid")
-    dropped = sorted(set(ma) ^ set(mb))
-    if dropped:
-        warnings.append("%d task(s) not present in both experiments were excluded" % len(dropped))
-    result: Dict[str, Any] = OrderedDict()
-    result["a"] = {"id": a.id, "name": a.name}
-    result["b"] = {"id": b.id, "name": b.name}
-    result["n_pairs"] = len(common)
-    result["excluded_tasks"] = dropped
-    result["warnings"] = warnings
-    if not common:
-        result.update({"mean_a": None, "mean_b": None, "diff": None, "diff_ci95": None,
-                       "sign_test_p": None, "effect_size_dz": None})
-        return result
-    ra = [ma[k][0] for k in common]
-    rb = [mb[k][0] for k in common]
-    ci = stats.paired_bootstrap(rb, ra, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
-    wins_b = sum(1 for x, y in zip(rb, ra) if x - y > tol)
-    wins_a = sum(1 for x, y in zip(rb, ra) if y - x > tol)
-    result["mean_a"] = stats.mean(ra)
-    result["mean_b"] = stats.mean(rb)
-    result["diff"] = ci.estimate
-    result["diff_ci95"] = [ci.low, ci.high]
-    result["wins_b"] = wins_b
-    result["wins_a"] = wins_a
-    result["ties"] = len(common) - wins_a - wins_b
-    result["sign_test_p"] = stats.sign_test_counts(wins_b, wins_a)
-    result["effect_size_dz"] = stats.paired_effect_size(rb, ra) if len(common) > 1 else None
-    result["pass_rate_a"] = stats.mean([ma[k][1] for k in common])
-    result["pass_rate_b"] = stats.mean([mb[k][1] for k in common])
-    result["per_task"] = OrderedDict((k, {"a": ma[k][0], "b": mb[k][0], "diff": mb[k][0] - ma[k][0]})
-                                     for k in common)
-    return _jsonable(result)
-
-
 # ---------------------------------------------------------------- markdown
 def _f(v: Any, nd: int = 3) -> str:
     if v is None:
@@ -834,15 +762,24 @@ def _f(v: Any, nd: int = 3) -> str:
 def render_markdown(exp: ExperimentRecord, trials) -> str:
     """Human-readable report of one experiment (all numbers come from ``exp``/``trials``)."""
     rows = _rows(trials)
-    s = exp.summary or {}
+    s = _map(exp.summary)                     # a damaged record must still be shown, so shapes are not trusted
+
+    def interval(key: str) -> List[Any]:
+        v = s.get(key)
+        return v if isinstance(v, list) and len(v) == 2 else [None, None]
     out: List[str] = []
     out.append("# Benchmark: %s" % exp.name)
     out.append("")
     if exp.is_simulated:
         out.append("> **%s**" % SIMULATED_BANNER)
         out.append("")
+    problems = check_results(exp, rows)
+    if problems:
+        out.append("> **DAMAGED RECORD: the numbers below cannot be trusted and must not be used in comparisons.**")
+        out.extend("> - %s" % p["message"].replace("\n", " ") for p in problems)
+        out.append("")
     hw = exp.hardware.to_dict() if exp.hardware else {}
-    mc = exp.config.get("model_config", {})
+    mc = _map(exp.config.get("model_config"))
     out.append("| Field | Value |")
     out.append("|---|---|")
     fields = [
@@ -853,7 +790,7 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
         ("Quantization / digest", "%s / %s" % (mc.get("quantization", ""), mc.get("digest", ""))),
         ("Optimizer / budget", "%s / %s" % (exp.config.get("optimizer"), exp.config.get("budget"))),
         ("Repetitions", exp.repetitions),
-        ("Configuration fingerprint", (exp.config.get("manifest") or {}).get("config_fingerprint", "not recorded")),
+        ("Configuration fingerprint", _map(exp.config.get("manifest")).get("config_fingerprint", "not recorded")),
         ("Hardware", "%s, %s logical CPUs, %s bytes RAM" % (hw.get("cpu_model", "?"),
                                                            hw.get("cpu_logical", "?"),
                                                            hw.get("mem_total", "?"))),
@@ -868,21 +805,22 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     out.append("")
     out.append("## Summary")
     out.append("")
-    ci = s.get("reward_ci95") or [None, None]
-    pci = s.get("pass_rate_ci95") or [None, None]
+    ci = interval("reward_ci95")
+    pci = interval("pass_rate_ci95")
     out.append("- Mean reward: %s (95%% CI %s to %s)" % (_f(s.get("mean_reward")), _f(ci[0]), _f(ci[1])))
     out.append("- Pass rate: %s (95%% CI %s to %s)" % (_f(s.get("pass_rate")), _f(pci[0]), _f(pci[1])))
-    for k, v in (s.get("pass_at_k") or {}).items():
+    for k, v in _map(s.get("pass_at_k")).items():
         out.append("- pass@%s: %s" % (k, _f(v)))
     out.append("- Errors: %s" % _f(s.get("n_errors")))
-    if s.get("generation_tokens_per_s"):
+    if _map(s.get("generation_tokens_per_s")):
         out.append("- Generation tokens/s (mean): %s" % _f(s["generation_tokens_per_s"].get("mean"), 2))
     out.append("")
     out.append("## Per task")
     out.append("")
     out.append("| Task | Category | Mean reward | Passes | n |")
     out.append("|---|---|---|---|---|")
-    for tid, d in (s.get("per_task") or {}).items():
+    for tid, d in _map(s.get("per_task")).items():
+        d = _map(d)
         out.append("| %s | %s | %s | %s | %s |" % (tid, d.get("category", ""), _f(d.get("mean_reward")),
                                                 d.get("passes"), d.get("n")))
     out.append("")

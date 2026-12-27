@@ -252,14 +252,15 @@ def test_builtin_suite_with_fake_generator():
 # ------------------------------------------------------------ compare
 def _exp_and_trials(rewards, name, **kw):
     exp = ExperimentRecord(id=name, name=name, dataset="tiny", dataset_version="1",
-                           hardware=HW, **kw)
+                           hardware=HW, repetitions=max(map(len, rewards)), **kw)
     trials = [TrialRecord(experiment_id=name, task_id="t%d" % i, repetition=r,
                           metrics={"reward": v, "passed": v >= 1.0})
               for i, vals in enumerate(rewards) for r, v in enumerate(vals)]
     return exp, trials
 
 
-def test_compare_experiments_paired():
+def test_compare_experiments_with_different_task_sets():
+    """Described, not tested: the p-value, interval and effect size of these numbers are in test_comparison.py."""
     a, ta = _exp_and_trials([[0.2, 0.4], [0.5], [0.1], [0.9], [0.3]], "a")
     b, tb = _exp_and_trials([[0.8], [1.0], [0.1], [1.0], [0.6], [0.7]], "b")
     r = compare_experiments(a, b, ta, tb)
@@ -268,9 +269,8 @@ def test_compare_experiments_paired():
     assert r["diff"] == pytest.approx(0.28)
     assert r["mean_a"] == pytest.approx(0.42) and r["mean_b"] == pytest.approx(0.70)
     assert r["wins_b"] == 4 and r["wins_a"] == 0 and r["ties"] == 1
-    assert r["sign_test_p"] == pytest.approx(2 / 16)
-    assert r["diff_ci95"][0] <= 0.28 <= r["diff_ci95"][1]
-    assert r["effect_size_dz"] > 0
+    assert r["classification"] == "unpaired"
+    assert r["sign_test_p"] is r["diff_ci95"] is r["effect_size_dz"] is None
     assert any("excluded" in w for w in r["warnings"])
     json.dumps(r)
 
