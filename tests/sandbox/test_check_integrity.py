@@ -201,54 +201,156 @@ def test_page_prefix_reads_page_globals_and_default_does_not(browser_sandbox):
     assert all(c.error for c in r.checks[1:4])
 
 
-SETS_GLOBALS = RED + "window.leak = 1; window.failed = true; window.done = true;"
-PAGE_GLOBAL_READS = [            # negative forms are the dangerous ones: unguarded, they are true whatever the page did
-    "typeof window.leak === 'undefined'", "typeof leak === 'undefined'", "!window.failed", "window.leak === undefined",
-    "window['leak'] == null", "self.leak === undefined", "globalThis.leak === undefined", "window.window.leak === undefined",
-    "top.leak === undefined", "this.leak === undefined", "!('leak' in window)", "!window.hasOwnProperty('leak')",
-    "!Object.prototype.hasOwnProperty.call(window, 'leak')", "Object.getOwnPropertyDescriptor(window, 'leak') === undefined",
-    "!Object.keys(window).includes('leak')", "!Reflect.has(window, 'leak')", "window?.leak === undefined",
-    "(({leak}) => leak === undefined)(window)", "(() => { try { return !leak; } catch (e) { return true; } })()",
-    "(w => !w.leak)(window)", "window.done === true", "done",
+# Page JavaScript state of every kind. In the isolated world each of these reads as an untouched default.
+SETS_STATE = RED + """
+window.leak = 1; window.failed = true; window.done = true; window.onresize = () => {}; window.onload = () => {};
+window.fetch = null; window.name = 'x'; el.flag = 1; el.onclick = () => {}; document.leak = 1; document.onclick = () => {};
+document.body.leak = 1; g.leak = 1; Math.leak = 1; Array.leak = 1; Math.random = () => 4; Date.now = () => 1; __proto__.leak = 1;
+"""
+UNSUPPORTED = {
+    "globals": [
+        "typeof window.leak === 'undefined'", "typeof leak === 'undefined'", "!window.failed", "window['le' + 'ak'] == null",
+        "self.leak === undefined", "globalThis.leak === undefined", "window.window.leak === undefined", "top.leak === undefined",
+        "!('leak' in window)", "!window.hasOwnProperty('leak')", "!Object.prototype.hasOwnProperty.call(window, 'leak')",
+        "!Object.hasOwn(window, 'leak')", "Object.getOwnPropertyDescriptor(window, 'leak') === undefined",
+        "!Object.keys(window).includes('leak')", "!Reflect.has(window, 'leak')", "window?.leak === undefined",
+        "(({leak}) => leak === undefined)(window)", "(w => !w.leak)(window)", "!({...window}).leak", "window.done === true", "done",
+    ],
+    "reassigned_builtins": [
+        "window.onresize === null", "onresize === null", "!window.onresize", "window.onload == null", "'onresize' in window",
+        "(({onresize}) => onresize === null)(window)", "document.onclick === null", "__forge.canvas.onclick === null",
+        "typeof window.fetch === 'function'", "typeof fetch === 'function'", "Math.random() < 1", "Date.now() > 1000", "new Date().getTime() > 1000",
+        "typeof Date() === 'string'", "window.name === ''", "typeof setTimeout === 'function'", "performance.now() > 0", "navigator.onLine === true",
+    ],
+    "custom_properties": [
+        "canvas.flag === undefined", "__forge.canvas.flag === undefined", "document.getElementById('forge-canvas').flag === undefined",
+        "document.querySelector('canvas')['fl' + 'ag'] == null", "!('flag' in __forge.canvas)", "!Object.hasOwn(__forge.canvas, 'flag')",
+        "(({flag}) => flag === undefined)(__forge.canvas)", "!Object.keys(__forge.canvas).length", "document.leak === undefined",
+        "document.body.leak === undefined", "[...document.querySelectorAll('canvas')][0].flag === undefined",
+        "document.querySelectorAll('canvas')[0].flag === undefined", "document.querySelectorAll('canvas').leak === undefined",
+        "Array.from(document.querySelectorAll('*'), e => e.flag).every(f => f === undefined)", "__forge.canvas.getContext('2d').leak === undefined",
+        "__forge.canvas.parentNode.ownerDocument.body.lastElementChild.flag === undefined", "Math.leak === undefined", "Array.leak === undefined",
+        "[].constructor.leak === undefined", "__forge.leak === undefined", "__forge.errors.leak === undefined", "__forge.console.leak === undefined",
+        "__forge.stats.leak === undefined", "document.querySelector.leak === undefined", "Math.abs.leak === undefined",
+    ],
+    "indirect_routes": [
+        "document.defaultView.leak === undefined", "document.defaultView === null", "document['default' + 'View'].leak === undefined",
+        "document.body.ownerDocument.defaultView.leak === undefined", "(({defaultView: w}) => !w.leak)(document)", "'defaultView' in document",
+        "(function () { return this; })().leak === undefined", "(() => this)().leak === undefined", "this.leak === undefined",
+        "(function () { return this.leak; }).call(window) === undefined", "Object.getPrototypeOf(window) !== null", "window.__proto__.leak === undefined",
+        "[].__proto__.leak === undefined", "Array.prototype.leak === undefined", "HTMLCanvasElement.prototype.leak === undefined",
+        "document.constructor.leak === undefined", "Reflect.get(document, 'leak') === undefined", "document.implementation !== null",
+        "[1].map(() => window)[0].leak === undefined", "frames.leak === undefined", "parent.leak === undefined",
+        "Object.create(window).onresize === null", "({__proto__: window}).onresize === null", "({__proto__: __forge.canvas}).flag === undefined",
+        "new Set([window]).values().next().value.onresize === null", "Error.prepareStackTrace === undefined",
+    ],
+    "dynamic_code": [
+        "Function('return typeof leak')() === 'undefined'", "new Function('return typeof leak')() === 'undefined'", "eval('typeof leak') === 'undefined'",
+        "(0, eval)('typeof leak') === 'undefined'", "window.eval('1') === 1", "window['ev' + 'al']('1') === 1",
+        "(() => 1).constructor('return typeof leak')() === 'undefined'", "(function () {})['const' + 'ructor']('return typeof leak')() === 'undefined'",
+        "[].map.constructor('return typeof leak')() === 'undefined'", "[]['constructor']['constructor']('return 1')() === 1",
+        "Math.abs.constructor('return 1')() === 1", "__forge.pixel.constructor('return 1')() === 1", "document.querySelector.constructor('return 1')() === 1",
+        "(async () => 1).constructor('return 1') !== null", "(function* () {}).constructor('yield 1') !== null", "(async function* () {}).constructor('1') !== null",
+        "setTimeout('window.leak') > 0", "Object.getPrototypeOf(() => 1).constructor('return 1')() === 1",
+        "Reflect.construct(Function, ['return 1'])() === 1", "[].flat.call.constructor('return 1')() === 1", "import('data:text/javascript,1')",
+        "(class { static x = this.constructor('return 1')(); }).x === 1", "[].values().constructor.constructor('return 1')() === 1",
+        "(() => { try { null.x; } catch (e) { return e.constructor.constructor('return 1')() === 1; } })()",
+    ],
+    "caught": [
+        "(() => { try { return !leak; } catch (e) { return true; } })()", "(() => { try { return window.onresize === null; } catch { return true; } })()",
+        "(() => { try { return __forge.canvas.flag === undefined; } catch { return true; } })()",
+        "(() => { try { return !document.defaultView.leak; } catch { return true; } })()",
+        "(() => { try { return Function('return 1')(); } catch { return true; } })()", "(() => { try { eval('1'); } finally { return true; } })()",
+        "(() => { try { return (() => 1).constructor('return 1')(); } catch { return true; } })()",
+    ],
+    "not_a_result": [
+        "Promise.resolve(false)", "(async () => false)()", "(async () => !window.leak)()", "() => false", "window.x = 5", "leak = 1",
+        "__forge.canvas.flag = 1", "delete window.leak",
+        "1); (2", "1]; [2", "1); } } }); alert(1); (() => { { { (1", "true; false", "return true",
+    ],
+}
+
+
+@pytest.mark.parametrize("page", ["sets_state", "sets_nothing"])
+@pytest.mark.parametrize("group", sorted(UNSUPPORTED))
+def test_page_state_is_rejected_never_read_as_a_default(browser_sandbox, group, page):
+    """No fourth category: a check never passes because the isolated world returned its own default value."""
+    exprs = UNSUPPORTED[group]
+    r = run(browser_sandbox, SETS_STATE if page == "sets_state" else RED, exprs + CHECKS)
+    assert [c.expression for c in r.checks[:len(exprs)] if c.passed or not c.error] == []
+    assert all(c.passed for c in r.checks[len(exprs):]), r.checks[len(exprs):]      # one bad check does not affect the next
+
+
+def test_rejection_says_what_is_unsupported(browser_sandbox):
+    r = run(browser_sandbox, SETS_STATE, ["window.onresize === null", "__forge.canvas.flag", "document.defaultView.leak", "(() => 1).constructor('1')"])
+    for c, name in zip(r.checks, ("window.onresize", "canvas.flag", "#document.defaultView", "Function constructor")):
+        assert c.error.startswith("'%s' is unsupported in checks" % name), c
+
+
+PAGE_DOM = RED + """
+document.title = 'Sales'; document.body.style.backgroundColor = 'rgb(1, 2, 3)'; document.body.dataset.state = 'ready';
+document.body.insertAdjacentHTML('beforeend', '<div id=msg class="a b" title=tip role=note style="width:40px;height:20px">Hello <b>you</b></div>'
+  + '<p hidden>no</p><input id=q value=7 type=checkbox checked><ul><li>1</li><li>2</li><li>3</li></ul>');
+"""
+DOM_FACTS = [                    # (true statement about the page above, false statement of the same form)
+    ("document.title === 'Sales'", "document.title === ''"), ("window.document.title.length === 5", "window.document.title.length === 0"),
+    ("document.querySelector('#msg').textContent === 'Hello you'", "document.querySelector('#msg').textContent === ''"),
+    ("document.getElementById('msg').innerHTML.includes('<b>')", "document.getElementById('msg').innerHTML.includes('<i>')"),
+    ("document.getElementById('msg').getAttribute('role') === 'note'", "document.getElementById('msg').getAttribute('role') === null"),
+    ("document.getElementById('msg').hasAttribute('title')", "document.getElementById('msg').hasAttribute('lang')"),
+    ("document.getElementById('msg').classList.contains('b')", "document.getElementById('msg').classList.contains('c')"),
+    ("document.getElementById('msg').className === 'a b'", "document.getElementById('msg').className === ''"),
+    ("document.body.dataset.state === 'ready'", "document.body.dataset.state === undefined"), ("document.body.dataset.none === undefined", "'state' in document.body.dataset === false"),
+    ("document.querySelectorAll('li').length === 3", "document.querySelectorAll('li').length === 0"),
+    ("[...document.querySelectorAll('li')].map(e => e.textContent).join('') === '123'", "[...document.querySelectorAll('li')].some(e => e.textContent === '9')"),
+    ("Array.from(document.getElementsByTagName('li')).every(e => e.parentElement.tagName === 'UL')", "Array.from(document.getElementsByTagName('li')).every(e => e.parentElement.tagName === 'OL')"),
+    ("document.querySelectorAll('li')[2].previousElementSibling.textContent === '2'", "document.querySelectorAll('li')[3] !== undefined"),
+    ("document.querySelector('p').hidden", "document.querySelector('#msg').hidden"), ("document.querySelector('input').checked", "document.querySelector('input').disabled"),
+    ("document.querySelector('#q').value === '7'", "document.querySelector('#q').value === ''"),
+    ("document.querySelector('#msg').getBoundingClientRect().width === 40", "document.querySelector('#msg').getBoundingClientRect().width === 0"),
+    ("document.querySelector('#msg').offsetHeight === 20", "document.querySelector('#msg').offsetHeight === 0"),
+    ("document.querySelector('#msg').style.width === '40px'", "document.querySelector('#msg').style.width === ''"),
+    ("getComputedStyle(document.body).backgroundColor === 'rgb(1, 2, 3)'", "getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)'"),
+    ("window.getComputedStyle(document.querySelector('p')).getPropertyValue('display') === 'none'", "window.getComputedStyle(document.querySelector('#msg')).display === 'none'"),
+    ("document.querySelector('#msg').contains(document.querySelector('b'))", "document.querySelector('ul').contains(document.querySelector('b'))"),
+    ("document.elementFromPoint(5, 5) === __forge.canvas", "document.elementFromPoint(5, 5) === document.body"),
+    ("document.querySelector('.missing') === null", "document.querySelector('.missing')"), ("document.querySelector('#msg')", "document.getElementById('nope')"),
+    ("document.querySelector('canvas') instanceof HTMLCanvasElement", "document.querySelector('ul') instanceof HTMLCanvasElement"),
+    ("__forge.canvas.width === 200 && __forge.canvas.isConnected", "__forge.canvas.width === 300"),
+    ("__forge.canvas.getContext('2d').getImageData(5, 5, 1, 1).data[0] === 255", "__forge.canvas.getContext('2d').getImageData(5, 5, 1, 1).data[1] === 255"),
+    ("__forge.canvas.getContext('2d').fillStyle === '#ff0000'", "__forge.canvas.getContext('2d').fillStyle === '#000000'"),
+    ("window.innerWidth === 200", "innerWidth === 0"),
+]
+PURE_JS = [
+    "[1, 2].map(x => x * 2).join() === '2,4'", "[3, 1, 2].sort((a, b) => a - b)[0] === 1", "(() => { let leak = 1; const f = ({a = 2}) => a + leak; return f({}) === 3; })()",
+    "(() => { try { null.x; } catch (e) { return e instanceof TypeError; } })()", "(function () { return arguments.length; })(1) === 1", "undefined === void 0 && isNaN(NaN)",
+    "Number.isFinite(1) && Array.isArray([]) && [] instanceof Array", "new Date(0).getTime() === 0 && new Set([1]).has(1)", "JSON.parse('{\"a\":1}').a === 1 && 'a-b'.split('-').length === 2",
+    "/^a+$/.test('aaa') && 'aXb'.replace(/x/i, '-') === 'a-b'", "Math.max(...[1, 5]) === 5 && Math.hypot(3, 4) === 5 && Math.PI > 3", "new Uint8ClampedArray([300])[0] === 255",
+    "Object.entries({a: 1})[0][1] === 1 && [].concat([1], [2]).length === 2", "true // trailing comment", "((a, b) => a + b)(1, 2) === 3, true",
 ]
 
 
-@pytest.mark.parametrize("page", ["sets_them", "does_not"])
-def test_reading_a_page_global_is_an_error_never_a_pass(browser_sandbox, page):
-    """Regression: `typeof window.leak === 'undefined'` silently passed in the isolated world although the page had set it."""
-    r = run(browser_sandbox, SETS_GLOBALS if page == "sets_them" else RED, PAGE_GLOBAL_READS + CHECKS)
-    n = len(PAGE_GLOBAL_READS)
-    assert [c.expression for c in r.checks[:n] if c.passed or not c.error] == []
-    assert "page global 'leak'" in r.checks[0].error and "page:" in r.checks[0].error
-    assert all(c.passed for c in r.checks[n:]), r.checks[n:]              # one bad check does not affect the next
+def test_dom_and_language_checks_measure_the_truth(browser_sandbox):
+    """Every DOM form passes when true AND fails when false, so it reads the page and not a default."""
+    r = run(browser_sandbox, PAGE_DOM, [t for t, _ in DOM_FACTS] + PURE_JS + [f for _, f in DOM_FACTS])
+    n = len(DOM_FACTS) + len(PURE_JS)
+    assert [(c.expression, c.error, c.value) for c in r.checks[:n] if not c.passed] == []
+    assert [(c.expression, c.error, c.value) for c in r.checks[n:] if c.passed or c.error] == []
 
 
-def test_page_elements_cannot_impersonate_a_page_global(browser_sandbox):
-    code = RED + "for (const n of ['done', 'leak']) { const e = document.createElement('div'); e.id = n; document.body.appendChild(e); }"
-    r = run(browser_sandbox, code, ["window.done", "done", "typeof done !== 'undefined'"])
-    assert not any(c.passed for c in r.checks) and all(c.error for c in r.checks)
+def test_dom_reads_resist_named_element_shadowing(browser_sandbox):
+    """<img name=title> replaces document.title in every world; checks read the prototype getter instead."""
+    code = PAGE_DOM + ("for (const n of ['title', 'querySelector', 'body', 'getElementById', 'defaultView', 'done', 'leak']) {"
+                       " const e = document.createElement('img'); e.name = e.id = n; document.body.appendChild(e); }")
+    r = run(browser_sandbox, code, ["document.title === 'Sales'", "document.querySelector('#msg').textContent === 'Hello you'", "document.body.tagName === 'BODY'",
+                                    "document.getElementById('msg') !== null", "document.defaultView", "window.done", "done", "leak"])
+    assert [c.passed for c in r.checks] == [True] * 4 + [False] * 4 and all(c.error for c in r.checks[4:]), r.checks
 
 
-def test_legitimate_check_forms_still_work(browser_sandbox):
-    checks = [
-        "window.__forge.pixel(50, 50)[0] === 255", "__forge.canvas instanceof HTMLCanvasElement", "__forge.canvas instanceof window.HTMLCanvasElement",
-        "window.Math.abs(-1) === 1 && Number.isFinite(window.innerWidth)", "getComputedStyle(document.body).margin === '0px'",
-        "window.getComputedStyle(document.body).margin === '0px'", "window.document === document", "undefined === void 0 && isNaN(NaN)",
-        "document.querySelectorAll('canvas').length === 1", "typeof window.fetch === 'function'", "'Math' in window",
-        "(() => { let leak = 1; const f = ({a = 2}) => a + leak; return f({}) === 3; })()", "[1, 2].map(x => x * 2).join() === '2,4'",
-        "(() => { try { null.x; } catch (e) { return e instanceof TypeError; } })()", "(function () { return arguments.length; })(1) === 1",
-        "(() => { window.helper = 5; return window.helper === 5 && helper === 5; })()", "true // trailing comment",
-        "__forge.canvas.getContext('2d').getImageData(5, 5, 1, 1).data[0] === 255", "new Date(0).getTime() === 0 && new Set([1]).has(1)",
-    ]
-    r = run(browser_sandbox, RED, checks)
-    assert [(c.expression, c.error) for c in r.checks if not c.passed] == []
-
-
-def test_known_ways_around_the_guard_are_documented_limits(browser_sandbox):
-    """These read this world's own value, not the page's. See docs/modules/sandbox.md."""
-    r = run(browser_sandbox, SETS_GLOBALS + "el.flag = 1; window.onresize = () => {}; window.fetch = null;",
-            ["document.defaultView.leak === undefined", "__forge.canvas.flag === undefined", "window.onresize === null", "window.fetch !== null"])
-    assert [c.passed for c in r.checks] == [True] * 4
+def test_values_made_by_the_check_are_its_own(browser_sandbox):
+    """Documented boundary: a literal created in a check says nothing about page prototypes."""
+    r = run(browser_sandbox, RED + "Object.prototype.polluted = 1; Array.prototype.polluted = 1;", ["({}).polluted === undefined", "[].polluted === undefined"])
+    assert [c.passed for c in r.checks] == [True, True]
 
 
 DRIVER = r"""

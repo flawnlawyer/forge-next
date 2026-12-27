@@ -108,7 +108,8 @@ def build_harness(request: SandboxRequest) -> str          # the HTML page
   `window.__forge.errors` (array of strings).
 - Checks run in an isolated world: same DOM and canvas, separate globals and built-ins, so generated code
   cannot redefine them. Helpers read one copy of the canvas taken after settling. A check that cannot be
-  evaluated fails. `page:<expr>` reads page globals; it is forgeable and never counts as passed in scoring.
+  evaluated fails. Only `__forge`, DOM reads and language built-ins are in scope; anything else is an error
+  (list in `docs/modules/sandbox.md`). `page:<expr>` reads page globals; it is forgeable and never counts as passed in scoring.
 - Checks measure the canvas; `VisualExpectation` measures the screenshot. Passing one does not imply the other.
 - Each sandbox request runs in a FRESH page/context (top-level `const` from a previous candidate must
   not leak).

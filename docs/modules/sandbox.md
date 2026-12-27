@@ -120,28 +120,51 @@ They are not interchangeable and are not required to match: page styling and ani
 for honest programs. **Passing canvas checks does not establish that the page is visually correct**, and a
 good visual score does not establish that the canvas checks hold. A task that cares about both needs both.
 
+### What a check may use
+
+A check either measures DOM/rendered state or calls a supported API. Everything else is rejected with
+`'<name>' is unsupported in checks`; it never reads as `undefined` or `null`. The scope is deny-by-default
+and defined in `src/forge/sandbox/_checkscope.py`:
+
+| Supported | Details |
+|---|---|
+| `__forge` | `pixel`, `compositedPixel`, `colorFraction`, `canvas`, `width`, `height`, `seed`; page-reported `errors`, `console`, `stats` |
+| DOM through `document` and `__forge.canvas` | reading text, attributes, `title`, `value`, `checked`, `classList`, `dataset`, `style`, tree navigation, `querySelector(All)`, layout boxes; the 2D context's `getImageData` and state |
+| `getComputedStyle`, `innerWidth`, `innerHeight`, `devicePixelRatio`, `scrollX`, `scrollY` | also as `window.*` |
+| Language | `Math`, `JSON`, `Object`, `Array`, `String`, `Number`, `RegExp`, `Date(value)`, `Map`, `Set`, typed arrays and similar; `instanceof` with common element types |
+
+| Rejected | Why |
+|---|---|
+| Page globals (`window.x`, `x`, `'x' in window`) | they exist only in the page's world |
+| Event handlers and reassigned built-ins (`window.onresize`, `window.fetch`) | each world has its own value |
+| Custom properties on DOM objects (`canvas.flag`) | each world has its own |
+| `document.defaultView`, `top`, `parent`, `.prototype`, `__proto__`, `Object.getPrototypeOf` | routes to the above |
+| `Math.random`, `Date.now()`, `new Date()` | the page's are seeded or frozen, this world's are not |
+| `eval`, `Function`, and the constructors behind function values | code built at run time |
+| Assigning globals, writing to the DOM, `async` checks, a function as the result, more than one expression | not a measurement |
+
+How it is enforced: names resolve through a scope object, DOM objects are proxies with a fixed property list
+read through getters captured before the generated code ran, and checks are strict code, so `this` does not
+lead to the real window. The JavaScript engine parses the check; nothing is matched as text. An unsupported
+access fails the check even if the check catches the exception.
+
+**Boundary.** This is a guarantee about what a check's own code can name or reach through the objects it is
+given. It is not a proof about arbitrary JavaScript: it relies on the property list, on Chromium's world
+isolation and on V8. Two things stay legal and must not be misread:
+
+* Values a check creates are its own. `({}).x === undefined` says nothing about the page's `Object.prototype`.
+* DOM content is written by the generated code. `document.title === 'done'` measures the title, not that any
+  work was done. `__forge.errors`, `.console` and `.stats` are likewise the page's own report.
+
 ### Migrating old checks
 
-| Old check | Now |
-|---|---|
-| Uses `__forge.*` helpers (every shipped suite) | unchanged |
-| Reads the DOM (`document.querySelector(...)`) | unchanged; the DOM itself is still written by the code |
-| Reads a page global in any form: `window.x === 1`, `typeof x === 'undefined'`, `'x' in window` | fails with `page global 'x' is not visible to checks`; measure pixels instead, or use `page:` for diagnostics |
-| Lists window properties (`Object.keys(window)`) | fails |
+Suites that use `__forge.*`, language built-ins and DOM reads need no change. Rewrite a rejected check as a
+pixel or DOM measurement. `Array.prototype.slice.call(list)` becomes `Array.from(list)`.
 
-`page:window.x === 1` runs in the page world. It is for diagnostics and tests of the harness: suite files
-that contain it are rejected, and `DefaultEvaluator` counts it as not passed and lists it under
-`details["checks"]["not_authoritative"]`. The prefix was a syntax error before, so no old check changes
-meaning by it. The pipeline's `checks_passed` leaves such checks out and optimizer feedback says why.
-
-Not caught, so avoid them in checks:
-
-* Custom properties on DOM objects (`canvas.flag`) are per world: they read as `undefined` even if the page
-  set them. So do page globals reached indirectly (`document.defaultView.x`, `Function('return x')()`).
-* Built-in names that the page reassigned (`window.fetch = null`, `window.onresize = f`) keep this world's own
-  value. That is what protects checks from tampering, but a check cannot detect the reassignment.
-* DOM content (`document.title === 'done'`) is written by the generated code. A check on it proves only that
-  the code wrote it. The same goes for `__forge.errors`, `.console` and `.stats`.
+`page:<expr>` runs in the page world, for diagnostics and tests of the harness. Suite files that contain it
+are rejected, `DefaultEvaluator` counts it as not passed and lists it under
+`details["checks"]["not_authoritative"]`, the pipeline's `checks_passed` leaves it out, and optimizer feedback
+says why. The prefix was a syntax error before, so no old check changes meaning by it.
 
 ## Threat model and layers of defence
 
