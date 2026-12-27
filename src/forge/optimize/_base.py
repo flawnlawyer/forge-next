@@ -6,7 +6,7 @@ strategies differ only in *which* candidate they ask for next.
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from forge.contracts.errors import ForgeError, JobCancelled, ValidationError
 from forge.contracts.protocols import EventSink, Generator
@@ -162,6 +162,24 @@ class RunContext:
 
 def resolve_cancel(own: Optional[CancelFn], override: Optional[CancelFn]) -> Optional[CancelFn]:
     return override if override is not None else own
+
+
+def rebuild(optimizer: Any, cls: type, state: Sequence[str] = (), **settings: Any) -> Any:
+    """``cls(**settings)``, for ``fresh()``: refuses if that would lose anything set on ``optimizer``.
+
+    ``state`` names the attributes that hold learning state, which a fresh optimizer must not inherit.
+    """
+    if type(optimizer) is not cls:
+        raise ValidationError("%s must define its own fresh(): the one inherited from %s would build a %s"
+                              % (type(optimizer).__name__, cls.__name__, cls.__name__))
+    new = cls(**settings)
+    have, got = vars(optimizer), vars(new)
+    lost = sorted(k for k in set(have) | set(got) if k not in state
+                  and (k not in have or k not in got or have[k] != got[k]))
+    if lost:
+        raise ValidationError("%s cannot be reconstructed: %s would not carry over; pass settings to the constructor"
+                              % (cls.__name__, ", ".join(lost)), details={"attributes": lost})
+    return new
 
 
 def check_threshold(value: float, name: str = "threshold") -> float:

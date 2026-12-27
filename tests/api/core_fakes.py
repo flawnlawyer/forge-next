@@ -153,6 +153,9 @@ class FakeOptimizer:
         self.started = started
         self.calls = 0
 
+    def fresh(self):
+        return FakeOptimizer(self.name, self.delay_s, self.started)
+
     def optimize(self, task, generator, *, budget, run_id, sink=None, cancel=None):
         self.calls += 1
         run = PipelineRun(id=run_id, task=task, strategy=self.name)

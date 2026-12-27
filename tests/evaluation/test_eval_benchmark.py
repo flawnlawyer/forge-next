@@ -214,10 +214,11 @@ def test_cancel_before_start_yields_empty_summary(tmp_path):
 
 
 def test_run_with_optimizer_records_runs():
-    opt = FakeOptimizer()
+    built = []
     st = MemStore()
-    exp = run_suite(FakeGenerator(outcome_by_seed), tiny_suite(), optimizer=opt, budget=2,
-                    hardware=HW, store=st)
+    exp = run_suite(FakeGenerator(outcome_by_seed), tiny_suite(), budget=2, hardware=HW, store=st,
+                    optimizer_factory=lambda: built.append(FakeOptimizer()) or built[-1])
+    opt = built[0]                                             # the one the benchmark worked on
     assert len(opt.calls) == 4 and all(b == 2 for _, b, _ in opt.calls)
     assert len(st.runs) == 4
     # best of two consecutive seeds always contains a pass
@@ -394,6 +395,9 @@ def test_seed_metadata_is_complete_and_stable(tmp_path):
 def test_unknown_and_unpaired_seeds_are_not_invented():
     class NoSeed:
         name = "noseed"
+
+        def fresh(self):
+            return NoSeed()
 
         def optimize(self, task, generator, *, budget, run_id, sink=None):
             from forge.contracts.types import PipelineRun

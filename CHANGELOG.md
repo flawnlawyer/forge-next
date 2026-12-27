@@ -54,6 +54,11 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Benchmarks: tasks no longer share seeds.** Seeds derive from (task id, repetition), are the same for every
   strategy (now including `PromptBandit`, new `base_seed` option) and are recorded in full. `metrics.seed` is
   `null` when unknown instead of repeating the assigned seed. New runs do not repeat published seeds.
+- **Benchmarks: each run owns its optimizer.** Benchmarks running at the same time in one `Forge` shared one
+  optimizer and overwrote each other's seeds. Every run now constructs its own, and is refused if that is not
+  possible. Behaviour change: a benchmarked bandit always starts untrained and no longer trains the bandit
+  that `run_task` uses; custom optimizers need `fresh()` or `optimizer_factory`.
+- **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 
 ### Fixed during integration

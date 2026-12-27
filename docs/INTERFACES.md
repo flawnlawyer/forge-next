@@ -141,8 +141,9 @@ def load_suite(name_or_path: str) -> BenchmarkSuite        # built-ins: "smoke",
 def list_suites() -> list[str]
 def capture_environment(provider: ModelProvider | None = None) -> dict   # software versions
 def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Store | None = None,
-              optimizer: Optimizer | None = None, budget: int = 1, repetitions: int = 1,
-              name: str = "", config: dict | None = None, hardware: HardwareProfile | None = None,
+              optimizer: Optimizer | None = None,      # must have fresh(); never run itself
+              optimizer_factory: Callable[[], Optimizer] | None = None,
+              budget: int = 1, repetitions: int = 1, name: str = "", config: dict | None = None, hardware: HardwareProfile | None = None,
               model_info: ModelInfo | None = None, simulated: bool = False,
               results_dir: str | None = None, sink: EventSink | None = None,
               cancel: Callable[[], bool] | None = None) -> ExperimentRecord
@@ -169,7 +170,9 @@ Contract v1.1 (after A6 delivery): `Optimizer.optimize(..., budget: int | None, 
 `run.config["cancelled"] is True` (the `pipeline.run` job handler must check it and finish the job
 as CANCELLED). `Candidate.prompt_variant` records the template used. Bandit learning state lives on
 the optimizer instance: `forge.api` keeps ONE optimizer instance per strategy per `Forge` and may
-persist `PromptBandit.state_dict()` under `<home>/state/bandit.json`.
+persist `PromptBandit.state_dict()` under `<home>/state/bandit.json`. Benchmarks do not use that instance: each
+constructs its own through `fresh()` or the registry factory.
+
 
 ## forge.runtime (A1)
 

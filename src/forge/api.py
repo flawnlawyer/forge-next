@@ -377,6 +377,24 @@ class Forge:
             self._owned_optimizers.add(name)
             return opt
 
+    def _benchmark_optimizer(self, strategy: Optional[str]) -> Dict[str, Any]:
+        """``run_suite`` arguments that give a benchmark its own optimizer.
+
+        Never the cached one from ``_get_optimizer``: jobs run at the same time, and what a bandit learned
+        elsewhere (or saved under ``<home>/state``) must not leak into an experiment.
+        """
+        name = strategy or self.config.pipeline.strategy
+        with self._lock:
+            if name in self._optimizers and name not in self._owned_optimizers:
+                return {"optimizer": self._optimizers[name]}         # supplied by the caller; needs fresh()
+
+        def build() -> Any:
+            try:
+                return self._create("optimizer", name, self.config)
+            except NotFound as exc:
+                raise ValidationError("unknown strategy %r" % name, details=exc.details) from exc
+        return {"optimizer_factory": build}
+
     def _optimizer_state_path(self, name: str) -> Path:
         fname = "bandit.json" if name == "bandit" else "%s.json" % re.sub(r"[^A-Za-z0-9_.-]", "_", name)
         return self.home / "state" / fname
@@ -748,7 +766,7 @@ class Forge:
         model = model or self.config.models.default_model
         sink = _StoreSink(self.store, self._broadcast, job_id=job_id)
         pipeline = self._make_pipeline(model=model, cancel=cancel, sink=sink)
-        optimizer = self._get_optimizer(strategy)
+        own = self._benchmark_optimizer(strategy)
         model_info = None
         try:
             model_info = self.provider.describe(model)
@@ -758,11 +776,11 @@ class Forge:
         cfg = {"strategy": strategy or self.config.pipeline.strategy, "budget": budget, "model": model,
                "provider": provider_name, "forge": redact(self.config)}
         out_dir = results_dir if results_dir is not None else str(self.home / "results")
-        return ev.run_suite(pipeline, suite_obj, store=self.store, optimizer=optimizer, budget=budget,
+        return ev.run_suite(pipeline, suite_obj, store=self.store, budget=budget,
                             repetitions=repetitions, name=name or suite_obj.name, config=cfg,
                             hardware=self.hardware(), model_info=model_info,
                             simulated=str(provider_name).startswith(_SIMULATED_PROVIDERS),
-                            results_dir=out_dir, sink=sink, cancel=cancel)
+                            results_dir=out_dir, sink=sink, cancel=cancel, **own)
 
     def submit_benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1,
                          repetitions: int = 1, model: Optional[str] = None, priority: int = 0) -> JobRecord:

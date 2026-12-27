@@ -25,6 +25,7 @@ from forge.contracts.types import (Candidate, Event, ExperimentRecord, Generativ
                                    HardwareProfile, ModelInfo, PipelineRun, TrialRecord, new_id)
 
 from . import stats
+from ._isolation import own_optimizer
 from .tasks import BenchmarkSuite
 from .tracking import ExperimentTracker, capture_environment, capture_hardware
 
@@ -202,14 +203,19 @@ def _write_json_atomic(path: str, payload: Mapping[str, Any]) -> None:
 
 
 def _results_path(results_dir: str, name: str, started: float) -> str:
+    """Create an empty results file and return its path. Creating it is what claims the name: benchmarks
+    that start in the same second would otherwise pick the same path and overwrite each other."""
     os.makedirs(results_dir, exist_ok=True)
     stamp = datetime.fromtimestamp(started, tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     base = os.path.join(results_dir, "%s-%s" % (stamp, _slug(name)))
     path, i = base + ".json", 1
-    while os.path.exists(path):
-        i += 1
-        path = "%s-%d.json" % (base, i)
-    return path
+    while True:
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return path
+        except FileExistsError:
+            i += 1
+            path = "%s-%d.json" % (base, i)
 
 
 def _model_config(model_info: Optional[ModelInfo], config: Mapping[str, Any],
@@ -268,8 +274,9 @@ def _seed_schedule(task_ids: Sequence[str], repetitions: int, width: int) -> Dic
 
 
 def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[Store] = None,
-              optimizer: Optional[Optimizer] = None, budget: int = 1, repetitions: int = 1,
-              name: str = "", config: Optional[dict] = None,
+              optimizer: Optional[Optimizer] = None,
+              optimizer_factory: Optional[Callable[[], Optimizer]] = None,
+              budget: int = 1, repetitions: int = 1, name: str = "", config: Optional[dict] = None,
               hardware: Optional[HardwareProfile] = None, model_info: Optional[ModelInfo] = None,
               simulated: bool = False, results_dir: Optional[str] = None,
               sink: Optional[EventSink] = None,
@@ -281,6 +288,10 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     candidate is scored. Generator/optimizer failures become failed rows (reward 0), never
     an aborted benchmark. ``cancel()`` is checked before each trial; a cancelled experiment
     has status "cancelled" and its summary covers completed trials only.
+
+    The benchmark never runs ``optimizer`` itself. It works on a new one from ``optimizer.fresh()`` or
+    ``optimizer_factory()``, so runs that overlap in time cannot change each other's seeds or learning
+    state. An optimizer that cannot be isolated is refused with ``ValidationError`` before any work.
     """
     if not isinstance(repetitions, int) or repetitions < 1:
         raise ValidationError("repetitions must be an integer >= 1")
@@ -288,6 +299,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         raise ValidationError("budget must be an integer >= 1")
     if not suite.tasks:
         raise ValidationError("suite has no tasks")
+    optimizer = own_optimizer(optimizer, optimizer_factory)      # from here on, private to this benchmark
     cfg: Dict[str, Any] = dict(config or {})
     name = name or "%s-%s" % (suite.name, cfg.get("model") or (model_info.name if model_info else "run"))
     hw = hardware if hardware is not None else capture_hardware()
@@ -386,15 +398,9 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                         # Trials must be independent samples (review M1): give the optimizer a seed
                         # per (task, repetition). Before this fix every repetition of SingleShot used
                         # seed 0, so repetitions were identical by construction.
-                        saved_seed = getattr(optimizer, seed_attr) if seed_attr else None
                         if seed_attr:
                             setattr(optimizer, seed_attr, seed)
-                        try:
-                            run = optimizer.optimize(task, generator, budget=budget, run_id=run_id,
-                                                     sink=sink)
-                        finally:
-                            if seed_attr:
-                                setattr(optimizer, seed_attr, saved_seed)
+                        run = optimizer.optimize(task, generator, budget=budget, run_id=run_id, sink=sink)
                         n_cands = len(run.candidates)
                         cand_seeds = [c.seed for c in run.candidates]
                         cand = _best_candidate(run)

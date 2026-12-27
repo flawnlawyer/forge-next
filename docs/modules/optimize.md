@@ -20,6 +20,7 @@ PromptBandit(variants=None, algorithm="ucb1", seed=0, *, base_seed=None, thresho
     .state_dict() / .load_state_dict(d) / .save(path) / .load(path)
 
 opt.optimize(task, generator, *, budget, run_id, sink=None, cancel=None) -> PipelineRun
+opt.fresh() -> new optimizer, same settings, nothing learned   # what a benchmark runs on
 
 build_feedback(candidate, *, max_chars=1200) -> str
 FeedbackLog(path=None).append(task, candidate, reward=None, components=None); .rows(); .export_jsonl(path)
@@ -75,6 +76,10 @@ Registry (`REGISTRY`, kind `optimizer`, registered on `import forge.optimize`): 
   counter (distinct across tasks). `state_dict()` includes arm stats, counters and RNG state, so a
   restored bandit continues identically. `threshold`/`temperature` are configuration, not state.
   Thread-safe (internal lock), but concurrent tasks on one instance interleave arm statistics.
+- **`fresh()`** calls the constructor with the current settings. It raises `ValidationError` instead of losing
+  something: for a subclass without its own `fresh()`, or an attribute the constructor does not set. A bandit
+  restarts from its constructor arguments, whatever it has learned or loaded since.
+
 
 ## Feedback (`build_feedback`)
 

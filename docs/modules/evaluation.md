@@ -26,7 +26,7 @@ from forge.evaluation import (
 - `WeightedReward(weights=None)`, `GatedReward(gate="executed", inner=None)`.
 - `load_suite(name_or_path)`, `list_suites()`. `BenchmarkSuite` has the contract fields
   plus `sha256` and `source` (both defaulted).
-- `run_suite(generator, suite, *, store, optimizer, budget, repetitions, name, config,
+- `run_suite(generator, suite, *, store, optimizer, optimizer_factory, budget, repetitions, name, config,
   hardware, model_info, simulated, results_dir, sink, cancel) -> ExperimentRecord`
 - `compare_experiments(a, b, trials_a, trials_b) -> dict` (B - A, paired by task)
 - `forge.evaluation.stats`: `mean, stdev, median, percentile, bootstrap_ci, pass_at_k,
@@ -56,7 +56,7 @@ named by `config.pipeline.reward`.
   depend on suite order, strategy or run order. Sample `i` of a trial uses `base + i`. A plan in which two
   trials could share a seed is refused before any work.
   - *Pairing:* every built-in strategy starts from the same base seed. `PromptBandit` still learns across
-    trials, so its prompt choice (not its seeds) depends on task order. A custom optimizer without a
+    the trials of one benchmark, so its prompt choice (not its seeds) depends on task order. A custom optimizer without a
     `base_seed` or `seed` attribute cannot be paired; the run says so in its limitations.
   - *Recorded:* `config.seed_schedule` has all assignments. Each row has `repetition_seed` (assigned),
     `seed` (scored candidate, `null` if unknown), `candidate_seeds` (all samples) and `sandbox_seed`
@@ -64,7 +64,17 @@ named by `config.pipeline.reward`.
     a bandit's `seed` drives only its arm choice.
   - *Limits:* the same config gives the same seeds, not necessarily the same model output. That also
     depends on the model digest, Ollama and llama.cpp versions, thread count and hardware.
-- **Failures are data.**- **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
+- **Each benchmark owns its optimizer.** `run_suite` never runs the `optimizer` it is given. It works on a new
+  one from `optimizer.fresh()` or `optimizer_factory()`, so overlapping runs cannot change each other's seeds
+  or learning state, and a bandit starts every benchmark untrained.
+  - *Checked before any work:* two optimizers are built and compared. If they share a mutable object with each
+    other or with the original, keep state on the class, or differ (clock, unseeded random), the run is refused
+    with a `ValidationError` that names the attribute. There is no fallback to the shared object.
+  - *Custom optimizers* need a `fresh()` that returns a newly constructed object, or a factory. `cancel` is the
+    one attribute that may be shared. To benchmark a pre-trained bandit, load its state inside a factory.
+  - *Limits:* state in module globals, on disk or inside a C extension is not visible to the check. The
+    generator and model provider are still shared.
+- **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
   the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
 - **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller
   says so, the config names the `scripted` provider or the `fake` sandbox, or any trial's

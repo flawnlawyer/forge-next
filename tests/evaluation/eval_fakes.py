@@ -135,6 +135,9 @@ class FakeOptimizer:
         self.calls = []
         self.seed = 0          # set per trial by run_suite
 
+    def fresh(self):
+        return FakeOptimizer()
+
     def optimize(self, task, generator, *, budget, run_id, sink=None):
         self.calls.append((task.id, budget, run_id))
         cands = [generator.generate_candidate(task, seed=self.seed + i) for i in range(budget)]
