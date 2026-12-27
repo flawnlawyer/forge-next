@@ -76,6 +76,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   of sending) and recorded seeds to agree for every candidate of a finished run. Rows gain `seed_audit`; crashed
   trials keep their seeds in `candidate_seeds`; a killed run leaves a journal. Mismatches are reported, never
   repaired, and scoring is unchanged. Custom providers must call `forge.models.report_delivery` to be verifiable.
+- **Benchmarks: duplicate task ids are refused in every suite.** Only suite files were checked. A suite built in code
+  could repeat an id; those tasks got the same seeds and were averaged as one task in a `completed` result.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 

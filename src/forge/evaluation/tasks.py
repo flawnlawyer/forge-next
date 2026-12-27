@@ -26,7 +26,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from importlib import resources
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from forge.contracts.errors import NotFound, ValidationError
 from forge.contracts.types import GenerativeTask, VisualExpectation
@@ -71,6 +71,27 @@ class BenchmarkSuite:
     @property
     def task_ids(self) -> List[str]:
         return [t.id for t in self.tasks]
+
+
+def check_unique_ids(tasks: Sequence[GenerativeTask]) -> None:
+    """Refuse a task list in which an id occurs twice, even for equal tasks. Suites built in code skip ``parse_suite``.
+
+    Seeds, rows and statistics are keyed by task id, so tasks with one id would get the same seeds and be averaged
+    as one task. Ids are compared exactly as given: FORGE does not normalise them anywhere.
+    """
+    where: Dict[str, List[int]] = {}
+    for i, t in enumerate(tasks):
+        if isinstance(t.id, str):            # other types are refused when the seeds are planned
+            where.setdefault(t.id, []).append(i)
+    repeated = {k: v for k, v in where.items() if len(v) > 1}
+    if repeated:
+        shown = ["%r at %s" % (k, ", ".join("tasks[%d]" % i for i in v[:5]) + (", ..." if len(v) > 5 else ""))
+                 for k, v in list(repeated.items())[:10]]
+        if len(repeated) > 10:
+            shown.append("and %d more" % (len(repeated) - 10))
+        raise ValidationError("%d duplicate task id(s): %s. Every task in a suite needs its own id; to run a task "
+                              "several times use repetitions" % (len(repeated), "; ".join(shown)),
+                              details={"duplicate_task_ids": repeated})
 
 
 def suite_sha256(data: Mapping[str, Any]) -> str:

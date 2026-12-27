@@ -223,6 +223,7 @@ py -3.13 benchmarks/build_suites.py --check
 5. Report failures as well as successes: errored trials stay in the rows and in the mean.
 6. Live model benchmarks follow CLAUDE.md: opt-in, small models, no `ollama pull` without
    approval.
+7. Task ids are unique within a suite. A benchmark with duplicates is refused before it starts.
 
 ## Known limitations of the method
 

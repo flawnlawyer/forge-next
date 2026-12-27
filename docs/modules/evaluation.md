@@ -84,6 +84,12 @@ named by `config.pipeline.reward`.
     counts as an extra attempt. Runs without `verification` predate this: their `applied` was not checked.
   - *Limits:* the same config gives the same seeds, not necessarily the same model output. That also
     depends on the model digest, Ollama and llama.cpp versions, thread count and hardware.
+- **Task ids are unique within a suite.** Seeds, rows and statistics are keyed by task id. `parse_suite` refuses
+  duplicates in files, and `run_suite` refuses them in suites built in code, before any model call or saved record.
+  Equal definitions are refused too; use `repetitions` to run a task again. The error names each id and its positions
+  (`details["duplicate_task_ids"]`).
+  - Ids are compared exactly, because nothing in FORGE normalises them: `a`, `A` and `a ` are different tasks with
+    different seeds. Suite files allow only lower-case ids; suites built in code are not restricted.
 - **Each benchmark owns its optimizer.** `run_suite` never runs the `optimizer` it is given. It works on a new
   one from `optimizer.fresh()` or `optimizer_factory()`, so overlapping runs cannot change each other's seeds
   or learning state, and a bandit starts every benchmark untrained.

@@ -32,7 +32,7 @@ from . import stats
 from ._isolation import own_optimizer
 from ._manifest import RequestRecorder, build_manifest, plain
 from ._seeds import Journal, audit_trial, pending, verification
-from .tasks import BenchmarkSuite
+from .tasks import BenchmarkSuite, check_unique_ids
 from .tracking import ExperimentTracker, capture_environment, capture_hardware
 
 log = logging.getLogger(__name__)
@@ -308,6 +308,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     The benchmark never runs ``optimizer`` itself. It works on a new one from ``optimizer.fresh()`` or
     ``optimizer_factory()``, so runs that overlap in time cannot change each other's seeds or learning
     state. An optimizer that cannot be isolated is refused with ``ValidationError`` before any work.
+    So is a suite in which a task id occurs more than once.
     """
     if not isinstance(repetitions, int) or repetitions < 1:
         raise ValidationError("repetitions must be an integer >= 1")
@@ -315,6 +316,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         raise ValidationError("budget must be an integer >= 1")
     if not suite.tasks:
         raise ValidationError("suite has no tasks")
+    check_unique_ids(suite.tasks)
     for t in suite.tasks:                    # suites built in code skip the checks of parse_suite
         check_timeout(t.timeout_s, "task %r: timeout_s" % t.id)
     optimizer = own_optimizer(optimizer, optimizer_factory)      # from here on, private to this benchmark

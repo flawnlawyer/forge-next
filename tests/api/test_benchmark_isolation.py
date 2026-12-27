@@ -183,3 +183,26 @@ def test_queued_benchmarks_record_their_own_configuration(forge, tmp_path):
         sent_seeds = [c["effective"]["seed"] for r in data["rows"] for c in r["metrics"]["candidate_requests"]]
         assert sent_seeds == [s for _, s in sent(provider, who)]
         assert m["effective"]["sampling"]["num_threads"] == 1   # what the governor in core_fakes recommends
+
+
+@pytest.mark.parametrize("built_in_code", [False, True])
+def test_duplicate_task_ids_fail_the_job_and_leave_no_result(forge, tmp_path, monkeypatch, built_in_code):
+    path = write_suite(tmp_path, "a", 2)
+    if built_in_code:                                           # past the check that suite files get when they are loaded
+        import forge.evaluation as ev
+        suite = ev.load_suite(path)
+        suite.tasks.append(suite.tasks[0])
+        monkeypatch.setattr(ev, "load_suite", lambda name: suite)
+    else:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["tasks"].append(dict(doc["tasks"][0], prompt="another"))
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+    f, provider = forge()
+    with pytest.raises(ValidationError, match="duplicate task id.*'a-0'"):
+        f.benchmark(path, strategy="best_of_n", budget=2)
+    rec = f.wait(f.submit_benchmark(path, strategy="best_of_n", budget=2).id, timeout=WAIT_S)
+    assert rec.state is JobState.FAILED and "'a-0'" in str(rec.error) and rec.result is None
+    assert provider.calls == [] and f.experiments() == []
+    assert not list(tmp_path.rglob("results/*"))

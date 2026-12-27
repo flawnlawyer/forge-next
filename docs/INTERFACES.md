@@ -140,6 +140,7 @@ class DefaultEvaluator:   def __init__(self, *, artifacts: ArtifactStore | None 
 class WeightedReward:     def __init__(self, weights: dict[str, float] | None = None)
 class GatedReward:        def __init__(self, gate: str = "executed", inner: RewardFunction | None = None)
 @dataclass class BenchmarkSuite: name: str; version: str; description: str; tasks: list[GenerativeTask]; references: dict[str, str]; sha256: str = ""; source: str = ""
+# task ids must be unique: load_suite and run_suite raise ValidationError otherwise
 def load_suite(name_or_path: str) -> BenchmarkSuite        # built-ins: "smoke", "canvas-basic"
 def list_suites() -> list[str]
 def capture_environment(provider: ModelProvider | None = None) -> dict   # software versions
