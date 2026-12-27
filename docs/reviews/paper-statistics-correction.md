@@ -1,7 +1,8 @@
-# Proposed correction to the paper's strategy comparison
+# Correction of the paper's strategy comparison
 
-**Status: draft for the author. Nothing in `paper/` has been changed.** It concerns §5.4 and the passages that rely on
-it. Background: [COMPARING_STRATEGIES.md](../research/COMPARING_STRATEGIES.md).
+**Status: approved and applied on 2026-12-27 in version 2 of the paper (`paper/forge.html`, `paper/forge.pdf`).** Version 1 is
+kept unchanged in `paper/versions/v1` and under tag `v0.1.0rc1`. This file is the reasoning behind the revision; it quotes
+version 1, and the wording in version 2 differs slightly. It concerns §5.4 and the passages that rely on it. Background: [COMPARING_STRATEGIES.md](../research/COMPARING_STRATEGIES.md).
 
 ## Recommendation
 
@@ -89,7 +90,9 @@ These points do not show that the strategies have no effect. They show that this
 > strategy differences, separated the effect of the starting seed from the effect of later candidates, and corrected
 > statements in §5.4, §6 and §7. The original version remains available.
 
-## Decisions for the author
+## Decisions
 
-- Whether to publish the revision now or together with the experiment proposed in COMPARING_STRATEGIES.md §6.
-- Whether to keep the individual intervals in Table 3 with the caveat above, or withdraw them too.
+- The revision is published without waiting for the experiment proposed in COMPARING_STRATEGIES.md §6.
+- The individual intervals in Table 3 are kept with the caveat above.
+- Version 2 also states that the checks could be forged in the release used (§7), and corrects §6, which said that a
+  host-side measurement backs them.

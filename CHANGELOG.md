@@ -92,7 +92,10 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   Results of uncancelled runs are the same as before, and older results are not recalculated.
 - **Docs: comparing strategies.** `docs/research/COMPARING_STRATEGIES.md` explains why best-of-N against single-shot does
   not isolate selection, and proposes an experiment that does (not run). `BENCHMARKS.md` has a dated note on the published
-  comparison; its numbers are unchanged. `docs/reviews/paper-statistics-correction.md` is a draft; the paper is unchanged.
+  comparison; its numbers are unchanged.
+- **Paper: version 2.** Withdraws the p-value and confidence intervals of the differences between strategies and corrects
+  related statements; measured results are unchanged. Version 1 is kept in `paper/versions/v1`. Reasons:
+  `docs/reviews/paper-statistics-correction.md`.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 

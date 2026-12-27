@@ -41,6 +41,8 @@
 <h1>FORGE: Resource-Constrained Generative Execution of Model-Written Code on CPU-Only Hardware</h1>
 <p class="authors">Ayush Ojha (flawnlawyer) &nbsp;·&nbsp; Mamata Ghimire</p>
 <p class="affil">Independent Researchers</p>
+<p class="affil"><b>Version 2, 27 December 2026.</b> Corrects version 1 of 17 December 2026: the statistical inference about
+strategies is withdrawn. Measured results are unchanged. See “Changes in this version” at the end.</p>
 
 <div class="abstract">
 <b>ABSTRACT</b>
@@ -57,9 +59,11 @@ supervisor for enforcement and the job-wide limit as a backstop. FORGE keeps a s
 core and treats every external capability as optional. On a 24-task canvas benchmark with
 qwen2.5-coder:1.5b (Q4_K_M) running on a 6-core AMD Ryzen 5 8640HS with 16 GB of RAM and no
 discrete GPU, a single sample passed 59.7% of tasks on average over three seeds. Best-of-4 and
-iterative refinement each passed 79.2%, a gain of 19 points (paired sign test p = 0.003), but both
-select with the benchmark's own checks, and best-of-4 does not exceed three independent samples
-scored the same way (pass@3 = 83.3%). We report all numbers with raw data, including a runner bug and
+iterative refinement each passed 79.2%. This is 19 points above the three-seed single-shot mean, but
+11 of those points come from the seed at which both strategies started; attempts after the first
+solved 2 more tasks of 24. Both use the benchmark's own checks, and best-of-4 does not exceed three
+samples scored the same way (pass@3 = 83.3%). The experiment does not show how much either strategy
+helps. We report all numbers with raw data, including a runner bug and
 an admission-control defect that each distorted a result before we found them.
 </div>
 <p class="kw"><b>Keywords:</b> code generation, sandboxing, resource-constrained inference, CPU-only LLMs,
@@ -90,8 +94,8 @@ interception, a strict content security policy and tamper-resistant measurement 
 <li>An admission-controlled runtime with a stable, standard-library-only core, persistent job state,
 crash recovery, and optional integrations for models, browsers and telemetry (§3.2, §3.3).</li>
 <li>A deterministic evaluation suite with browser-validated reference solutions, a statistical
-reporting procedure, and measured results for single-shot, best-of-N and refinement on a 1.5B model,
-including two defects in our own measurement pipeline and how they were corrected (§5).</li>
+reporting procedure, and measured, descriptive results for single-shot, best-of-N and refinement on a
+1.5B model, including two defects in our own measurement pipeline and how they were corrected (§5).</li>
 </ol>
 
 <h2>2&nbsp;&nbsp;Background and related work</h2>
@@ -325,9 +329,10 @@ canvas fails every task. A cross-check that no task's checks are fully satisfied
 reference solution was run against a test double of the harness page that implements the same
 helper contract, not the production page.</p>
 <p>We compared three strategies under the same evaluator and reward. Single-shot generation was run
-with three independent seeds per task (0, 1, 2; temperature 0.2), giving a per-task estimate of
+with three seeds, the same for every task (0, 1, 2; temperature 0.2), giving a per-task estimate of
 pass@1 and a pass@3. Best-of-4 (seeds 0–3, temperatures 0.2, 0.6, 0.8, 0.8) and refinement (budget 4,
-patience 1) were run once each. Pass rate is the primary metric; mean reward is secondary, because a
+patience 1) were run once each, starting at seed 0 and going on to the next seeds only when the first
+candidate fell short. Pass rate is the primary metric; mean reward is secondary, because a
 wrong drawing still earns partial credit for executing safely and drawing something. Table 3
 summarises the results; Figure 3 shows every task.</p>
 <table>
@@ -340,7 +345,8 @@ summarises the results; Figure 3 shows every task.</p>
 </tbody>
 <caption>Table 3. canvas-basic v1.0.0 with qwen2.5-coder:1.5b on CPU. The single-shot interval is a
 seeded bootstrap over tasks; the best-of-4 and refinement intervals are exact (Clopper–Pearson) for
-19 of 24 tasks.</caption>
+19 of 24 tasks. All of them assume independent tasks. All tasks used the same seeds, so the intervals may be
+too narrow.</caption>
 </table>
 <figure>
 <img src="figures/fig_per_task.svg" alt="Dot plot of per-task reward for the three strategies across 24 tasks.">
@@ -348,17 +354,30 @@ seeded bootstrap over tasks; the best-of-4 and refinement intervals are exact (C
 values between 0 and 1 also reflect seed-to-seed variation. No strategy solved <i>bar-chart</i>,
 <i>pie-chart</i>, <i>grid-lines</i> or <i>smiley</i>.</figcaption>
 </figure>
-<p>Paired by task against single-shot pass@1, best-of-4 raised the pass rate by 0.194 (paired
-bootstrap 95% CI 0.097 to 0.306) and refinement by the same 0.194 (CI 0.069 to 0.306). Each improved
-12 tasks and worsened one; the exact two-sided sign test gives p = 0.0034 for both. Mean reward rose
-by 0.133 and 0.129 respectively. Refinement reached the same pass rate as best-of-4 while spending
-half as many samples on the tasks it ultimately failed (10 against 20).</p>
-<p>These gains must be read with two qualifications. First, both strategies use the task's checks as
+<p>Compared with the three-seed single-shot mean, the pass rate was 0.194 higher for both strategies, and
+mean reward was 0.133 (best-of-4) and 0.129 (refinement) higher. We report these as descriptive
+differences. They have two parts. Both strategies started at seed 0, which alone passed 0.708 of tasks
+against a three-seed mean of 0.597; that accounts for 0.111 of the difference and is not an effect of
+either strategy. Relative to that same first candidate, later candidates solved two more tasks for
+each strategy, the remaining 0.083. On the 17 tasks where the first candidate already reached the
+stopping threshold, neither strategy selected or refined anything; these include 10 of the 12 tasks on
+which each strategy exceeded the single-shot mean.</p>
+<p>Version 1 of this paper gave confidence intervals for these differences and a sign test p-value of
+0.0034. We withdraw them: they are not evidence that either strategy is effective. They treated tasks as
+independent although all tasks shared the same seeds, and they compared one run with a mean of three.
+We do not give corrected values, because the recorded data cannot support them. This does not show that the
+strategies have no effect; it means that this experiment cannot tell how large the effect is.</p>
+<p>Refinement spent half as many samples as best-of-4 on the tasks it ultimately failed (10 against 20),
+partly because it stops after one round without improvement and best-of-4 does not. The equal pass rates come
+from different tasks and do not make the two methods equivalent.</p>
+<p>Two more qualifications apply. First, both strategies use the task's checks as
 an oracle: best-of-4 keeps the highest-scoring candidate and refinement is told which checks failed.
-Consistent with that, best-of-4 did not exceed what three independent samples achieve when any
-passing sample counts (pass@3 = 0.833); with an oracle, sampling more is the main effect. A
-deployable selector would need checks supplied by the user, or a check-free signal such as the
-host-side image score, which we have not yet evaluated. Second, the suite is small: seven tasks were solved by
+Best-of-4 did not exceed what three single-shot samples achieve when any passing sample counts
+(pass@3 = 0.833), which is an oracle measure too. Best-of-4 also includes the single-shot candidate and may
+draw three more, so the comparison does not separate additional sampling from selection. A deployable
+selector would need checks supplied by the user or a signal that does not depend on the expected
+answer. The host-side image score is not such a signal, because it compares the image with the task's expected
+colours and coverage. Second, the suite is small: seven tasks were solved by
 every strategy and every seed and four by none, so the comparison is decided on the remaining
 thirteen.</p>
 <p>Seeds matter on this model. Thirteen of the 24 tasks changed outcome between seeds, and the
@@ -371,6 +390,11 @@ The superseded file is kept in the repository and not used here.</p>
 layout: bar heights proportional to values, pie sectors with given angles, evenly spaced grid lines,
 facial features in specific places. The model draws something plausible in each case, which is why
 their rewards stay well above zero, but misses the positions that the checks require.</p>
+<p><b>Proposed experiment (not conducted).</b> Separating sampling from selection needs four arms with matched
+tasks, repetitions and seeds: one candidate; four candidates of which the first is always taken; four candidates
+with oracle selection; and the same four candidates with a selector that sees neither the checks nor any expected
+answer. The second arm controls for the additional candidates, the third is an upper reference, and the fourth
+against the second is the actual question. We have proposed this experiment and have not run it.</p>
 
 <h3>5.5&nbsp;&nbsp;An incident: the admission controller corrupted a benchmark</h3>
 <p>Our first best-of-4 run reported a pass rate of 0.583, lower than single-shot. Inspection showed
@@ -392,12 +416,12 @@ pattern matching reduced the adversarial bypass rate from 24% to 2%. FORGE meets
 generated code not to use the network is a filter; removing the network from the browser context
 is an invariant. Asking code to stop after a second of CPU is a filter; a job-wide limit set before
 the process runs its first instruction is an invariant. Where FORGE still relies on the code's
-cooperation (checks evaluated in the page's own JavaScript realm), we say so and back it with a
-host-side measurement the code cannot touch.</p>
+cooperation (checks evaluated in the page's own JavaScript realm), we say so and add a host-side
+measurement the code cannot touch, although that measurement covers colours and coverage, not positions (§7).</p>
 <p><b>What the numbers do and do not show.</b> They show that a complete, isolated
 generate-execute-score loop runs in seconds per task on a CPU-only laptop, that a 1.5B model passes
-most simple canvas tasks some of the time, and that, given an oracle, a few extra samples or one
-round of feedback recover most of the remaining tasks. They do not show that either strategy helps
+most simple canvas tasks some of the time, and that, given an oracle, later candidates or feedback
+recovered two of the seven tasks that the first candidate failed. They do not show how much either strategy helps, that it helps
 without an oracle, that the gains transfer to other tasks or models, or that FORGE is more efficient
 than other systems; no controlled comparison with other systems was run.</p>
 
@@ -405,9 +429,22 @@ than other systems; no controlled comparison with other systems was run.</p>
 <ul>
 <li>One model, one 24-task synthetic suite, one machine. The suite favours precise, checkable
 drawings and does not represent general programming.</li>
-<li>Best-of-4 and refinement were run once each; single-shot three times. Wider confidence
-intervals would require more tasks rather than more repetitions, since repetitions were
-outcome-stable.</li>
+<li><i>Statistical inference.</i> The strategy comparison is descriptive. Repetitions were unequal (three for
+single-shot, one for the others), seeds were shared by all tasks, and the seed plan was not recorded in a
+verifiable form. Thirteen of 24 tasks changed outcome between single-shot seeds, so one run per strategy says
+little about its average. Narrower and valid intervals need more tasks, seeds that differ between tasks, and equal
+repetitions.</li>
+<li><i>Selection is not isolated.</i> Best-of-4 includes the single-shot candidate and may draw three more. Isolating
+selection needs equal candidate budgets, preferably the same candidates for every selector.</li>
+<li><i>Oracle use.</i> Best-of-4 selects and stops with the checks that score it, and refinement also puts failed checks
+in the prompt.</li>
+<li><i>Checks could be forged.</i> In the release used here, checks ran in the same JavaScript realm as the generated
+code, so a program could change built-in functions that the checks rely on. The host-side image score does not test
+positions and would not reliably reveal this. The result files do not contain the programs, so we cannot rule it out
+from them.</li>
+<li><i>Prompt bandit.</i> We report no bandit results. In FORGE, replications change the model seeds but not the bandit's
+own seed. Replications of a Thompson-sampling bandit therefore share one stream of arm-choice randomness and are not
+independent runs of the bandit.</li>
 <li>Linux paths (process groups, resource limits, <code>/proc</code> telemetry) are implemented and
 unit-tested against fixtures but have not been run on a Linux host. On Linux, memory limits rely on
 polling and are weaker than on Windows.</li>
@@ -426,22 +463,46 @@ entirely on an ordinary laptop CPU, with limits whose actual behaviour was measu
 assumed. The most useful lessons were empirical: the operating system's CPU-time limits were
 unreliable and a simple supervisor was not; changing a thread count silently cost a model reload; a
 correct admission decision corrupted a benchmark until the layer above learned to wait; and reusing
-one seed made a weak baseline look strong. The next steps are a check-free selector, a larger
+one seed made a weak baseline look strong. The next steps are the proposed four-arm experiment with a check-free selector, a larger
 held-out task suite, more models, and a verification run on Linux. Training will be considered only
 if measurements show that inference-time strategies have stopped improving.</p>
 
 <h2>Availability</h2>
 <p>FORGE is released under the MIT License at https://github.com/flawnlawyer/forge-next. The source
 code, task suites, raw benchmark files, all evidence referenced in this paper and the scripts that
-regenerate its figures are in that repository; the results in this version of the paper correspond
-to release tag <code>v0.1.0rc1</code>. The preliminary study's original repository is
+regenerate its figures are in that repository; the results in this version of the paper are those of
+version 1 and correspond to release tag <code>v0.1.0rc1</code>. Version 1 of the paper is kept unchanged under that tag
+and in <code>paper/versions/v1</code>. The preliminary study's original repository is
 https://github.com/flawnlawyer/forge.</p>
+
+<h2>Changes in this version</h2>
+<table>
+<thead><tr><th>Version</th><th>Date</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>17 December 2026</td><td>First version, release tag <code>v0.1.0rc1</code>.</td></tr>
+<tr><td>2</td><td>27 December 2026</td><td>Correction. No measurement was added, removed or changed.</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Withdrawn: the p-value (0.0034; 0.003 in the abstract) and the confidence intervals of the differences between
+strategies (§5.4, abstract). No replacements are given.</li>
+<li>Added: how much of each difference comes from the starting seed (§5.4), and a caveat on the intervals in Table 3.</li>
+<li>Corrected: version 1 said that extra samples or feedback “recover most of the remaining tasks”; they recovered two of
+seven (§6). It called repetitions “outcome-stable”; 13 of 24 tasks changed outcome (§7). It called the seeds
+“independent”; all tasks shared them (§5.4). It said that more tasks would give “wider” intervals; narrower was meant (§7).</li>
+<li>Corrected: version 1 named the host-side image score as a possible check-free signal. It uses the expected colours (§5.4).</li>
+<li>Removed: the statement that with an oracle “sampling more is the main effect”, which this experiment cannot show (§5.4).</li>
+<li>Added to the limitations: selection is not isolated, the checks could be forged, and replications of a Thompson-sampling bandit
+are not independent (§7).</li>
+<li>Added: a proposed four-arm experiment, which has not been conducted (§5.4).</li>
+</ul>
 
 <h2>Acknowledgments</h2>
 <p>AI assistance: the FORGE implementation was written largely with Claude Code (Anthropic), run as
 several coding agents working on separate modules under a coordinating agent, and the first draft of
 this paper was produced with the same tool. An independent AI review of the draft, which checked
-every number against the raw data, prompted this revision. The authors set the goals and
+every number against the raw data, prompted changes before version 1. The correction in version 2 follows a
+later review of the evaluator and its statistics, also done with Claude Code. The authors set the goals and
 constraints, approved the design decisions and every installation or download, chose what to
 measure, and are responsible for all claims; every number in the paper is traceable to a committed
 file produced by the code.</p>

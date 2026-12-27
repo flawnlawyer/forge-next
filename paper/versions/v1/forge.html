@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FORGE: Resource-Constrained Generative Execution of Model-Written Code on CPU-Only Hardware</title>
+<style>
+  @page { size: A4; margin: 20mm 18mm 20mm 18mm; }
+  :root { --ink:#191919; --ink2:#555; --rule:#cfcfcf; }
+  html { font-family: "Georgia", "Times New Roman", serif; font-size: 10.4pt; color: var(--ink); line-height: 1.42; }
+  body { margin: 0 auto; max-width: 172mm; }
+  h1 { font-size: 17pt; line-height: 1.22; margin: 0 0 8pt; text-align: center; font-weight: 700; }
+  .authors { text-align: center; margin: 0 0 2pt; font-size: 11pt; }
+  .affil { text-align: center; color: var(--ink2); font-size: 9.4pt; margin: 0 0 14pt; }
+  .abstract { margin: 0 8mm 14pt; font-size: 9.6pt; }
+  .abstract b { display:block; text-align:center; margin-bottom:3pt; letter-spacing: .04em; }
+  .kw { margin: 0 8mm 16pt; font-size: 9pt; color: var(--ink2); }
+  h2 { font-size: 12pt; margin: 16pt 0 5pt; break-after: avoid; }
+  h3 { font-size: 10.6pt; margin: 11pt 0 3pt; break-after: avoid; font-style: italic; font-weight: 600; }
+  p { margin: 0 0 6pt; text-align: justify; hyphens: auto; }
+  ul, ol { margin: 0 0 6pt 0; padding-left: 16pt; }
+  li { margin-bottom: 2pt; text-align: justify; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0 4pt; font-size: 8.8pt; break-inside: avoid; }
+  th, td { padding: 2.6pt 5pt; text-align: left; vertical-align: top; }
+  thead th { border-top: 1.2pt solid var(--ink); border-bottom: 0.7pt solid var(--ink); font-weight: 600; }
+  tbody tr:last-child td { border-bottom: 1.2pt solid var(--ink); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  caption { caption-side: bottom; font-size: 8.6pt; color: var(--ink2); text-align: left; padding-top: 4pt; }
+  figure { margin: 8pt 0 10pt; break-inside: avoid; }
+  figure img { width: 100%; }
+  figcaption { font-size: 8.6pt; color: var(--ink2); margin-top: 3pt; text-align: justify; }
+  code { font-family: "Consolas", "DejaVu Sans Mono", monospace; font-size: 8.8pt; }
+  .arch { font-family: "Consolas", monospace; font-size: 7.9pt; line-height: 1.25; white-space: pre; border: 0.6pt solid var(--rule); padding: 7pt 9pt; break-inside: avoid; }
+  .refs { font-size: 8.7pt; }
+  .refs li { margin-bottom: 3pt; text-align: left; }
+  .note { font-size: 8.8pt; color: var(--ink2); }
+  a { color: inherit; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<h1>FORGE: Resource-Constrained Generative Execution of Model-Written Code on CPU-Only Hardware</h1>
+<p class="authors">Ayush Ojha (flawnlawyer) &nbsp;·&nbsp; Mamata Ghimire</p>
+<p class="affil">Independent Researchers</p>
+
+<div class="abstract">
+<b>ABSTRACT</b>
+Small code models now run on ordinary laptops, but running the code they write is a separate
+problem. It must be isolated from the host, held to hard CPU and memory limits, scored by something
+better than "it did not crash", and improved without a training cluster. We present FORGE, a
+framework that turns a prompt into JavaScript with a local quantized model, executes it in a
+headless Chromium sandbox confined by a Windows Job Object, scores the rendered canvas against
+deterministic checks, and spends a small sample budget on reward-guided selection or refinement.
+The design was driven by measurement. On the target laptop, the operating system's own CPU-time
+limits often failed to fire and otherwise overshot by 0.11–2.27 s, while a supervisor polling job
+accounting every 20 ms stopped work within one 15.6 ms accounting tick in every trial; FORGE uses the
+supervisor for enforcement and the job-wide limit as a backstop. FORGE keeps a standard-library-only
+core and treats every external capability as optional. On a 24-task canvas benchmark with
+qwen2.5-coder:1.5b (Q4_K_M) running on a 6-core AMD Ryzen 5 8640HS with 16 GB of RAM and no
+discrete GPU, a single sample passed 59.7% of tasks on average over three seeds. Best-of-4 and
+iterative refinement each passed 79.2%, a gain of 19 points (paired sign test p = 0.003), but both
+select with the benchmark's own checks, and best-of-4 does not exceed three independent samples
+scored the same way (pass@3 = 83.3%). We report all numbers with raw data, including a runner bug and
+an admission-control defect that each distorted a result before we found them.
+</div>
+<p class="kw"><b>Keywords:</b> code generation, sandboxing, resource-constrained inference, CPU-only LLMs,
+evaluation, best-of-N sampling, iterative refinement, Windows Job Objects</p>
+
+<h2>1&nbsp;&nbsp;Introduction</h2>
+<p>A 1.5-billion-parameter code model quantized to four bits fits in roughly one gigabyte and
+generates around thirty tokens per second on a laptop CPU. That is fast enough to be useful, and it
+means code generation no longer requires a GPU or a cloud account. What it does not solve is
+everything that happens after the model answers. Generated code is untrusted. It can loop forever,
+allocate until the machine swaps, or try to reach the network. A laptop that is also someone's
+daily workstation cannot give that code unlimited room. And a pass/fail signal of "the script ran"
+says almost nothing about whether it did what was asked.</p>
+<p>FORGE (Framework for Optimized Resource-Constrained Generative Execution) addresses that gap
+as one system rather than a collection of scripts. Its pipeline is
+<i>prompt → local model → code extraction → sandboxed browser → screenshot → evaluation → reward →
+optimisation</i>, and every stage runs under an explicit resource budget, emits observable events,
+and fails into a scored result rather than an exception. We chose browser JavaScript drawing on a
+canvas as the first workload because its output is visual, its execution can be confined by a
+mature browser sandbox, and its correctness can be checked deterministically at the pixel level.</p>
+<p>Our contributions are:</p>
+<ol>
+<li>A design for running model-written code on CPU-only machines that is grounded in measurements of
+the operating system's actual enforcement behaviour, not its documentation (§3, §4).</li>
+<li>A layered sandbox for hostile JavaScript: a separate worker process inside a Windows Job Object
+with whole-tree memory and CPU-time caps, a fresh browser context per request, request
+interception, a strict content security policy and tamper-resistant measurement helpers (§3.4).</li>
+<li>An admission-controlled runtime with a stable, standard-library-only core, persistent job state,
+crash recovery, and optional integrations for models, browsers and telemetry (§3.2, §3.3).</li>
+<li>A deterministic evaluation suite with browser-validated reference solutions, a statistical
+reporting procedure, and measured results for single-shot, best-of-N and refinement on a 1.5B model,
+including two defects in our own measurement pipeline and how they were corrected (§5).</li>
+</ol>
+
+<h2>2&nbsp;&nbsp;Background and related work</h2>
+<p><b>Executing generated code to judge it.</b> Functional evaluation by running generated programs
+against tests, with the unbiased pass@k estimator, was popularised by Chen et al. [1]; we reuse that
+estimator. Our tests inspect a rendered image instead of return values: pixel samples and
+colour-coverage fractions computed inside the page, and image metrics computed on the host from the
+screenshot. Closest in spirit are visual code-generation benchmarks that render model-written code
+and compare it with a target: Design2Code [14] for web pages, Plot2Code [15], ChartMimic [16] and
+MatPlotBench [17] for plots. Those benchmarks study model capability on GPUs or hosted APIs; FORGE
+studies how to run the generate-render-score loop safely within a laptop's resource limits, and uses
+a small, fully deterministic suite of its own.</p>
+<p><b>Spending inference compute.</b> Sampling many candidates and selecting with a verifier is the
+core of AlphaCode [2], CodeT [3] and LEVER [4]; repeated sampling scales coverage smoothly with the
+number of samples [8], and adaptive allocation of test-time compute can rival larger models [9].
+Revising an answer from feedback is studied in Self-Refine [5], Self-Debugging [6] and Reflexion [7].
+FORGE's best-of-N and refinement strategies are deliberately simple instances of these ideas. One
+property matters for reading our results: our selector and our feedback use the task's own checks,
+so they are <i>oracle</i> verifiers in the sense of [3, 4] rather than deployable ones (§5.4).</p>
+<p><b>Training-time improvement.</b> GRPO [10] removes PPO's value network by normalising rewards
+within a group of samples; LoRA [11] and QLoRA [12] cut the memory needed for fine-tuning. We only
+estimate, in Appendix A, whether such training is practical on the target machine.</p>
+<p><b>Isolation.</b> Production code-execution services typically isolate untrusted code with
+micro-VMs such as Firecracker [18], user-space kernels such as gVisor [19], or hosted sandboxes such
+as E2B [20]. These assume Linux servers. Our target is a Windows laptop with no virtualisation
+budget, so FORGE composes Windows Job Objects [22], Chromium's process sandbox [23] and browser-level
+request interception through Playwright [24]. None of these parts is new; the contribution is the
+composition, and measurements of what it actually enforces.</p>
+<p><b>Models.</b> We use Qwen2.5-Coder [13] at 1.5B parameters, served by Ollama [21] as a GGUF
+Q4_K_M model on the CPU.</p>
+<p><b>Prior work by the first author.</b> Project 69 [25, 26] argues, for AI governance, that
+constraints should be enforced as architectural invariants rather than filters applied afterwards.
+FORGE applies the same principle to execution limits (§6).</p>
+
+<h2>3&nbsp;&nbsp;Design</h2>
+<h3>3.1&nbsp;&nbsp;Principles and structure</h3>
+<p>Five principles fixed the design before any code was written. (i) <i>CPU-first and offline</i>:
+nothing requires a GPU or network access; a deterministic scripted provider lets the whole system
+run, and be tested, without any model. (ii) <i>Admission before execution</i>: every job, model call
+and browser instance declares its expected resources and is admitted, deferred or refused.
+(iii) <i>Generated code is hostile</i>: it never reaches a Python <code>eval</code>, a shell or the
+host network. (iv) <i>Every stage is observable and recoverable</i>. (v) <i>Minimal core</i>: the
+core imports only the Python standard library; Playwright, psutil, Pillow and NumPy are optional
+extras that degrade into explicit "unavailable" errors.</p>
+<p>FORGE is organised as eleven modules around a contracts package that defines every shared type,
+protocol and error code (Figure 1). Modules depend on protocols, never on each other's concrete
+classes; a single composition root wires real implementations together. This made it possible to
+develop the modules in parallel against fakes and to swap implementations later without touching
+their consumers.</p>
+
+<figure>
+<img src="figures/fig_architecture.svg" alt="FORGE architecture: clients, Forge facade, runtime/resources/models/storage, and the six-stage pipeline.">
+<figcaption><b>Figure 1.</b> FORGE modules and their dependencies. All arrows go through protocols
+defined in <code>forge.contracts</code>; only <code>forge.api</code> constructs concrete components.</figcaption>
+</figure>
+
+<h3>3.2&nbsp;&nbsp;Runtime and storage</h3>
+<p>Jobs carry a kind, parameters, a priority, a resource request, dependencies, a retry limit and a
+timeout. The runtime keeps a priority queue over a dependency graph (cycles are rejected, and a
+failed dependency fails its dependents), asks the admission controller before starting each job,
+and backs off when refused. Cancellation and timeouts are cooperative: handlers poll a cancel flag
+between stages. Progress checkpoints are written to SQLite, so a job interrupted by a crash is
+marked <code>INTERRUPTED</code> on the next start and resumed from its last checkpoint. A per-home
+lock file ensures that only one process recovers jobs; a second process opens in client mode and
+submits work that the lock holder picks up.</p>
+
+<h3>3.3&nbsp;&nbsp;Resource intelligence and admission</h3>
+<p>FORGE detects the CPU topology, memory, storage and power state through direct Windows API calls
+(or <code>/proc</code> on Linux; psutil is optional). It classifies the machine into a tier and
+derives a budget: concurrency, browser and loaded-model counts, a free-memory floor (the larger of
+1 GiB and 10% of RAM) and a CPU allowance, while never overriding values the user set explicitly.
+The admission governor grants a request only if concurrency, browser, model and memory constraints
+all hold after counting outstanding reservations. Under elevated memory pressure it defers work
+rather than shrinking it.</p>
+<p>One observation shaped this rule. When the thread count passed to Ollama changed between
+requests, the model runner was restarted (its process id changed) and the next request paid a cold
+load of 1.4–2.3 s; we saw this once, on a machine under concurrent load, and four threads gave no
+benefit over Ollama's own default (warm medians 30.1 and 31.4 tokens/s, overlapping ranges, n = 5).
+Because a restart is expensive and the benefit is unproven, FORGE fixes the thread count once per
+loaded model and expresses memory pressure only through admission timing.</p>
+
+<h3>3.4&nbsp;&nbsp;The sandbox</h3>
+<p>Generated JavaScript reaches the browser through five layers:</p>
+<ol>
+<li><b>Process confinement.</b> A long-lived Python worker drives Chromium. It is created suspended,
+assigned to a Job Object and only then resumed, so it never executes an instruction outside the job.
+Chromium's processes inherit the job. The job applies a per-process memory cap, a whole-tree memory
+cap, a job-wide CPU-time limit, an active-process limit and kill-on-close. A host-side supervisor
+polls job accounting every 20 ms and terminates the whole tree on a CPU-time, wall-time or
+cancellation event.</li>
+<li><b>Fresh context per request.</b> Each candidate gets a new browser context and page, offline,
+with downloads, service workers and permissions disabled. We found that reusing a page let
+top-level declarations from one candidate leak into the next.</li>
+<li><b>Network interception.</b> Every request other than the harness page is aborted and
+recorded, including fetch, XHR, WebSocket, EventSource, beacons, images, stylesheets, scripts,
+iframes, form submissions and navigations.</li>
+<li><b>Harness page.</b> A strict content security policy, a seeded random-number generator,
+optional frozen time, stubs for network APIs, dialog suppression and capped console capture. The
+measurement helpers that checks rely on are defined non-writable and non-configurable, so code
+cannot redefine them.</li>
+<li><b>Host-side deadline.</b> The host reads the worker's answers with a deadline. On overrun it
+kills the worker tree, records a timeout and transparently restarts the worker for the next request.
+Code is injected as data, never concatenated into HTML, so <code>&lt;/script&gt;</code> inside
+generated code cannot break out of the page.</li>
+</ol>
+<p>The checks that run inside the page share a JavaScript realm with the hostile code, so they are
+not authoritative on their own. The evaluator therefore also scores the screenshot on the host, where
+the generated code has no influence.</p>
+
+<h3>3.5&nbsp;&nbsp;Evaluation and reward</h3>
+<p>A task is a prompt, a canvas size, a list of JavaScript check expressions and optional visual
+expectations. The default evaluator produces five components in [0, 1]: <i>executed</i> (loaded
+and ran without uncaught errors), <i>checks</i> (fraction passed), <i>visual</i> (non-blank image,
+distinct-colour count and colour coverage computed by a pure-Python PNG decoder on the host),
+<i>safety</i> (penalised by blocked requests or violations) and <i>efficiency</i>. A weighted reward
+(0.25, 0.45, 0.20, 0.10, 0.00 respectively) collapses them into one score; a candidate
+<i>passes</i> only if it executed, passed every check and met the visual expectations. Evaluation
+never raises: an internal failure scores zero with a recorded reason.</p>
+
+<h3>3.6&nbsp;&nbsp;Optimisation</h3>
+<p>All strategies implement one interface and stop between candidates when cancelled.
+<i>Single</i> draws one sample. <i>Best-of-N</i> draws up to N samples with seeds 0, 1, 2, … and temperatures 0.2, 0.6, 0.8, 0.8, …,
+keeps the highest reward and stops at a reward of 0.99 or above.
+<i>Refine</i> generates, converts the best candidate's failures into short, bounded feedback
+(failed checks with observed values, page errors, blocked requests, timeouts) and regenerates,
+stopping on threshold, budget or one round without improvement (patience 1). A UCB1/Thompson bandit over prompt templates
+keeps persistent statistics across tasks. Both selection and feedback read the task's own checks:
+they are oracle verifiers, which suits a benchmark but would require user-supplied checks in
+deployment. Every run can be exported as reward-scored groups for
+offline GRPO; FORGE contains no training loop.</p>
+
+<h2>4&nbsp;&nbsp;Measuring the platform first</h2>
+<p>Before designing the limits, we ran a feasibility study (FORGE M0) on the target laptop: five
+Windows runs across three harness versions, on mains power and on battery, with single-threaded
+Python children spinning for about 4 s or allocating up to 512 MB. Its raw results are preserved in
+the repository. Table 1 lists what it showed, over all runs, and the decision each finding forced.</p>
+<table>
+<thead><tr><th>Measured behaviour (Windows 11, Ryzen 5 8640HS; all M0 runs)</th><th>Consequence in FORGE</th></tr></thead>
+<tbody>
+<tr><td>Job Object per-process memory limit: allocation failed at the cap in all four runs of the fixed harness
+(240 MB reached under a 256 MB cap). The first run was inconclusive because of a harness bug.</td>
+<td>Memory caps use Job Objects; a hit is detected as an allocation failure, not a kill.</td></tr>
+<tr><td>Per-process CPU-time limit (1.0 s): set before assignment it fired in 0 of 4 runs; set after assignment
+it fired in 8 of 12 trials, overshooting by 0.11–1.95 s when it did.</td><td>Not used.</td></tr>
+<tr><td>Job-wide CPU-time limit (1.0 s) set before assignment: fired in 2 of 4 runs, overshooting by 1.27 and
+2.27 s; set after assignment: 0 of 2.</td><td>Applied before the child is resumed, but only as a backstop.</td></tr>
+<tr><td>A supervisor polling job accounting every 20 ms and terminating the job: stopped the child in 4 of 4
+runs with zero measurable overshoot (Windows accounts CPU time in 15.625 ms ticks).</td>
+<td>The supervisor is the primary CPU-time enforcement.</td></tr>
+<tr><td>CPU-rate hard caps held on average (0.25 → 0.27 and 0.50 → 0.52 core-equivalents).</td>
+<td>Offered, documented as average-only.</td></tr>
+<tr><td>Polling memory at 250 ms missed 5–100 ms spikes in every trial; at 50 ms it caught 0–28% of 5 ms
+spikes and 61–100% of 20 ms spikes, depending on the run.</td><td>Peak memory is read from kernel peak
+counters, never from polled maxima.</td></tr>
+</tbody>
+<caption>Table 1. Findings of the preliminary platform study (all runs) and the design decisions they drove.</caption>
+</table>
+<p>Figure 2 shows every CPU-time trial. The operating system's own limits were unreliable in both
+directions: they often did not fire at all, and when they fired they let the child run one to two
+seconds past the cap. Precision came entirely from the supervisor. FORGE therefore combines the
+two: a job-wide limit is applied while the child is still suspended, so a supervisor failure cannot
+leave the child unbounded, and the 20 ms supervisor does the actual enforcing. In FORGE's own
+self-test (0.5 s cap, three runs) the measured overshoot was 0, 15.6 and 0 ms.</p>
+<p>This precision applies to the job's CPU budget, not to individual candidates. The sandbox worker is
+a long-lived process whose job-wide CPU limit is a lifetime budget (it is recycled at 70% of it). A
+runaway candidate is stopped by the host-side wall deadline, which kills the worker tree: for a 3 s
+request timeout the host returned after 5.24 s, because of a 2 s grace period and process teardown.
+The tick-level figure should not be read as a per-candidate guarantee.</p>
+<figure>
+<img src="figures/fig_cpu_overshoot.svg" alt="Dot plot of CPU-time overshoot per trial for five M0 mechanisms and FORGE.">
+<figcaption><b>Figure 2.</b> CPU time consumed past the cap for every M0 trial (1.0 s cap) and for
+FORGE's self-test (0.5 s cap). Filled markers: the limit fired. Hollow markers: it never fired, and
+the child ran its full ~4 s spin, so the true overshoot of a longer-running child would have been
+unbounded.</figcaption>
+</figure>
+
+<h2>5&nbsp;&nbsp;Evaluation</h2>
+<h3>5.1&nbsp;&nbsp;Setup</h3>
+<p>All measurements were taken on one machine: an AMD Ryzen 5 8640HS (6 cores, 12 threads),
+16 GB LPDDR5, integrated Radeon 760M graphics (unused), Windows 11, Python 3.13.7, Ollama 0.13.3,
+Playwright 1.62 with headless Chromium. The model is <code>qwen2.5-coder:1.5b</code>, Q4_K_M,
+digest <code>d7372fd82851</code>. Load was not controlled, and differed between measurements. The
+microbenchmarks in Table 2 and the limits self-test were recorded while other development processes
+(including automated test suites) ran concurrently, and the self-test ran on battery. The canvas
+benchmarks ran with no other development work, but with ordinary desktop applications open (web
+browser, editor, chat client, antivirus) and between 2 and 4.5 GB of RAM free. Wall-clock figures
+are therefore indicative only: for example, the same 57-token completion took 5.4 s to generate in
+one run and 7.9 s in another. Quality metrics (pass rate, reward) do not depend on timing except
+through the efficiency component, whose weight is zero. Every result file
+records the hardware, operating system, software versions, model digest, dataset hash, procedure,
+repetitions and raw per-trial rows.</p>
+
+<h3>5.2&nbsp;&nbsp;Correctness and isolation</h3>
+<p>The integrated system has 962 automated tests, run against real Chromium and real Job
+Objects on the target machine. The final run passed 956 and skipped 6 with no failures; the skips
+are four opt-in tests against a live model server and two checks that apply only to Linux, and the
+full log is committed with the results. The security suites exercise the sandbox with
+seventeen network-escape vectors against a local canary server; the canary received no connection
+in any of them, and every attempt was recorded as blocked. A further corpus of 29 hostile samples
+covers infinite loops (synchronous and timer-driven), memory exhaustion, deep recursion, tampering
+with the measurement helpers, <code>&lt;/script&gt;</code> injection, dialog floods, navigation and reload
+attempts, microtask starvation and a canvas resized to 16384 × 16384 pixels. Infinite loops were stopped within the timeout plus three seconds, and after every
+hostile sample the next request ran normally. A two-process memory test confirmed that the
+whole-tree cap stops a process tree that each per-process cap alone would allow.</p>
+
+<h3>5.3&nbsp;&nbsp;Cost of the platform</h3>
+<table>
+<thead><tr><th>Quantity (measured)</th><th class="n">Value</th></tr></thead>
+<tbody>
+<tr><td>Sandbox cold start (Python worker + Playwright driver + Chromium), 3 runs</td><td class="n">1.03–1.20 s</td></tr>
+<tr><td>Warm sandbox request, 512×512 canvas, 1 check, screenshot, no settle delay (median, n = 20)</td><td class="n">0.136 s</td></tr>
+<tr><td>Warm sandbox request with the default 500 ms settle delay (median, n = 20)</td><td class="n">0.671 s</td></tr>
+<tr><td>Model decode rate, warm (qwen2.5-coder:1.5b, Ollama default threads)</td><td class="n">30.2–35.6 tok/s</td></tr>
+<tr><td>Model prompt processing rate, warm</td><td class="n">118–167 tok/s</td></tr>
+<tr><td>Model cold load</td><td class="n">1.39 s</td></tr>
+<tr><td>Model runner working set with the model loaded (peak)</td><td class="n">1.18 (1.19) GB</td></tr>
+<tr><td>Memory estimate used for admission</td><td class="n">1.42 GB</td></tr>
+</tbody>
+<caption>Table 2. Overheads on the target machine. The sandbox adds well under a second per
+candidate once warm; model generation dominates the cost of a task.</caption>
+</table>
+
+<h3>5.4&nbsp;&nbsp;Benchmark: canvas-basic</h3>
+<p>The <code>canvas-basic</code> suite (version 1.0.0) has 24 tasks in 10 categories at four
+difficulty levels: fills and stripes, shapes, gradients, patterns, charts, curves, compositing,
+text, seeded randomness and a composite face. Each task has a precise prompt, pixel-level checks
+written to tolerate anti-aliasing, visual expectations, and a hand-written reference solution.
+Before any model was run, we validated the suite in real Chromium through the production sandbox
+and evaluator: every reference solution passes all of its own checks with reward 1.0, and a blank
+canvas fails every task. A cross-check that no task's checks are fully satisfied by another task's
+reference solution was run against a test double of the harness page that implements the same
+helper contract, not the production page.</p>
+<p>We compared three strategies under the same evaluator and reward. Single-shot generation was run
+with three independent seeds per task (0, 1, 2; temperature 0.2), giving a per-task estimate of
+pass@1 and a pass@3. Best-of-4 (seeds 0–3, temperatures 0.2, 0.6, 0.8, 0.8) and refinement (budget 4,
+patience 1) were run once each. Pass rate is the primary metric; mean reward is secondary, because a
+wrong drawing still earns partial credit for executing safely and drawing something. Table 3
+summarises the results; Figure 3 shows every task.</p>
+<table>
+<thead><tr><th>Strategy</th><th class="n">Pass rate (95% CI)</th><th class="n">Mean reward</th><th class="n">Samples (on failing tasks)</th><th class="n">Errors</th></tr></thead>
+<tbody>
+<tr><td>single, pass@1 (3 seeds)</td><td class="n">0.597 (0.458–0.736)</td><td class="n">0.820</td><td class="n">72</td><td class="n">0</td></tr>
+<tr><td>single, pass@3</td><td class="n">0.833</td><td class="n">—</td><td class="n">72</td><td class="n">0</td></tr>
+<tr><td>best-of-4</td><td class="n">0.792 (0.578–0.929)</td><td class="n">0.953</td><td class="n">43 (20 on 5 tasks)</td><td class="n">0</td></tr>
+<tr><td>refine (budget 4)</td><td class="n">0.792 (0.578–0.929)</td><td class="n">0.949</td><td class="n">31 (10 on 5 tasks)</td><td class="n">0</td></tr>
+</tbody>
+<caption>Table 3. canvas-basic v1.0.0 with qwen2.5-coder:1.5b on CPU. The single-shot interval is a
+seeded bootstrap over tasks; the best-of-4 and refinement intervals are exact (Clopper–Pearson) for
+19 of 24 tasks.</caption>
+</table>
+<figure>
+<img src="figures/fig_per_task.svg" alt="Dot plot of per-task reward for the three strategies across 24 tasks.">
+<figcaption><b>Figure 3.</b> Per-task reward. Single-shot points are the mean over three seeds, so
+values between 0 and 1 also reflect seed-to-seed variation. No strategy solved <i>bar-chart</i>,
+<i>pie-chart</i>, <i>grid-lines</i> or <i>smiley</i>.</figcaption>
+</figure>
+<p>Paired by task against single-shot pass@1, best-of-4 raised the pass rate by 0.194 (paired
+bootstrap 95% CI 0.097 to 0.306) and refinement by the same 0.194 (CI 0.069 to 0.306). Each improved
+12 tasks and worsened one; the exact two-sided sign test gives p = 0.0034 for both. Mean reward rose
+by 0.133 and 0.129 respectively. Refinement reached the same pass rate as best-of-4 while spending
+half as many samples on the tasks it ultimately failed (10 against 20).</p>
+<p>These gains must be read with two qualifications. First, both strategies use the task's checks as
+an oracle: best-of-4 keeps the highest-scoring candidate and refinement is told which checks failed.
+Consistent with that, best-of-4 did not exceed what three independent samples achieve when any
+passing sample counts (pass@3 = 0.833); with an oracle, sampling more is the main effect. A
+deployable selector would need checks supplied by the user, or a check-free signal such as the
+host-side image score, which we have not yet evaluated. Second, the suite is small: seven tasks were solved by
+every strategy and every seed and four by none, so the comparison is decided on the remaining
+thirteen.</p>
+<p>Seeds matter on this model. Thirteen of the 24 tasks changed outcome between seeds, and the
+seed-0 sample alone passed 0.708 of tasks against a three-seed mean of 0.597. An earlier version of
+this experiment reused seed 0 for every repetition because of a bug in our benchmark runner, which
+made repetitions identical and overstated single-shot quality; the corrected run reproduced the
+earlier seed-0 outcomes on all 24 tasks, which also confirms that seeded generation is reproducible.
+The superseded file is kept in the repository and not used here.</p>
+<p>The failures are informative. The unsolved tasks all demand exact geometry derived from data or
+layout: bar heights proportional to values, pie sectors with given angles, evenly spaced grid lines,
+facial features in specific places. The model draws something plausible in each case, which is why
+their rewards stay well above zero, but misses the positions that the checks require.</p>
+
+<h3>5.5&nbsp;&nbsp;An incident: the admission controller corrupted a benchmark</h3>
+<p>Our first best-of-4 run reported a pass rate of 0.583, lower than single-shot. Inspection showed
+that 9 of 24 tasks had scored zero, eight of them within 7–19 ms. Free memory on the laptop had fallen
+to about 1.95 GB from ordinary desktop use, the governor correctly refused new model and browser work
+to protect its 1.64 GB floor and asked the caller to retry in five seconds, and the pipeline treated
+that retryable refusal as a failed candidate. The result looked like a model regression and was in
+fact an infrastructure defect. The pipeline now waits out retryable refusals, bounded and
+cancellable, and reports the wait as an event; regression tests cover the case. The invalid run is
+kept in the repository as an incident record and is not quoted anywhere as a result. We include this
+because it is exactly the failure that resource-aware systems invite: a scheduler doing the right
+thing can still corrupt measurements if the layer above it misreads its signal.</p>
+
+<h2>6&nbsp;&nbsp;Discussion</h2>
+<p><b>Constraints as architecture.</b> Project 69 [25, 26] argues, in a governance setting, for
+invariants embedded in the architecture over filters applied afterwards; its second phase reports
+that keyword-level risk scoring is bypassed by legitimate-context framing, and that structural
+pattern matching reduced the adversarial bypass rate from 24% to 2%. FORGE meets the same pattern in execution. Asking
+generated code not to use the network is a filter; removing the network from the browser context
+is an invariant. Asking code to stop after a second of CPU is a filter; a job-wide limit set before
+the process runs its first instruction is an invariant. Where FORGE still relies on the code's
+cooperation (checks evaluated in the page's own JavaScript realm), we say so and back it with a
+host-side measurement the code cannot touch.</p>
+<p><b>What the numbers do and do not show.</b> They show that a complete, isolated
+generate-execute-score loop runs in seconds per task on a CPU-only laptop, that a 1.5B model passes
+most simple canvas tasks some of the time, and that, given an oracle, a few extra samples or one
+round of feedback recover most of the remaining tasks. They do not show that either strategy helps
+without an oracle, that the gains transfer to other tasks or models, or that FORGE is more efficient
+than other systems; no controlled comparison with other systems was run.</p>
+
+<h2>7&nbsp;&nbsp;Limitations</h2>
+<ul>
+<li>One model, one 24-task synthetic suite, one machine. The suite favours precise, checkable
+drawings and does not represent general programming.</li>
+<li>Best-of-4 and refinement were run once each; single-shot three times. Wider confidence
+intervals would require more tasks rather than more repetitions, since repetitions were
+outcome-stable.</li>
+<li>Linux paths (process groups, resource limits, <code>/proc</code> telemetry) are implemented and
+unit-tested against fixtures but have not been run on a Linux host. On Linux, memory limits rely on
+polling and are weaker than on Windows.</li>
+<li>Cancellation and job timeouts are cooperative inside the runtime; hard stops exist only at the
+process boundary of the sandbox.</li>
+<li>Load during measurements was not controlled (§5.1); timings are indicative only.</li>
+<li>Chromium sandbox escapes and timing side channels are outside the threat model.</li>
+<li>Known open defects are listed with the release: a sandbox memory-cap hit is reported as a generic
+failure rather than resource exhaustion, and a request can overrun its timeout by up to about
+2.5 s while the worker is killed and restarted.</li>
+</ul>
+
+<h2>8&nbsp;&nbsp;Conclusion</h2>
+<p>FORGE shows that generating, isolating, executing and scoring model-written code can be done
+entirely on an ordinary laptop CPU, with limits whose actual behaviour was measured rather than
+assumed. The most useful lessons were empirical: the operating system's CPU-time limits were
+unreliable and a simple supervisor was not; changing a thread count silently cost a model reload; a
+correct admission decision corrupted a benchmark until the layer above learned to wait; and reusing
+one seed made a weak baseline look strong. The next steps are a check-free selector, a larger
+held-out task suite, more models, and a verification run on Linux. Training will be considered only
+if measurements show that inference-time strategies have stopped improving.</p>
+
+<h2>Availability</h2>
+<p>FORGE is released under the MIT License at https://github.com/flawnlawyer/forge-next. The source
+code, task suites, raw benchmark files, all evidence referenced in this paper and the scripts that
+regenerate its figures are in that repository; the results in this version of the paper correspond
+to release tag <code>v0.1.0rc1</code>. The preliminary study's original repository is
+https://github.com/flawnlawyer/forge.</p>
+
+<h2>Acknowledgments</h2>
+<p>AI assistance: the FORGE implementation was written largely with Claude Code (Anthropic), run as
+several coding agents working on separate modules under a coordinating agent, and the first draft of
+this paper was produced with the same tool. An independent AI review of the draft, which checked
+every number against the raw data, prompted this revision. The authors set the goals and
+constraints, approved the design decisions and every installation or download, chose what to
+measure, and are responsible for all claims; every number in the paper is traceable to a committed
+file produced by the code.</p>
+
+<h2>Appendix A&nbsp;&nbsp;Back-of-envelope: is GRPO training practical on this machine?</h2>
+<p>Nothing in this appendix was measured; it is arithmetic from stated assumptions, recorded so that a
+later measurement can confirm or refute it. Assumptions: Qwen2.5 at 0.5B and 1.5B parameters,
+sequences of about 812 tokens, groups of eight completions, LoRA rank 16, no KL penalty (β = 0, so
+no reference-model pass), and a sustained 100 GFLOP/s on this CPU, with 50–300 GFLOP/s as a plausible
+range. Under these assumptions a LoRA step needs roughly 3.6–4.5 GB for 0.5B and 6.0–7.9 GB for 1.5B,
+while a full fine-tune of 1.5B would exceed 24 GB; the 152k-token vocabulary makes the logits alone
+about 0.93 GB per sequence. One GRPO step would take about 4.6 min (0.5B) or 13.7 min (1.5B), so a
+minimal 300-step run would take roughly 23 or 68 hours. Memory is therefore not the obstacle for LoRA;
+time is. We do not train. FORGE exports every optimisation run as reward-scored groups, so the
+question can be revisited once a single measured training step calibrates the throughput assumption,
+and once inference-time strategies are shown to plateau on a larger task set. The full derivation is
+in <code>docs/research/GRPO_FEASIBILITY.md</code>.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li>M. Chen, J. Tworek, H. Jun, et al. Evaluating large language models trained on code. arXiv:2107.03374, 2021.</li>
+<li>Y. Li, D. Choi, J. Chung, et al. Competition-level code generation with AlphaCode. <i>Science</i> 378(6624), 2022. arXiv:2203.07814.</li>
+<li>B. Chen, F. Zhang, A. Nguyen, et al. CodeT: Code generation with generated tests. arXiv:2207.10397, 2022.</li>
+<li>A. Ni, S. Iyer, D. Radev, et al. LEVER: Learning to verify language-to-code generation with execution. arXiv:2302.08468, 2023.</li>
+<li>A. Madaan, N. Tandon, P. Gupta, et al. Self-Refine: Iterative refinement with self-feedback. arXiv:2303.17651, 2023.</li>
+<li>X. Chen, M. Lin, N. Schärli, D. Zhou. Teaching large language models to self-debug. arXiv:2304.05128, 2023.</li>
+<li>N. Shinn, F. Cassano, E. Berman, et al. Reflexion: Language agents with verbal reinforcement learning. arXiv:2303.11366, 2023.</li>
+<li>B. Brown, J. Juravsky, R. Ehrlich, et al. Large language monkeys: Scaling inference compute with repeated sampling. arXiv:2407.21787, 2024.</li>
+<li>C. Snell, J. Lee, K. Xu, A. Kumar. Scaling LLM test-time compute optimally can be more effective than scaling model parameters. arXiv:2408.03314, 2024.</li>
+<li>Z. Shao, P. Wang, Q. Zhu, et al. DeepSeekMath: Pushing the limits of mathematical reasoning in open language models. arXiv:2402.03300, 2024.</li>
+<li>E. J. Hu, Y. Shen, P. Wallis, et al. LoRA: Low-rank adaptation of large language models. arXiv:2106.09685, 2021.</li>
+<li>T. Dettmers, A. Pagnoni, A. Holtzman, L. Zettlemoyer. QLoRA: Efficient finetuning of quantized LLMs. arXiv:2305.14314, 2023.</li>
+<li>B. Hui, J. Yang, Z. Cui, et al. Qwen2.5-Coder technical report. arXiv:2409.12186, 2024.</li>
+<li>C. Si, Y. Zhang, Z. Yang, R. Liu, D. Yang. Design2Code: How far are we from automating front-end engineering? arXiv:2403.03163, 2024.</li>
+<li>C. Wu, Y. Ge, Q. Guo, et al. Plot2Code: A comprehensive benchmark for evaluating multi-modal large language models in code generation from scientific plots. arXiv:2405.07990, 2024.</li>
+<li>C. Yang, C. Shi, Y. Liu, et al. ChartMimic: Evaluating LMM's cross-modal reasoning capability via chart-to-code generation. arXiv:2406.09961, 2024.</li>
+<li>Z. Yang, Z. Zhou, S. Wang, et al. MatPlotAgent: Method and evaluation for LLM-based agentic scientific data visualization. arXiv:2402.11453, 2024.</li>
+<li>A. Agache, M. Brooker, A. Florescu, et al. Firecracker: Lightweight virtualization for serverless applications. In <i>NSDI</i>, 2020.</li>
+<li>Google. gVisor: An application kernel for containers. https://gvisor.dev</li>
+<li>E2B. Sandboxed cloud environments for AI-generated code. https://e2b.dev</li>
+<li>Ollama. Local large language model runtime, version 0.13.3. https://ollama.com</li>
+<li>Microsoft. Job Objects. Win32 API documentation. https://learn.microsoft.com/windows/win32/procthread/job-objects</li>
+<li>The Chromium Projects. Sandbox design. https://chromium.googlesource.com/chromium/src/+/main/docs/design/sandbox.md</li>
+<li>Microsoft. Playwright for Python, version 1.62 (Chromium 151.0.7922.34). https://playwright.dev/python</li>
+<li>A. Ojha. Project 69: A self-governed artificial intelligence framework. Preprint, Zenodo, 2026. https://doi.org/10.5281/zenodo.19107134</li>
+<li>A. Ojha. Project 69 Phase 2: Drifter pattern recognition and structural defense against framing attacks in AI governance. Preprint, Zenodo, 2026. https://doi.org/10.5281/zenodo.20519041</li>
+</ol>
+</body>
+</html>

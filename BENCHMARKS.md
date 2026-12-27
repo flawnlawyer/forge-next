@@ -51,8 +51,8 @@ every strategy, so comparisons rest on 7), single runs of best_of_n/refine, unco
 > descriptions only, and do not rely on their intervals or p-values: all tasks shared the same seeds, and three
 > single-shot repetitions were compared with one run of the others. Of the +0.194, +0.111 comes from starting at seed 0
 > and +0.083 (2 tasks) from later candidates; 10 of the 12 "better" tasks used one candidate. Explanation and a fair
-> design: [COMPARING_STRATEGIES.md](docs/research/COMPARING_STRATEGIES.md). Proposed correction of the paper:
-> [paper-statistics-correction.md](docs/reviews/paper-statistics-correction.md).
+> design: [COMPARING_STRATEGIES.md](docs/research/COMPARING_STRATEGIES.md). The paper was corrected in
+> version 2: [paper-statistics-correction.md](docs/reviews/paper-statistics-correction.md).
 
 ## What is measured
 

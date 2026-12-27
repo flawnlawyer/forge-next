@@ -1,5 +1,6 @@
 """The facts docs/research/COMPARING_STRATEGIES.md and the paper correction draft rely on. No model, no browser."""
 import glob
+import hashlib
 import re
 from pathlib import Path
 
@@ -19,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 GUIDE = (ROOT / "docs/research/COMPARING_STRATEGIES.md").read_text(encoding="utf-8")
 DRAFT = (ROOT / "docs/reviews/paper-statistics-correction.md").read_text(encoding="utf-8")
 EPS = 1e-9
+V1 = {"forge.html": "fc321697324c696563ae112320a6dd58c3ce30233e803b99c38bbcabc8155b1f",
+      "forge.pdf": "f4d93ffe04a65395fc8f72288fdd374413086a5dd890d15d9b0285cc0189a08d"}
 
 
 @pytest.fixture(scope="module")
@@ -166,12 +169,34 @@ def test_arithmetic_in_the_guide():
     assert round(sign_test_counts(6, 0), 3) == 0.031 and "0.031" in GUIDE
 
 
-def test_documents_say_what_was_not_done_and_quote_the_paper_exactly():
-    assert "It has not been run" in " ".join(GUIDE.split())
-    assert "Nothing in `paper/` has been changed" in DRAFT
-    paper = " ".join(re.sub(r"<[^>]+>", "", (ROOT / "paper/forge.html").read_text(encoding="utf-8")).split())
+def text_of(path):
+    return " ".join(re.sub(r"<[^>]+>", "", (ROOT / path).read_text(encoding="utf-8")).split())
+
+
+def test_correction_quotes_version_1_and_version_2_no_longer_says_it():
     table = DRAFT.split("## Other sentences", 1)[1].split("## Suggested note", 1)[0]
     quotes = re.findall(r'^\| §\S+ \| "([^"]+)" \|', table, re.M)
     assert len(quotes) == 7
-    for q in quotes:
-        assert q in paper, q
+    old, new = text_of("paper/versions/v1/forge.html"), text_of("paper/forge.html")
+    assert all(q in old for q in quotes), [q for q in quotes if q not in old]
+    still_true = "half as many samples on the tasks it ultimately failed"            # correct, but needed its reason
+    assert [q for q in quotes if q in new and q != still_true] == []
+
+
+def test_paper_version_2_keeps_the_measurements_and_withdraws_the_inference():
+    old, new = text_of("paper/versions/v1/forge.html"), text_of("paper/forge.html")
+    for measured in ("59.7%", "79.2%", "pass@3 = 83.3%", "0.194", "0.133", "0.129", "0.820", "0.953", "0.949", "43 (20 on 5 tasks)",
+                     "31 (10 on 5 tasks)", "0.708", "0.597"):
+        assert measured in old and measured in new, measured
+    for inference in ("0.097 to 0.306", "0.069 to 0.306", "gives p = 0.0034", "(paired sign test p = 0.003)"):
+        assert inference in old and inference not in new, inference
+    for said in ("Version 2, 27 December 2026", "We withdraw them", "have not run it", "Thompson-sampling bandit therefore share", "two of the seven"):
+        assert said in new, said
+    assert "It has not been run" in " ".join(GUIDE.split())
+
+
+def test_paper_version_1_is_unchanged():
+    """Hashes of the files under tag v0.1.0rc1, with line endings as in Git."""
+    got = {p: hashlib.sha256((ROOT / "paper/versions/v1" / p).read_bytes().replace(b"\r\n", b"\n") if p.endswith("html") else
+                             (ROOT / "paper/versions/v1" / p).read_bytes()).hexdigest() for p in V1}
+    assert got == V1
