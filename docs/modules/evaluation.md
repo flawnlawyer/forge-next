@@ -116,6 +116,8 @@ named by `config.pipeline.reward`.
     budget as argument and may also define `settings()`, their constructor arguments. Without the method a component
     is recorded as `unknown`, never as a dump of its attributes, which could hold credentials.
   - An inherited `effective_config()` is recorded but marked incomplete, because a subclass may add settings.
+- **Every trial has an outcome** (`_outcomes.py`): `completed`, `failed`, `timed_out` or `cancelled`. Only cancelled trials
+  are left out of averages; they stay in the rows and counts. Definitions, bias warning and limits are in `BENCHMARKS.md`.
 - **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
   the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
 - **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller

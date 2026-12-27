@@ -28,7 +28,7 @@ from forge.contracts.types import (Candidate, Event, ExperimentRecord, Generativ
 
 from forge.sandbox import check_timeout
 
-from . import stats
+from . import _outcomes, stats
 from ._compare import _map, _rows, check_results, compare_experiments
 from ._isolation import own_optimizer
 from ._manifest import RequestRecorder, build_manifest, plain
@@ -50,6 +50,10 @@ PASS_AT_K = (1, 3, 5, 10)
 
 
 # ----------------------------------------------------------------- helpers
+MISSING_NOT_RANDOM = ("Cancellation may not be random: slow or difficult tasks are more likely to be cut short, and leaving them "
+                      "out can make performance look better than it is.")
+
+
 def _emit(sink: Optional[EventSink], kind: str, data: Mapping[str, Any]) -> None:
     if sink is None:
         return
@@ -137,14 +141,19 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
 
     Unit of analysis is the task: rewards are averaged over repetitions per task, then
     across tasks; bootstrap CIs resample tasks.
+
+    Rows with ``outcome`` "cancelled" are left out of every number here; ``denominators`` says what each average
+    is over. Rows without an ``outcome`` (older results) all count, as before.
     """
+    all_rows, rows = rows, _outcomes.scored(rows)
     per_task: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
     seen = set()
-    for r in rows:
+    for r in all_rows:
         key = (r["task_id"], r.get("repetition"))
         if key in seen:
             raise ValidationError("duplicate rows for task %r repetition %r cannot be summarised as one task" % key)
         seen.add(key)
+    for r in rows:
         m = r["metrics"]
         d = per_task.setdefault(r["task_id"], {"rewards": [], "passes": 0, "n": 0,
                                                "category": m.get("category", ""), "errors": 0})
@@ -159,7 +168,7 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     if not per_task:
         summary.update({"mean_reward": None, "reward_ci95": None, "pass_rate": None,
                         "pass_rate_ci95": None, "pass_at_k": {}, "per_task": {},
-                        "per_category": {}})
+                        "per_category": {}, "denominators": {}})
         return summary
     task_means = [stats.mean(d["rewards"]) for d in per_task.values()]
     task_pass = [d["passes"] / d["n"] for d in per_task.values()]
@@ -200,6 +209,11 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     sbd = [v for v in (_finite(r["metrics"].get("sandbox_duration_s")) for r in rows) if v is not None]
     if sbd:
         summary["sandbox_duration_s"] = {"mean": stats.mean(sbd), "median": stats.median(sbd)}
+    over = {"tasks": len(per_task), "trials": len(rows)}
+    denominators = {k: dict(over) for k in ("mean_reward", "weighted_mean_reward", "pass_rate", "pass_at_k")}
+    denominators.update((k, {"trials": len(v)}) for k, v in (("trial_wall_s", walls), ("generation_tokens_per_s", tps),
+                                                              ("sandbox_duration_s", sbd)) if v)
+    summary["denominators"] = denominators         # per_task has its own n, per_category its own n_tasks
     return summary
 
 
@@ -393,7 +407,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     with one, ``optimizer.optimize(task, generator, budget=budget, ...)`` and the run's best
     candidate is scored. Generator/optimizer failures become failed rows (reward 0), never
     an aborted benchmark. ``cancel()`` is checked before each trial; a cancelled experiment
-    has status "cancelled" and its summary covers completed trials only.
+    has status "cancelled". A trial that was cut short is marked ``cancelled`` and left out of every average;
+    failed and timed-out trials count. ``summary["trial_outcomes"]`` accounts for every planned trial.
 
     The benchmark never runs ``optimizer`` itself. It works on a new one from ``optimizer.fresh()`` or
     ``optimizer_factory()``, so runs that overlap in time cannot change each other's seeds or learning
@@ -494,7 +509,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                     "sandbox": "the candidate's sampling seed", "bootstrap": BOOTSTRAP_SEED},
         scoring={"scored_candidate": "highest reward, earliest on ties", "failed_trial_reward": 0,
                  "aggregation": "mean over repetitions per task, then over tasks", "intervals": "percentile bootstrap over tasks",
-                 "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "pass_at_k": list(PASS_AT_K)})
+                 "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "pass_at_k": list(PASS_AT_K),
+                 "cancelled_trials": _outcomes.POLICY})
     longest = manifest["effective"]["sandbox"].get("max_task_timeout_s")
     if isinstance(longest, (int, float)):
         too_long = [t["id"] for t in manifest["effective"]["tasks"]
@@ -628,11 +644,13 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                     audit = audit_trial(calls, seed, width, returned, stopped)
                     audits.append({"task_id": task.id, "repetition": rep, "seed_audit": audit})
                     current["seed_audit"] = audit
+                    current["wall_s"] = round(time.perf_counter() - t0, 6)
                 wall = time.perf_counter() - t0
                 if returned is None:      # nothing came back: say which seeds were used, not that there were none
                     cand_seeds = [c["recorded"] for c in audit["candidates"]]
                 metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds,
                                          index=done, requests=calls.requests, seed_audit=audit, replication=replication)
+                metrics["outcome"] = _outcomes.outcome_of(metrics, has_candidate=cand is not None, cut_short=audit["cut_short"])
                 if arms is not None:
                     metrics["arm_stats_after"] = plain(arms)
                 if metrics["provider"] == "scripted" and \
@@ -646,7 +664,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 journal.write("row", metrics=metrics, run_id=run_id, **where)
                 _emit(sink, "benchmark.trial", {"experiment_id": exp.id, "task_id": task.id,
                                                 "repetition": rep, "reward": metrics["reward"],
-                                                "passed": metrics["passed"], "done": done,
+                                                "passed": metrics["passed"], "outcome": metrics["outcome"], "done": done,
                                                 "total": total})
             if status == "cancelled":
                 break
@@ -668,14 +686,27 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     rows = [t.to_dict() for t in tracker.trials]
     summary = summarize_trials(rows, suite.tasks)
     summary["trials_planned"] = total
-    summary["trials_completed"] = done
     if current:
+        current["outcome"] = _outcomes.CANCELLED
         summary["interrupted_trial"] = plain(current)
+    outcomes = _outcomes.count(rows, total, bool(current))
+    summary["trial_outcomes"] = outcomes
+    lost = outcomes[_outcomes.CANCELLED]
+    summary["trials_completed"] = finished = done - (lost - bool(current))      # ran to an end, good or bad
+    if finished < total:
+        if lost:
+            status = "cancelled"          # also when only the strategy was told to stop
+        ids = [t.id for t in suite.tasks]
+        have = {r["task_id"] for r in _outcomes.scored(rows)}
+        summary["missing_results"] = {
+            "cancelled": _outcomes.cancelled_trials(rows, current), "tasks_without_result": [t for t in ids if t not in have],
+            "pass_rate_if_all_missing_failed_or_passed": _outcomes.pass_rate_bounds(rows, ids, repetitions)}
     summary["is_simulated"] = bool(sim_reasons)
     final_limits: List[str] = verify_seeds()
     if status == "cancelled":
-        final_limits.append("Cancelled after %d of %d trials; the summary covers completed "
-                            "trials only." % (done, total))
+        final_limits.append("Cancelled: %d of %d trials finished, %d were cut short and %d never started. Averages cover the "
+                            "finished trials only." % (finished, total, lost, outcomes[_outcomes.NOT_STARTED]))
+        final_limits.append(MISSING_NOT_RANDOM)
     if sim_reasons:
         final_limits.insert(0, SIMULATED_BANNER + " Reasons: " + "; ".join(sim_reasons) + ".")
     exp.is_simulated = bool(sim_reasons)
@@ -759,6 +790,36 @@ def _f(v: Any, nd: int = 3) -> str:
     return str(v)
 
 
+def _outcome_lines(s: Mapping[str, Any]) -> List[str]:
+    n = _map(s.get("trial_outcomes"))
+    if not n:                                 # reports of older results stay as they are
+        return []
+    over = _map(_map(s.get("denominators")).get("mean_reward"))
+    return ["- Trials: " + ", ".join("%s %s" % (_f(n.get(k)), k.replace("_", " ")) for k in _outcomes.OUTCOMES + (_outcomes.NOT_STARTED,)),
+            "- Averages are over %s finished trial(s) of %s task(s). Failed and timed-out trials count; cancelled ones do not."
+            % (_f(over.get("trials", 0)), _f(over.get("tasks", 0)))]
+
+
+def _missing_lines(s: Mapping[str, Any]) -> List[str]:
+    missing = _map(s.get("missing_results"))
+    if not missing:
+        return []
+    out = ["## Trials without a full result", "", "> **%s**" % MISSING_NOT_RANDOM, ""]
+    limits = missing.get("pass_rate_if_all_missing_failed_or_passed")
+    if isinstance(limits, list) and len(limits) == 2:
+        out += ["Over all planned trials, the pass rate would be %s if every missing trial had failed and %s if every one had "
+                "passed. These are limits, not an estimate." % (_f(limits[0]), _f(limits[1])), ""]
+    lost = missing.get("tasks_without_result")
+    if isinstance(lost, list) and lost:
+        out += ["Tasks without any finished trial, absent from every average: %s." % ", ".join(map(str, lost)), ""]
+    cut = [_map(c) for c in missing["cancelled"]] if isinstance(missing.get("cancelled"), list) else []
+    if cut:
+        out += ["| Cancelled trial | Repetition | Candidates | Seconds | Partial reward (not counted) |", "|---|---|---|---|---|"]
+        out += ["| %s | %s | %s | %s | %s |" % (c.get("task_id"), c.get("repetition"), c.get("candidates"), _f(c.get("wall_s")),
+                                                 _f(c.get("partial_reward"))) for c in cut] + [""]
+    return out
+
+
 def render_markdown(exp: ExperimentRecord, trials) -> str:
     """Human-readable report of one experiment (all numbers come from ``exp``/``trials``)."""
     rows = _rows(trials)
@@ -807,6 +868,7 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     out.append("")
     ci = interval("reward_ci95")
     pci = interval("pass_rate_ci95")
+    out.extend(_outcome_lines(s))
     out.append("- Mean reward: %s (95%% CI %s to %s)" % (_f(s.get("mean_reward")), _f(ci[0]), _f(ci[1])))
     out.append("- Pass rate: %s (95%% CI %s to %s)" % (_f(s.get("pass_rate")), _f(pci[0]), _f(pci[1])))
     for k, v in _map(s.get("pass_at_k")).items():
@@ -815,6 +877,7 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     if _map(s.get("generation_tokens_per_s")):
         out.append("- Generation tokens/s (mean): %s" % _f(s["generation_tokens_per_s"].get("mean"), 2))
     out.append("")
+    out.extend(_missing_lines(s))
     out.append("## Per task")
     out.append("")
     out.append("| Task | Category | Mean reward | Passes | n |")

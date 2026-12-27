@@ -21,7 +21,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from forge.contracts.errors import ForgeError, ValidationError
 from forge.contracts.types import ExperimentRecord, HardwareProfile, TrialRecord
 
-from . import stats
+from . import _outcomes, stats
 from ._manifest import _find_unknown, canonical, fingerprint, is_unknown, plain
 
 log = logging.getLogger(__name__)
@@ -126,10 +126,32 @@ def check_results(exp: ExperimentRecord, trials: Any) -> List[Dict[str, Any]]:
             bad("missing_rows", "a completed run lacks rows, first: %s" % _some("%r repetition %d" % k for k in gaps))
         elif type(planned) is int and planned != len(rows):
             bad("missing_rows", "a completed run of %d trials has %d rows" % (planned, len(rows)))
+    out += _check_outcomes(config, summary, good, planned)
     if not broken and not twice:
-        out += _check_summary(summary, good)
+        out += _check_summary(summary, _outcomes.scored(good))
     out += _check_seeds(exp, good, tasks)
     return out
+
+
+def _check_outcomes(config: Mapping[str, Any], summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]],
+                    planned: Any) -> List[Dict[str, Any]]:
+    """A trial must not leave or enter the averages by a changed label."""
+    scoring = _map(_map(_map(config.get("manifest")).get("effective")).get("scoring"))
+    if "cancelled_trials" not in scoring and "trial_outcomes" not in summary and not any("outcome" in r["metrics"] for r in rows):
+        return []                                                        # recorded before outcomes existed
+    wrong = []
+    for r in rows:
+        m, where = r["metrics"], "%r repetition %d" % (r["task_id"], r["repetition"])
+        if m.get("outcome") not in _outcomes.OUTCOMES:
+            wrong.append("%s has outcome %r" % (where, m.get("outcome")))
+        elif (m["outcome"] == _outcomes.CANCELLED) != (_map(m.get("seed_audit")).get("cut_short") is True):
+            wrong.append("%s has outcome %r, its seed audit says otherwise" % (where, m["outcome"]))
+    counts = summary.get("trial_outcomes")
+    if counts is not None and not wrong and type(planned) is int:
+        found = _outcomes.count(rows, planned, bool(summary.get("interrupted_trial")))
+        if counts != found:
+            wrong.append("the outcome counts are %s, the rows give %s" % (counts, dict(found)))
+    return [_reason("outcomes_contradict", INVALID, "trial outcomes contradict each other: " + _some(wrong))] if wrong else []
 
 
 def _check_summary(summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -261,6 +283,10 @@ def _pair_reasons(a: ExperimentRecord, b: ExperimentRecord, ra: Sequence[Mapping
     for side, e in (("a", a), ("b", b)):
         if e.status != "completed":
             out.append(_reason("incomplete_run", UNPAIRED, "experiment %s is not complete (status %s)" % (side.upper(), e.status), side))
+        lost = _map(_map(e.summary).get("trial_outcomes")).get(_outcomes.CANCELLED)
+        if lost:
+            out.append(_reason("cancelled_trials", UNPAIRED, "experiment %s leaves out %s cancelled trial(s), which may not be a random "
+                               "selection: slow or difficult tasks are more likely to be cut short" % (side.upper(), lost), side))
 
     # --- the same seeds?
     rep_a, rep_b = ca.get("replication"), cb.get("replication")
@@ -405,7 +431,8 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
     reasons = [dict(r, experiment=side, message="experiment %s: %s" % (side.upper(), r["message"]))
                for side, e, rows in (("a", a, ra), ("b", b, rb)) for r in check_results(e, rows)]
     sound = not reasons
-    usable = [[r for r in rows if isinstance(r, dict) and isinstance(r.get("task_id"), str)] for rows in (ra, rb)]
+    usable = [[r for r in rows if isinstance(r, dict) and isinstance(r.get("task_id"), str)
+               and (not isinstance(r.get("metrics"), Mapping) or _outcomes.counts_in_averages(r))] for rows in (ra, rb)]
     pair, conflicts = _pair_reasons(a, b, *[[r for r in rows if type(r.get("repetition")) is int] for rows in usable], varying)
     reasons += pair
     if a.id == b.id and canonical(plain(ra)) != canonical(plain(rb)) and sound:
@@ -434,7 +461,7 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
                     "; ".join(r["message"] for r in reasons if r["severity"] == kind))
     if kind == INVALID or not common:
         return result
-    ma, mb = _task_means(ra), _task_means(rb)
+    ma, mb = _task_means(usable[0]), _task_means(usable[1])
     xa, xb = [ma[k][0] for k in common], [mb[k][0] for k in common]
     wins_b = sum(1 for x, y in zip(xb, xa) if x - y > tol)
     wins_a = sum(1 for x, y in zip(xb, xa) if y - x > tol)

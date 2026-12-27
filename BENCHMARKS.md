@@ -132,6 +132,26 @@ gate component (default `executed`) is 0.
   - *What stays the same:* the tasks, model, machine and prompts, and a bandit's own arm-choice seed. More
     replications narrow the uncertainty from sampling, not the uncertainty from having few tasks, so tasks remain
     the unit of analysis.
+- **Cancelled trials** (runs recorded after 2026-12-27). Each row has an `outcome`:
+
+  | Outcome | Meaning | In the averages? |
+  |---|---|---|
+  | `completed` | ran to its end, right or wrong | yes |
+  | `failed` | no candidate, a recorded error, or a program that did not run cleanly | yes |
+  | `timed_out` | the scored candidate or the whole trial ended at a time limit | yes |
+  | `cancelled` | stopped from outside before the strategy was done; the result is partial | **no** |
+
+  - `summary.trial_outcomes` counts these four and `not_started`; together they are all planned trials.
+    `summary.denominators` gives the tasks and trials behind each average.
+  - Nothing is discarded. A cancelled trial keeps its row, partial reward, candidates and seeds, or, if nothing came
+    back, `summary.interrupted_trial`. `summary.missing_results` lists all of them, and the run has status `cancelled`.
+  - **Leaving them out can bias a result.** Slow or difficult tasks are more likely to be cut short, which makes the
+    averages look better. Reports say so and give the pass rate over all planned trials if every missing trial had
+    failed, and if every one had passed. These are limits, not an estimate or a confidence interval.
+  - A run with cancelled trials is never `paired` in a comparison. An outcome that does not fit the row's seed audit or the
+    counts makes the record `invalid`.
+  - When a time limit on the whole benchmark job stops it, FORGE sees a cancellation, so the trial in progress is `cancelled`.
+  - Older results have no `outcome` and are not recalculated.
 - **Confidence intervals:** 95% percentile bootstrap over tasks (2000 resamples, seed 0).
   These intervals are reproducible.
 - **pass@k:** the unbiased estimator of Chen et al. (2021), `1 - C(n-c, k)/C(n, k)`, computed
@@ -271,7 +291,8 @@ py -3.13 benchmarks/build_suites.py --check
    `scripted`, the sandbox is `fake`, or any trial reports the scripted provider.
 4. Do not compare timings across different hardware. Do not compare scores across different
    suite versions.
-5. Report failures as well as successes: errored trials stay in the rows and in the mean.
+5. Report failures as well as successes: errored and timed-out trials stay in the rows and in the mean. Cancelled trials
+   stay in the rows and are counted, but are not in the mean.
 6. Live model benchmarks follow CLAUDE.md: opt-in, small models, no `ollama pull` without
    approval.
 7. Task ids are unique within a suite. A benchmark with duplicates is refused before it starts.

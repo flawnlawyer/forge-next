@@ -85,6 +85,11 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   got a paired p-value, and duplicate task rows were averaged. Behaviour change: `diff_ci95`, `sign_test_p` and
   `effect_size_dz` are `None` unless pairing is justified, and damaged records give no numbers. Results without a
   manifest, including the published ones, are `unpaired`. New: `varying=`, `check_results`, `load_results`.
+- **Benchmarks: cancelled trials are left out of the averages, visibly.** A trial cut short was scored on its partial result.
+  It is now marked `cancelled`, kept and counted, and reports state each denominator and that cancellation may not be random.
+  Failed and timed-out trials still count. Behaviour change: `trials_completed` no longer includes cut-short trials, and a
+  run with one has status `cancelled`. The policy is part of the recorded configuration, so its fingerprint changes.
+  Results of uncancelled runs are the same as before, and older results are not recalculated.
 - **Docs: comparing strategies.** `docs/research/COMPARING_STRATEGIES.md` explains why best-of-N against single-shot does
   not isolate selection, and proposes an experiment that does (not run). `BENCHMARKS.md` has a dated note on the published
   comparison; its numbers are unchanged. `docs/reviews/paper-statistics-correction.md` is a draft; the paper is unchanged.
