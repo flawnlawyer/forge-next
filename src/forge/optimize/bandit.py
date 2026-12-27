@@ -83,6 +83,23 @@ class PromptBandit:
         return {"variants": list(variants), "algorithm": algorithm, "seed": seed, "exploration": exploration,
                 "threshold": self.threshold, "temperature": self.temperature, "base_seed": self.base_seed}
 
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses, including what the bandit knows right now.
+
+        ``initial_state`` and the (prompt variant, reward) pairs of the run's candidates, in order, determine
+        every later arm statistic: replay them through ``update()``.
+        """
+        with self._lock:
+            state = self.state_dict()
+            rng = state.pop("rng_state")
+            if self._rng.getstate() == random.Random(self.seed).getstate():
+                rng = "as seeded by arm_choice_seed"
+            return {"max_candidates": budget, "algorithm": self.algorithm, "arm_choice_seed": self.seed,
+                    "exploration": self.exploration if self.algorithm == "ucb1" else None,
+                    "threshold": self.threshold, "temperatures": [self.temperature], "learns": "after every candidate",
+                    "initial_state": {"variants": state["variants"], "arms": state["arms"],
+                                      "total_pulls": state["total_pulls"], "rng": rng}}
+
     # ------------------------------------------------------------- policy
     def select_arm(self) -> str:
         with self._lock:

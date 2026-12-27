@@ -166,6 +166,15 @@ def test_benchmarks_that_finish_in_the_same_second_keep_separate_files(tmp_path)
     assert len(set(paths)) == 40 == len(os.listdir(tmp_path))
 
 
+def test_failed_save_leaves_no_empty_results_file(tmp_path, monkeypatch):
+    def broken(*a):
+        raise OSError("disk full")
+    monkeypatch.setattr(bm, "_write_json_atomic", broken)
+    with pytest.raises(OSError, match="disk full"):
+        run_suite(Generator(), suite("a"), hardware=HW, results_dir=str(tmp_path))
+    assert os.listdir(tmp_path) == []
+
+
 # ------------------------------------------------------------------ learning state
 @pytest.mark.parametrize("name", ["ucb1", "thompson"])
 def test_bandit_starts_every_benchmark_from_its_initial_state(name):

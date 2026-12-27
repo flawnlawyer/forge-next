@@ -39,6 +39,7 @@ from forge.contracts.types import (ArtifactRef, Candidate, EvalResult, Generativ
 from forge.sandbox import is_page_check
 
 from . import image as _image
+from ._manifest import describe
 from .rewards import WeightedReward, clamp01
 
 MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
@@ -106,6 +107,12 @@ class DefaultEvaluator:
                  reward: Optional[RewardFunction] = None) -> None:
         self.artifacts = artifacts
         self.reward: RewardFunction = reward if reward is not None else WeightedReward()
+
+    def effective_config(self) -> Dict[str, Any]:
+        """``reward`` here sets ``EvalResult.score``; ``GenerationPipeline`` then replaces it with its own reward."""
+        return {"name": self.name, "color_tolerance": COLOR_TOLERANCE, "max_screenshot_bytes": MAX_SCREENSHOT_BYTES,
+                "png_decoder": "pillow" if _image._pil() is not None else "python",
+                "pixel_math": "numpy" if _image._np() is not None else "python", "reward": describe(self.reward)}
 
     # ------------------------------------------------------------ public
     def evaluate(self, task: GenerativeTask, candidate: Candidate) -> EvalResult:
@@ -273,6 +280,10 @@ class CompositeEvaluator:
             raise EvaluationError("CompositeEvaluator needs at least one evaluator")
         self.members = items
         self.reward = reward
+
+    def effective_config(self) -> Dict[str, Any]:
+        return {"name": self.name, "members": [{"weight": w, "evaluator": describe(e)} for e, w in self.members],
+                "reward": describe(self.reward) if self.reward is not None else "weighted mean of member scores"}
 
     def evaluate(self, task: GenerativeTask, candidate: Candidate) -> EvalResult:
         results: List[Tuple[EvalResult, float, str]] = []

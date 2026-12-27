@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from forge.contracts.errors import ValidationError
 from forge.contracts.types import CheckResult, SandboxRequest, SandboxResult
@@ -37,6 +37,12 @@ class FakeSandbox:
         self.requests: List[SandboxRequest] = []
         self.closed = False
         self._lock = threading.Lock()
+
+    def effective_config(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"name": self.name, "behaviour": "default"}
+        if self.behaviour is not None:
+            out["behaviour"] = {"unknown": "a custom Python callable"}
+        return out
 
     def available(self) -> bool:
         return True

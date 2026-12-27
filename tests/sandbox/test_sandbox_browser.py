@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from forge.contracts.types import SandboxRequest
+from forge.contracts.types import ProcessLimits, SandboxRequest
 from forge.sandbox._png import decode_png
 
 pytestmark = pytest.mark.browser
@@ -142,7 +142,14 @@ def test_navigation_is_violation(browser_sandbox):
     assert r.error and r.error["code"] == "sandbox_violation"
 
 
+def _new_warm_worker(sb):
+    """So a timing assertion measures the request, not a browser start that happens to fall into it."""
+    sb._drop_worker(sb._holder[0], kill=False)
+    sb.warm()
+
+
 def test_infinite_loop_times_out_and_recovers(browser_sandbox):
+    _new_warm_worker(browser_sandbox)
     pid_before = browser_sandbox.worker_pid
     t0 = time.monotonic()
     r = run(browser_sandbox, "while (true) {}", timeout_s=3.0)
@@ -157,6 +164,7 @@ def test_infinite_loop_times_out_and_recovers(browser_sandbox):
 
 
 def test_async_infinite_loop_times_out(browser_sandbox):
+    _new_warm_worker(browser_sandbox)
     t0 = time.monotonic()
     r = run(browser_sandbox, "setTimeout(() => { for (;;) {} }, 10);", timeout_s=3.0, settle_ms=200,
             checks=["1 + 1 === 2"])
@@ -338,3 +346,54 @@ def test_chromium_runs_inside_job_and_dies_with_it(browser_sandbox):
         time.sleep(0.2)
     assert not [p for p in pids if _alive(p)], "processes survived the job kill: %s" % _image_names(pids)
     assert run(browser_sandbox, DRAW).ok
+
+
+@pytest.mark.slow
+def test_worker_and_browser_end_at_the_configured_lifetime(browser_sandbox):
+    """Regression: a configured wall limit was raised to 6 h, so an idle Chromium outlived it."""
+    limits = ProcessLimits(memory_bytes=1536 * 2**20, wall_timeout_s=17.0)
+    assert browser_sandbox.execute(SandboxRequest(code=DRAW, width=200, height=200, timeout_s=4.0, limits=limits)).ok
+    h, pids = browser_sandbox._holder[0], set(browser_sandbox.worker_job_pids())
+    assert len(pids) >= 2 and h.stats()["limits_applied"]["wall_timeout_s"] == 17.0
+    while h.alive() and time.monotonic() - h.started < 25:
+        time.sleep(0.05)
+    age = time.monotonic() - h.started
+    assert 16.0 < age < 20.0, age
+    assert h.stats()["killed_by"] == "wall_timeout"
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and any(_alive(p) for p in pids):
+        time.sleep(0.1)
+    assert not [p for p in pids if _alive(p)]
+    assert run(browser_sandbox, DRAW).ok                 # the next request gets a new worker
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mode", ["worker", "fallback", "one_shot"])
+def test_no_execution_mode_lets_a_program_exceed_the_global_cap(browser_sandbox, session_artifacts, monkeypatch, mode):
+    """A task may ask for 300 s; the host stops an endless program at sandbox.timeout_s + grace, in every mode."""
+    import forge.sandbox._playwright as pw
+    from forge.contracts.config import SandboxConfig
+    from forge.resources.limits import default_limiter
+    browser_sandbox._drop_worker(browser_sandbox._holder[0], kill=False)           # one Chromium at a time
+    limiter = None
+    if mode == "fallback":
+        monkeypatch.setitem(sys.modules, "forge.resources.limits", None)
+    elif mode == "one_shot":
+        real = pw._has_pkg
+        monkeypatch.setattr(pw, "_has_pkg", lambda name: name != "forge.resources.limits" and real(name))
+        limiter = default_limiter()
+    with pw.PlaywrightSandbox(SandboxConfig(timeout_s=2.0), artifacts=session_artifacts, limiter=limiter) as sb:
+        if mode != "one_shot":
+            sb.warm()
+        for code in ("while (true) {}", "setTimeout(() => { for (;;) {} }, 10);"):
+            if mode != "one_shot":
+                sb.warm()
+            t0 = time.monotonic()
+            r = sb.execute(SandboxRequest(code=code, width=200, height=200, timeout_s=300.0))
+            took = time.monotonic() - t0
+            assert r.timed_out and not r.ok and r.error["code"] == "sandbox_timeout"
+            assert took < (12.0 if mode == "one_shot" else 6.0), took              # one-shot includes browser start
+            applied = r.resource_usage.limits_applied
+            assert applied["timeouts"] == {"requested_s": 300.0, "configured_s": 2.0, "effective_s": 2.0}
+            assert applied["mode"] == {"worker": "spawn_limited", "fallback": "subprocess", "one_shot": "limiter_one_shot"}[mode]
+        assert sb.execute(SandboxRequest(code=DRAW, width=200, height=200, timeout_s=300.0)).ok      # normal code still runs

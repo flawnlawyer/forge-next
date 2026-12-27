@@ -26,21 +26,43 @@ missing Playwright or Chromium makes `available()` return False and `execute()` 
 host (forge process)                    worker: python -m forge.sandbox._worker (JSON lines on stdin/stdout)
 PlaywrightSandbox ──spawn_limited──►    Job Object / POSIX session  ─── Playwright driver ─── Chromium (+renderers)
   reader thread (stdout → queue)          per request: new BrowserContext + page, closed afterwards
-  per-request deadline = timeout+2 s      route("**/*") abort, offline, CSP, stubs, dialogs dismissed
+  kill deadline = eff. timeout+2 s       route("**/*") abort, offline, CSP, stubs, dialogs dismissed
   on overrun: kill whole tree, restart    screenshot → base64 → host → ArtifactStore (kind="screenshot")
 ```
 
 * The worker is long-lived (one Chromium launch is reused) and is started lazily under
-  `forge.resources.limits.spawn_limited` with `config.worker_limits`. Its lifetime wall is set to 6 h,
-  `max_processes` gets a floor of 32 (default 64) because Chromium spawns several processes, and
+  `forge.resources.limits.spawn_limited` with `config.worker_limits`. `max_processes` gets a floor of 32 (default 64) because Chromium spawns several processes, and
   `job_memory_bytes` defaults to `memory_bytes`. The worker is recycled before reaching 70 % of the
-  job-wide CPU-time limit or of its lifetime, after 500 requests, or when a request carries different
-  `limits`.
+  job-wide CPU-time limit, when its remaining lifetime cannot cover the next request, after 500 requests,
+  or when a request carries different `limits`.
+* **Three wall-clock limits apply:**
+
+  | Limit | Value | What it stops |
+  |---|---|---|
+  | program | effective timeout: the smaller of the task's `timeout_s` and `sandbox.timeout_s` (both 10 s by default) | nothing that takes longer can succeed: the worker stops a responsive page, and the host turns a success that arrives later into a timeout |
+  | host kill | effective timeout + 2 s (default 12 s) | a program that does not end, such as `while(true){}`: the host kills the whole tree |
+  | worker lifetime | `worker_limits.wall_timeout_s` (default 60 s) | worker and browser, busy or idle, counted from their start |
+
+  The lifetime is enforced as configured. It never cuts a request short: a request longer than
+  `wall_timeout_s - 13 s` (2 s grace, 1 s margin, 10 s to start a browser) is refused, and a benchmark with such a
+  task does not start. Only the effective timeout counts here. A
+  higher value also saves browser starts (about 1 s each).
+* **`sandbox.timeout_s` is a global cap.** It shortens tasks that ask for more and never lengthens one that asks
+  for less. To run 30 s tasks, set it to 30 or more; above 47 s, also raise `wall_timeout_s`.
+  - It applies to the long-lived worker, the plain-subprocess fallback and one-shot mode. The pipeline applies it
+    too, so other sandbox backends receive the capped value; enforcing it is then up to them.
+  - The host enforces it with its own clock; nothing in the page is trusted. The 2 s are for the worker to report
+    a timeout, not extra running time that can still pass. An endless program does keep a CPU busy until the kill.
+  - In one-shot mode the worker signals when it starts the request, and the host counts from there. Without the
+    signal the lifetime limit applies.
+  - Requested, configured and effective values are recorded in `resource_usage.limits_applied["timeouts"]`, in the
+    sandbox stage, in every benchmark row (`sandbox_timeouts`) and per task in the experiment manifest.
+  - All timeouts must be numbers in (0, 600]; anything else is rejected.
 * If `forge.resources` is missing (or reports `LimitsUnavailable`) the worker runs as a plain subprocess
   in its own process group, with only the host deadline and tree kill (`taskkill /T` / `killpg`). This is
   recorded as `resource_usage.limits_applied["fallback"]`. If a `ProcessLimiter` is given and
   `spawn_limited` is missing, each request runs as a one-shot worker under `limiter.run()`.
-* The host reads replies on a reader thread with a deadline of `request.timeout_s + 2 s`. If the reply
+* The host reads replies on a reader thread with a deadline of the effective timeout + 2 s. If the reply
   is late (e.g. `while(true){}`), the whole tree is killed (`LimitedProcess.kill("wall_timeout")`). The
   result is `ok=False, timed_out=True, error=SandboxTimeout`, and the next request starts a fresh worker.
   If the worker crashes, the result carries `SandboxError` (exit code, stderr tail) and the worker restarts.

@@ -763,7 +763,7 @@ class Forge:
         if budget < 1 or repetitions < 1:
             raise ValidationError("budget and repetitions must be >= 1")
         suite_obj = ev.load_suite(suite)
-        model = model or self.config.models.default_model
+        orig_model, model = model, model or self.config.models.default_model
         sink = _StoreSink(self.store, self._broadcast, job_id=job_id)
         pipeline = self._make_pipeline(model=model, cancel=cancel, sink=sink)
         own = self._benchmark_optimizer(strategy)
@@ -774,7 +774,10 @@ class Forge:
             pass
         provider_name = getattr(self.provider, "name", self.config.models.provider)
         cfg = {"strategy": strategy or self.config.pipeline.strategy, "budget": budget, "model": model,
-               "provider": provider_name, "forge": redact(self.config)}
+               "provider": provider_name, "forge": redact(self.config),
+               # as asked, before defaults were filled in; run_suite moves it into the manifest
+               "requested": {"suite": suite if suite in ev.list_suites() else "file", "strategy": strategy, "budget": budget,
+                             "repetitions": repetitions, "model": orig_model}}
         out_dir = results_dir if results_dir is not None else str(self.home / "results")
         return ev.run_suite(pipeline, suite_obj, store=self.store, budget=budget,
                             repetitions=repetitions, name=name or suite_obj.name, config=cfg,

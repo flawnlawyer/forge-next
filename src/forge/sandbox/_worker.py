@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
+from forge.sandbox._timeout import check_timeout
 from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
                                     build_harness, build_trusted_world, check_js, split_check)
 
@@ -446,9 +447,7 @@ def _parse_request(obj: Dict[str, Any]) -> SandboxRequest:
         raise ValidationError("code must be a string")
     if not isinstance(req.checks, list) or not all(isinstance(c, str) for c in req.checks):
         raise ValidationError("checks must be a list of strings")
-    t = req.timeout_s
-    if isinstance(t, bool) or not isinstance(t, (int, float)) or not (0 < t <= 600):
-        raise ValidationError("timeout_s must be in (0, 600]")
+    check_timeout(req.timeout_s)
     s = req.settle_ms
     if isinstance(s, bool) or not isinstance(s, (int, float)) or not (0 <= s <= 600000):
         raise ValidationError("settle_ms must be in [0, 600000]")
@@ -461,6 +460,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--channel", default="")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--fresh-browser", action="store_true", help="new browser per request")
+    ap.add_argument("--started-file", default="", help="created when a request starts; the host times it from there")
     args = ap.parse_args(argv)
     out = _Out()
     stdin = sys.stdin.buffer
@@ -498,6 +498,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 continue
             try:
                 req = _parse_request(obj)
+                if args.started_file:
+                    open(args.started_file, "x").close()
                 resp = worker.execute(req_id, req)
             except ValidationError as exc:
                 resp = {"id": req_id, "error": exc.to_dict()}

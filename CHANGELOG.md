@@ -58,6 +58,19 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   optimizer and overwrote each other's seeds. Every run now constructs its own, and is refused if that is not
   possible. Behaviour change: a benchmarked bandit always starts untrained and no longer trains the bandit
   that `run_task` uses; custom optimizers need `fresh()` or `optimizer_factory`.
+- **Sandbox: `worker_limits.wall_timeout_s` is enforced as configured.** It was silently raised to 6 h, so worker
+  and browser could outlive the configured 60 s; the long-lived worker always enforced per-request deadlines
+  (task timeout + 2 s). Behaviour change: an effective timeout above `wall_timeout_s - 13 s` is refused instead of
+  run, and the browser restarts about once a minute.
+- **Sandbox: `sandbox.timeout_s` now caps every task** (it was validated but never used). The effective timeout is
+  the smaller of it and the task's, in all execution modes, enforced by the host. One-shot mode had no
+  per-program deadline and could run a 2 s task for 60 s. A success reported after the timeout is now a timeout.
+  Behaviour change: with the default of 10 s, tasks that ask for more are capped; raise the setting for them.
+  Built-in tasks ask for 10 s and are unaffected. Non-numeric, non-finite and non-positive timeouts are rejected.
+- **Benchmarks: full configuration recorded before the run** in `config.manifest`: requested and effective settings
+  of every component, bandit initial state, task order, planned seeds, commit and environment, with undeterminable
+  values marked unknown. Rows gain `candidate_requests`, `trial_index` and `arm_stats_after`; results files now
+  exist from the start with status `running`. Scoring is unchanged and older results stay readable.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
 

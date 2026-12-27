@@ -137,6 +137,56 @@ gate component (default `executed`) is 0.
 
 A Markdown rendering (`render_markdown`) is written next to the JSON file.
 
+### The experiment manifest (`config.manifest`)
+
+Runs recorded after v0.1.0rc1 also contain a manifest, written before the first model call. The published
+results above predate it, so what it would have said about them is not known.
+
+| Section | Contents |
+|---|---|
+| `requested` | what the caller passed: strategy settings, budget, repetitions, model; omitted values are `null` |
+| `effective` | what the run used: optimizer settings and initial state, model, provider, sampling parameters and where each came from, prompt templates, sandbox, evaluator, reward, scoring, and the tasks in run order with their planned seeds |
+| `environment` | software versions, hardware, FORGE commit, whether the code differed from it, hash of the package |
+| `unknown` | every value that could not be determined, with the reason; nothing is guessed |
+
+Each task lists `requested_timeout_s`, `effective_timeout_s` (after the `sandbox_timeout_s` cap) and
+`killed_after_s`, when the host kills a program that does not end. Capped tasks are named in the limitations.
+
+`config_fingerprint` hashes `effective`; `environment_fingerprint` hashes `environment`. The same settings give the
+same text and the same fingerprints. Each row adds `candidate_requests`: the seed, temperature and prompt variant
+asked for, noted before each call, and what the pipeline built from them. `candidates` counts what came back.
+For a bandit, `initial_state` plus the (prompt variant, reward) pairs in row order reproduce all its learning.
+
+A run that crashes keeps all of this. With a store or a results directory, the manifest and the planned seeds are
+saved before the first trial, so even a killed process leaves them, with status `running`.
+
+### What the record is and is not enough for
+
+**Reproducing the configuration is not reproducing the execution.** The manifest lets you set up the same experiment.
+It does not promise the same model output, even with equal fingerprints:
+
+- Ollama and llama.cpp can produce different text for the same seed across versions, thread counts, CPU or GPU
+  back ends, and batching or caching states.
+- Ollama does not report the defaults it applies to options that FORGE does not send (for example `top_p`,
+  `num_ctx`, `repeat_penalty`). They are recorded when the model file sets them and are `unknown` otherwise.
+  Server environment variables are not visible either.
+- Without a model digest, a model name alone does not identify the weights.
+- With `uncommitted_changes: true`, the commit does not identify the code. The package hash can confirm a copy
+  but cannot recreate it.
+- Plugin classes without `effective_config()` are `unknown` apart from their class and file hash. For an optimizer
+  a hash of its state is added, which shows that two differ but not how.
+- Timing, memory pressure and background load are not controlled, and a timeout changes a result.
+
+To repeat a run as closely as possible: check out the commit with no local changes, confirm both fingerprints, and
+compare `unknown` before trusting the match.
+
+### Runs at the same time
+
+Only the optimizer is private to a benchmark. **Experiments in one process are not completely isolated:** the model
+provider, sandbox, evaluator and reward objects are shared. In particular, a `ScriptedProvider` given a list of
+responses hands them out in call order, so overlapping runs change which response each trial gets. Run experiments
+one at a time when that matters. A bandit also learns from trial to trial, so its results depend on task order.
+
 ## How to run
 
 ```python

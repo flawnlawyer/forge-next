@@ -60,6 +60,29 @@ def _ns_to_s(v: Any) -> Optional[float]:
     return None
 
 
+# Sampling and context options of /api/generate that change the output.
+_SERVER_OPTIONS = ("num_ctx", "num_batch", "num_gpu", "num_keep", "num_thread", "top_k", "top_p", "min_p", "typical_p",
+                   "repeat_last_n", "repeat_penalty", "presence_penalty", "frequency_penalty", "stop")
+
+
+def _model_file_parameters(text: str) -> Dict[str, Any]:
+    """Parse ``parameters`` of /api/show: one ``name   value`` per line, strings quoted, ``stop`` repeated."""
+    out: Dict[str, Any] = {}
+    for line in text.splitlines():
+        name, _, raw = line.strip().partition(" ")
+        if not name:
+            continue
+        try:
+            value = json.loads(raw.strip())
+        except ValueError:
+            value = raw.strip().strip('"')
+        if name == "stop":
+            out.setdefault("stop", []).append(value)
+        else:
+            out[name] = value
+    return out
+
+
 def _keep_alive(seconds: Optional[float]) -> Any:
     """Ollama accepts a number of seconds (0 unloads, negative keeps forever)."""
     if seconds is None:
@@ -124,6 +147,12 @@ class OllamaProvider:
         self.unload_wait_s = 10.0
         # Explicitly no proxies: environment HTTP(S)_PROXY must not intercept local traffic.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def effective_config(self) -> Dict[str, Any]:
+        """``decided_by_server``: options that a request leaves out unless they are set. The model file or the
+        Ollama server then chooses, and only the model file's choice is reported (``describe()``)."""
+        return {"name": self.name, "endpoint": self.display_url, "timeout_s": self.timeout_s,
+                "keep_alive_s": self.keep_alive_s, "decided_by_server": list(_SERVER_OPTIONS)}
 
     # ------------------------------------------------------------------ http
     def _open(self, path: str, payload: Optional[Dict[str, Any]], timeout: float,
@@ -262,6 +291,8 @@ class OllamaProvider:
                          quantization=str(d.get("quantization_level") or ""),
                          details={"format": d.get("format", ""), "families": families,
                                   "modified_at": data.get("modified_at", "")})
+        if isinstance(data.get("parameters"), str) or "parameters" not in data:
+            info.details["parameters"] = _model_file_parameters(data.get("parameters") or "")
         arch = mi.get("general.architecture") if isinstance(mi, dict) else None
         if isinstance(mi, dict):
             for key, value in mi.items():

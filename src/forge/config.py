@@ -335,11 +335,12 @@ def validate_config(cfg: ForgeConfig) -> List[str]:
     need(md.max_tokens >= 1, "models.max_tokens must be >= 1")
     need(md.num_threads is None or md.num_threads >= 1, "models.num_threads must be >= 1 or unset")
     need(bool(md.provider), "models.provider must not be empty")
-    need(sb.timeout_s > 0, "sandbox.timeout_s must be > 0")
+    need(isinstance(sb.timeout_s, (int, float)) and not isinstance(sb.timeout_s, bool) and 0 < sb.timeout_s <= 600,
+         "sandbox.timeout_s must be a number in (0, 600] (got %r)" % (sb.timeout_s,))
     need(sb.max_code_bytes > 0, "sandbox.max_code_bytes must be > 0")
     need(bool(sb.backend), "sandbox.backend must not be empty")
     wl = sb.worker_limits
-    need(wl.wall_timeout_s > 0, "sandbox.worker_limits.wall_timeout_s must be > 0")
+    need(0 < wl.wall_timeout_s < float("inf"), "sandbox.worker_limits.wall_timeout_s must be > 0 and finite")
     need(wl.memory_bytes is None or wl.memory_bytes > 0, "sandbox.worker_limits.memory_bytes must be > 0")
     need(wl.cpu_time_s is None or wl.cpu_time_s > 0, "sandbox.worker_limits.cpu_time_s must be > 0")
     need(rs.sample_interval_s > 0, "resources.sample_interval_s must be > 0")

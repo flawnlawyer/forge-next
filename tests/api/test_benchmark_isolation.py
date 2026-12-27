@@ -162,3 +162,24 @@ def test_unknown_or_unisolatable_strategy_fails_clearly(forge, tmp_path):
     assert provider.calls == [] and f.experiments() == []
     f.benchmark(path, strategy="ok")
     assert mine.calls == 0 and len(provider.calls) == 3         # ran, on a new object
+
+
+def test_queued_benchmarks_record_their_own_configuration(forge, tmp_path):
+    """Requested as submitted, effective as run, and each manifest belongs to its own experiment."""
+    f, provider = forge()
+    f.config.pipeline.strategy = "best_of_n"                    # the default used when none is asked for
+    a = f.submit_benchmark(write_suite(tmp_path, "a"), budget=2)
+    b = f.submit_benchmark(write_suite(tmp_path, "b", 2), strategy="bandit", budget=3, repetitions=2)
+    (ea, da), (eb, db) = saved(f, a), saved(f, b)
+    ma, mb = da["config"]["manifest"], db["config"]["manifest"]
+    assert ma == ea.config["manifest"] and mb == eb.config["manifest"] and ma["config_fingerprint"] != mb["config_fingerprint"]
+    assert ma["requested"]["arguments"] == {"suite": "file", "strategy": None, "budget": 2, "repetitions": 1, "model": None}
+    assert ma["effective"]["optimizer"]["name"] == "best_of_n" and ma["effective"]["optimizer"]["threshold"] == 2.0
+    assert ma["effective"]["model"]["name"] == "fake-coder"
+    assert mb["effective"]["optimizer"]["initial_state"]["total_pulls"] == 0
+    for m, data, who, n in ((ma, da, "a", 3), (mb, db, "b", 2)):
+        assert [t["id"] for t in m["effective"]["tasks"]] == ["%s-%d" % (who, i) for i in range(n)]
+        assert str(tmp_path) not in json.dumps(m)
+        sent_seeds = [c["effective"]["seed"] for r in data["rows"] for c in r["metrics"]["candidate_requests"]]
+        assert sent_seeds == [s for _, s in sent(provider, who)]
+        assert m["effective"]["sampling"]["num_threads"] == 1   # what the governor in core_fakes recommends

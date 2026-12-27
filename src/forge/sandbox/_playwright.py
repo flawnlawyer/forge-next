@@ -4,7 +4,11 @@ Layers of defence (see docs/modules/sandbox.md):
   1. Separate worker process (never the host interpreter) placed under ``forge.resources.limits``
      (Windows Job Object / POSIX rlimits): memory cap, job-wide CPU time, kill-on-close.
   2. Host-enforced per-request deadline: a reader thread delivers worker output; if the reply does
-     not arrive by ``timeout_s + GRACE_S`` the whole worker tree is killed and restarted lazily.
+     not arrive by the effective timeout + ``GRACE_S`` the whole worker tree is killed and restarted
+     lazily, and a reply later than the effective timeout is never accepted as a success. The effective
+     timeout is the request's, capped by ``SandboxConfig.timeout_s``, in every execution mode.
+     The worker itself lives at most ``worker_limits.wall_timeout_s``, idle or not; it is replaced
+     between requests, and a request that cannot fit in that time is refused.
   3. Inside Chromium: OS sandbox when available, fresh offline BrowserContext per request,
      every request aborted by interception, CSP ``default-src 'none'``, API stubs, V8 heap cap.
 """
@@ -23,6 +27,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import weakref
@@ -37,11 +42,13 @@ from forge.contracts.errors import (ForgeError, LimitsUnavailable, SandboxError,
 from forge.contracts.types import (ArtifactRef, CheckResult, LimitedRunResult, ProcessLimits, SandboxRequest,
                                    SandboxResult)
 from forge.sandbox._png import PNG_SIGNATURE
+from forge.sandbox._timeout import check_timeout, resolve_timeout
 
-GRACE_S = 2.0                      # host deadline = request.timeout_s + GRACE_S
+GRACE_S = 2.0                      # the host kills at effective timeout + GRACE_S: time for the worker to report
 STARTUP_TIMEOUT_S = 60.0           # cold start of python + playwright driver + Chromium
-WORKER_LIFETIME_S = 6 * 3600.0     # ProcessLimits.wall_timeout_s for the long-lived worker
-RECYCLE_FRACTION = 0.7             # restart before the job-wide CPU / lifetime limit is reached
+LIFETIME_MARGIN_S = 1.0            # a request must end this long before the worker's lifetime does
+MIN_STARTUP_S = 10.0               # start-up time the lifetime must leave room for
+RECYCLE_FRACTION = 0.7             # restart before the job-wide CPU limit is reached
 MAX_REQUESTS_PER_WORKER = 500
 MAX_LINE_BYTES = 64 * 1024 * 1024
 MAX_LIST = 200
@@ -202,6 +209,7 @@ class _WorkerHandle:
     def __init__(self, argv: List[str], limits: ProcessLimits) -> None:
         self.limits = limits
         self.lp: Any = None
+        self._reaper: Optional[threading.Timer] = None
         self.applied: Dict[str, Any] = {}
         self.started = time.monotonic()
         self.requests = 0
@@ -234,6 +242,10 @@ class _WorkerHandle:
                                          stderr=subprocess.PIPE, env=env, **kw)
             self.applied.setdefault("mode", "subprocess")
             self.applied["host_wall_timeout"] = True
+            # no supervisor in this mode, so the lifetime limit is enforced here
+            self._reaper = threading.Timer(float(limits.wall_timeout_s), _kill_tree, args=(self.proc,))
+            self._reaper.daemon = True
+            self._reaper.start()
         self.pid = self.proc.pid
         self._out_t = threading.Thread(target=self._read_out, name="forge-sandbox-out-%d" % self.pid, daemon=True)
         self._err_t = threading.Thread(target=self._read_err, name="forge-sandbox-err-%d" % self.pid, daemon=True)
@@ -316,6 +328,8 @@ class _WorkerHandle:
         self.kill("cancel")  # no-op for an exited process except reaping stragglers / job close
 
     def _finish(self) -> None:
+        if self._reaper is not None:
+            self._reaper.cancel()
         if self.lp is not None:
             try:
                 self.lp.close()
@@ -348,6 +362,21 @@ def _strlist(v: Any, cap: int = MAX_LIST, n: int = 1000) -> List[str]:
     return [(x if isinstance(x, str) else str(x))[:n] for x in v[:cap]]
 
 
+def _browser_version(channel: str) -> Any:
+    """Version of the browser Playwright will launch, from its own manifest (no browser is started)."""
+    if channel:
+        return {"unknown": "a system browser; its version is known only once it has started"}
+    try:
+        import playwright
+        path = Path(playwright.__file__).parent / "driver" / "package" / "browsers.json"
+        for b in json.loads(path.read_text(encoding="utf-8"))["browsers"]:
+            if b["name"] == "chromium":
+                return "%s (revision %s)" % (b["browserVersion"], b["revision"])
+    except (ImportError, OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"unknown": "Playwright does not report its bundled browser version"}
+
+
 class PlaywrightSandbox:
     """Implements :class:`forge.contracts.protocols.Sandbox` with headless Chromium in a limited worker."""
 
@@ -355,6 +384,7 @@ class PlaywrightSandbox:
 
     def __init__(self, config: Optional[SandboxConfig] = None, *, artifacts: Any, limiter: Any = None) -> None:
         self.config = config or SandboxConfig()
+        check_timeout(self.config.timeout_s, "sandbox.timeout_s")
         self.artifacts = artifacts
         self.limiter = limiter
         self._lock = threading.Lock()          # one request at a time
@@ -367,6 +397,18 @@ class PlaywrightSandbox:
         self.last_start_s: Optional[float] = None
         self.starts = 0
         self._finalizer = weakref.finalize(self, _finalize, self._holder)
+
+    def effective_config(self) -> Dict[str, Any]:
+        """Settings the worker really gets. The process and tree-memory limits are filled in or raised by
+        ``_worker_limits``; the wall limit is the configured one. A program gets the task's timeout capped by
+        ``timeout_s``; the host kills it ``timeout_grace_s`` later if the worker has not reported by then."""
+        c = self.config
+        return {"name": self.name, "browser": {"channel": c.browser_channel or "bundled chromium",
+                                               "version": _browser_version(c.browser_channel)},
+                "timeout_s": c.timeout_s, "headless": c.headless, "reuse_browser": c.reuse_browser, "max_code_bytes": c.max_code_bytes,
+                "worker_limits": self._worker_limits(c.worker_limits).to_dict(), "timeout_grace_s": GRACE_S,
+                "max_task_timeout_s": self._max_timeout_s(c.worker_limits),
+                "max_requests_per_worker": MAX_REQUESTS_PER_WORKER}
 
     # ------------------------------------------------------------ availability
     def available(self) -> bool:
@@ -410,7 +452,8 @@ class PlaywrightSandbox:
         return argv
 
     def _worker_limits(self, limits: ProcessLimits) -> ProcessLimits:
-        """Long-lived worker limits: lifetime wall, enough processes for Chromium, whole-tree memory cap.
+        """Worker limits: enough processes for Chromium, whole-tree memory cap. ``wall_timeout_s`` is the
+        worker's lifetime and is passed on as configured. (It used to be raised to 6 h without notice.)
 
         On Windows ``memory_bytes`` is a PER-PROCESS commit cap (each Chromium process gets it);
         ``job_memory_bytes`` (contracts v1.2) caps the whole tree and defaults to ``memory_bytes``.
@@ -420,11 +463,15 @@ class PlaywrightSandbox:
         job_mem = getattr(limits, "job_memory_bytes", None)
         if job_mem is None:
             job_mem = limits.memory_bytes
-        kw = dict(wall_timeout_s=max(float(limits.wall_timeout_s), WORKER_LIFETIME_S), kill_on_close=True,
-                  max_processes=maxp)
+        kw: Dict[str, Any] = dict(kill_on_close=True, max_processes=maxp)
         if hasattr(limits, "job_memory_bytes"):
             kw["job_memory_bytes"] = job_mem
         return dataclasses.replace(limits, **kw)
+
+    @staticmethod
+    def _max_timeout_s(limits: ProcessLimits) -> float:
+        """Longest request that fits in a new worker's lifetime."""
+        return max(0.0, float(limits.wall_timeout_s) - GRACE_S - LIFETIME_MARGIN_S - MIN_STARTUP_S)
 
     def _drop_worker(self, h: Optional[_WorkerHandle], *, kill: bool, reason: str = "cancel") -> None:
         with self._state:
@@ -436,21 +483,23 @@ class PlaywrightSandbox:
             else:
                 h.shutdown()
 
-    def _needs_recycle(self, h: _WorkerHandle, limits: ProcessLimits) -> bool:
+    def _needs_recycle(self, h: _WorkerHandle, limits: ProcessLimits, needed_s: float) -> bool:
         if not h.alive() or h.limits != limits:
             return True
         if h.requests >= MAX_REQUESTS_PER_WORKER:
             return True
-        if time.monotonic() - h.started > RECYCLE_FRACTION * h.limits.wall_timeout_s:
+        if time.monotonic() - h.started + needed_s > h.limits.wall_timeout_s:
             return True
         cpu_cap = h.limits.cpu_time_s
         used = h.cpu_used()
         return bool(cpu_cap and used is not None and used >= RECYCLE_FRACTION * cpu_cap)
 
-    def _ensure_worker(self, base_limits: ProcessLimits) -> _WorkerHandle:
+    def _ensure_worker(self, base_limits: ProcessLimits, timeout_s: float = 0.0) -> _WorkerHandle:
+        """A worker whose remaining lifetime covers a request of ``timeout_s``."""
+        needed_s = float(timeout_s) + GRACE_S + LIFETIME_MARGIN_S
         limits = self._worker_limits(base_limits)
         h = self._holder[0]
-        if h is not None and self._needs_recycle(h, limits):
+        if h is not None and self._needs_recycle(h, limits, needed_s):
             self._drop_worker(h, kill=not h.alive())
             h = None
         if h is not None:
@@ -465,12 +514,13 @@ class PlaywrightSandbox:
                 h.kill("cancel")
                 raise SandboxError("sandbox is closed")
             self._holder[0] = h
-        deadline = t0 + STARTUP_TIMEOUT_S
+        startup_s = min(STARTUP_TIMEOUT_S, float(limits.wall_timeout_s) - needed_s)
+        deadline = t0 + startup_s
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 self._drop_worker(h, kill=True, reason="wall_timeout")
-                raise SandboxError("sandbox worker did not start within %.0fs" % STARTUP_TIMEOUT_S,
+                raise SandboxError("sandbox worker did not start within %.0fs" % startup_s,
                                    details={"stderr": h.tail()})
             try:
                 msg = h.q.get(timeout=remaining)
@@ -505,9 +555,15 @@ class PlaywrightSandbox:
                 "code exceeds max_code_bytes", details={"size": size, "max": self.config.max_code_bytes}).to_dict())
         if not isinstance(request.checks, list) or not all(isinstance(c, str) for c in request.checks):
             return SandboxResult(ok=False, error=ValidationError("checks must be a list of strings").to_dict())
-        t = request.timeout_s
-        if isinstance(t, bool) or not isinstance(t, (int, float)) or not (0 < t <= 600):
-            return SandboxResult(ok=False, error=ValidationError("timeout_s must be in (0, 600]").to_dict())
+        try:
+            t = resolve_timeout(request.timeout_s, self.config.timeout_s)["effective_s"]
+        except ValidationError as exc:
+            return SandboxResult(ok=False, error=exc.to_dict())
+        longest = self._max_timeout_s(request.limits or self.config.worker_limits)
+        if t > longest:
+            return SandboxResult(ok=False, error=ValidationError(
+                "effective timeout %g s does not fit in the sandbox worker's lifetime: worker_limits.wall_timeout_s allows at "
+                "most %g" % (t, longest), details={"timeout_s": t, "max_timeout_s": longest}).to_dict())
         s = request.settle_ms
         if isinstance(s, bool) or not isinstance(s, (int, float)) or not (0 <= s <= 600000):
             return SandboxResult(ok=False, error=ValidationError("settle_ms must be in [0, 600000]").to_dict())
@@ -524,20 +580,23 @@ class PlaywrightSandbox:
             return bad
         if not self.available():
             raise SandboxUnavailable(self._unavailable_reason)
+        # Capped once, here: worker payload, host deadlines and lifetime all use the effective value.
+        timeouts = resolve_timeout(request.timeout_s, self.config.timeout_s)
+        request = dataclasses.replace(request, timeout_s=timeouts["effective_s"])
         with self._lock:
             if self._closed:
                 raise SandboxError("sandbox is closed")
             base_limits = request.limits or self.config.worker_limits
             if self._use_one_shot():
-                return self._execute_one_shot(request, base_limits)
+                return self._execute_one_shot(request, base_limits, timeouts)
             cold = self._holder[0] is None
             try:
-                h = self._ensure_worker(base_limits)
+                h = self._ensure_worker(base_limits, request.timeout_s)
             except SandboxUnavailable:
                 raise
             except SandboxError as exc:
                 return SandboxResult(ok=False, error=exc.to_dict())
-            return self._execute_on(h, request, cold)
+            return self._execute_on(h, request, cold, timeouts)
 
     def _use_one_shot(self) -> bool:
         """Limiter (run-to-completion) mode only when the long-lived spawn_limited API is missing."""
@@ -548,14 +607,16 @@ class PlaywrightSandbox:
         d.pop("limits", None)
         return {"op": "execute", "id": rid, "request": d}
 
-    def _execute_on(self, h: _WorkerHandle, request: SandboxRequest, cold: bool) -> SandboxResult:
+    def _execute_on(self, h: _WorkerHandle, request: SandboxRequest, cold: bool,
+                    timeouts: Dict[str, float]) -> SandboxResult:
         self._seq += 1
         rid = self._seq
         h.requests += 1
         cpu_before = h.cpu_used()
         t0 = time.monotonic()
         blocked: List[str] = []
-        applied = dict(h.applied, worker_pid=h.pid, chromium_sandbox=h.ready.get("chromium_sandbox"))
+        applied = dict(h.applied, worker_pid=h.pid, chromium_sandbox=h.ready.get("chromium_sandbox"),
+                       timeouts=timeouts)
         if cold:
             applied["worker_cold_start_s"] = round(self.last_start_s or 0.0, 4)
         try:
@@ -580,11 +641,12 @@ class PlaywrightSandbox:
             if msg.get("event") == "oversize":
                 return self._crash_result(h, t0, blocked, applied, "sandbox worker reply exceeded size limit")
             if msg.get("id") == rid and ("result" in msg or "error" in msg):
+                elapsed = time.monotonic() - t0
                 usage = self._usage(h, t0, applied, cpu_before)
                 if "result" not in msg:
                     err = msg["error"] if isinstance(msg.get("error"), dict) else SandboxError("worker error").to_dict()
                     return SandboxResult(ok=False, duration_s=usage.wall_s, error=err, resource_usage=usage)
-                return self._result_from_worker(msg, request, usage)
+                return self._not_late(self._result_from_worker(msg, request, usage), request, elapsed)
 
     def _usage(self, h: _WorkerHandle, t0: float, applied: Dict[str, Any], cpu_before: Optional[float],
                killed_by: Optional[str] = None) -> LimitedRunResult:
@@ -608,6 +670,15 @@ class PlaywrightSandbox:
         if isinstance(hits, int) and hasattr(usage, "memory_limit_hits"):
             usage.memory_limit_hits = hits
         return usage
+
+    @staticmethod
+    def _not_late(out: SandboxResult, request: SandboxRequest, elapsed: float) -> SandboxResult:
+        """The grace period is for reporting, not for running: a late success is a timeout, by the host's clock."""
+        if elapsed > request.timeout_s and out.error is None:
+            out.ok, out.timed_out = False, True
+            out.error = SandboxTimeout("sandbox request took %.2fs, over its %.1fs timeout" % (elapsed, request.timeout_s),
+                                       details={"timeout_s": float(request.timeout_s), "elapsed_s": round(elapsed, 4)}).to_dict()
+        return out
 
     def _timeout_result(self, h, t0, blocked, applied, request, cpu_before) -> SandboxResult:
         usage = self._usage(h, t0, applied, cpu_before, killed_by="wall_timeout")
@@ -684,20 +755,44 @@ class PlaywrightSandbox:
             return None
 
     # ------------------------------------------------------------ one-shot (limiter) mode
-    def _execute_one_shot(self, request: SandboxRequest, base_limits: ProcessLimits) -> SandboxResult:
-        """One worker process per request, run to completion under ``self.limiter``."""
+    def _execute_one_shot(self, request: SandboxRequest, base_limits: ProcessLimits,
+                          timeouts: Dict[str, float]) -> SandboxResult:
+        """One worker process per request, run to completion under ``self.limiter``.
+
+        The wall limit has to include start-up, so it cannot be the deadline of the program. The worker creates
+        a file when it starts the request, and the host has the limiter kill it at that moment + timeout + grace.
+        """
+        with tempfile.TemporaryDirectory(prefix="forge-once-", ignore_cleanup_errors=True) as tmp:
+            return self._run_one_shot(request, base_limits, timeouts, Path(tmp) / "started")
+
+    def _run_one_shot(self, request: SandboxRequest, base_limits: ProcessLimits, timeouts: Dict[str, float],
+                      marker: Path) -> SandboxResult:
+        clock: Dict[str, float] = {}
+
+        def overdue() -> bool:
+            if "started" not in clock:
+                if marker.exists():
+                    clock["started"] = time.monotonic()
+                return False
+            if time.monotonic() - clock["started"] < request.timeout_s + GRACE_S:
+                return False
+            clock["killed"] = time.monotonic()
+            return True
         self._seq += 1
         rid = self._seq
-        limits = dataclasses.replace(base_limits, wall_timeout_s=float(request.timeout_s) + STARTUP_TIMEOUT_S)
+        limits = dataclasses.replace(base_limits, wall_timeout_s=min(
+            float(base_limits.wall_timeout_s), float(request.timeout_s) + STARTUP_TIMEOUT_S))
         line = json.dumps(self._payload(rid, request), ensure_ascii=True) + "\n"
         t0 = time.monotonic()
         try:
-            run = self.limiter.run(self._argv(once=True), limits, stdin=line, env=_child_env())
+            run = self.limiter.run(self._argv(once=True) + ["--started-file", str(marker)], limits, stdin=line,
+                                   env=_child_env(), cancel=overdue)
         except ForgeError as exc:
             return SandboxResult(ok=False, error=SandboxError("limiter failed: %s" % exc.message).to_dict())
         usage = LimitedRunResult(exit_code=run.exit_code, wall_s=round(time.monotonic() - t0, 4), cpu_s=run.cpu_s,
                                  peak_memory_bytes=run.peak_memory_bytes, killed_by=run.killed_by,
-                                 limits_applied=dict(run.limits_applied or {}, mode="limiter_one_shot"))
+                                 limits_applied=dict(run.limits_applied or {}, mode="limiter_one_shot",
+                                                     timeouts=timeouts))
         blocked: List[str] = []
         reply = None
         for raw in (run.stdout or "").splitlines():
@@ -715,8 +810,11 @@ class PlaywrightSandbox:
             elif obj.get("id") == rid and ("result" in obj or "error" in obj):
                 reply = obj
         if reply is None:
-            timed_out = run.killed_by == "wall_timeout"
-            err = (SandboxTimeout("sandbox request killed (wall_timeout)") if timed_out else
+            timed_out = run.killed_by == "wall_timeout" or "killed" in clock
+            if "killed" in clock:
+                usage.killed_by = "wall_timeout"        # the limiter only knows that the host asked for it
+            err = (SandboxTimeout("sandbox request exceeded %.1fs; worker killed" % request.timeout_s,
+                                  details={"timeout_s": float(request.timeout_s)}) if timed_out else
                    SandboxError("sandbox worker produced no reply",
                                 details={"exit_code": run.exit_code, "killed_by": run.killed_by}))
             return SandboxResult(ok=False, timed_out=timed_out, duration_s=usage.wall_s, error=err.to_dict(),
@@ -724,7 +822,8 @@ class PlaywrightSandbox:
         if "result" not in reply:
             err = reply["error"] if isinstance(reply.get("error"), dict) else SandboxError("worker error").to_dict()
             return SandboxResult(ok=False, duration_s=usage.wall_s, error=err, resource_usage=usage)
-        return self._result_from_worker(reply, request, usage)
+        out = self._result_from_worker(reply, request, usage)
+        return self._not_late(out, request, float(out.dom_stats.get("worker_duration_s") or 0.0))
 
     # ------------------------------------------------------------ lifecycle
     def warm(self) -> float:

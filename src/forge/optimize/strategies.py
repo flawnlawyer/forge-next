@@ -40,6 +40,11 @@ class SingleShot:
         """Constructor arguments that recreate this optimizer. ``fresh()`` uses them, so none can be missing."""
         return {"seed": self.seed}
 
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses. Sampling seeds are left out: a benchmark assigns them per trial.
+        ``temperatures[i]`` is for candidate ``i`` (the last repeats); None means the generator's default."""
+        return {"max_candidates": 1, "temperatures": [None]}
+
     def optimize(self, task: GenerativeTask, generator: Generator, *, budget: Optional[int] = None,
                  run_id: str, sink: Optional[EventSink] = None,
                  cancel: Optional[CancelFn] = None) -> PipelineRun:
@@ -89,6 +94,11 @@ class BestOfN:
         """Constructor arguments that recreate this optimizer."""
         return {"n_default": self.n_default, "threshold": self.threshold, "temperatures": self.temperatures,
                 "base_seed": self.base_seed}
+
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses; see ``SingleShot.effective_config``."""
+        n = self.n_default if budget is None else budget
+        return {"max_candidates": n, "threshold": self.threshold, "temperatures": list(self.temperatures[:n])}
 
     def temperature_for(self, i: int) -> float:
         return self.temperatures[min(i, len(self.temperatures) - 1)]
@@ -149,6 +159,12 @@ class IterativeRefinement:
         """Constructor arguments that recreate this optimizer."""
         return {"max_rounds": self.max_rounds, "threshold": self.threshold, "patience": self.patience,
                 "temperature": self.temperature, "base_seed": self.base_seed, "feedback_chars": self.feedback_chars}
+
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses; see ``SingleShot.effective_config``."""
+        n = 1 + self.max_rounds if budget is None else min(budget, 1 + self.max_rounds)
+        return {"max_candidates": n, "threshold": self.threshold, "patience": self.patience,
+                "feedback_chars": self.feedback_chars, "temperatures": [self.temperature]}
 
     def optimize(self, task: GenerativeTask, generator: Generator, *, budget: Optional[int] = None,
                  run_id: str, sink: Optional[EventSink] = None,

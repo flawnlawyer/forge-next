@@ -7,6 +7,7 @@ approximations (``ceil(len(text) / 4)``), labelled as such in ``meta``.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import threading
@@ -163,6 +164,20 @@ class ScriptedProvider:
         self._index = 0
         self._loaded: List[str] = []
         self.calls: List[GenerationRequest] = []
+
+    def effective_config(self) -> Dict[str, Any]:
+        """A fixed list is handed out in call order, whoever calls: ``next_response`` is where a run starts."""
+        out: Dict[str, Any] = {"name": self.name, "latency_s": self.latency_s, "decided_by_server": []}
+        if self.responses is None:
+            out["responses"] = "demo"
+        elif callable(self.responses):
+            out.update(responses="callable", callable={"unknown": "the behaviour of a Python callable is not recorded"})
+        else:
+            text = json.dumps(self.responses).encode("ascii")
+            with self._lock:
+                out.update(responses="list", count=len(self.responses), sha256=hashlib.sha256(text).hexdigest(),
+                           next_response=self._index % len(self.responses))
+        return out
 
     # ---------------------------------------------------------------- protocol
     def health(self) -> Dict[str, Any]:

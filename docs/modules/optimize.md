@@ -21,6 +21,8 @@ PromptBandit(variants=None, algorithm="ucb1", seed=0, *, base_seed=None, thresho
 
 opt.optimize(task, generator, *, budget, run_id, sink=None, cancel=None) -> PipelineRun
 opt.fresh() -> new optimizer, same settings, nothing learned   # what a benchmark runs on
+opt.settings() -> dict          # constructor arguments; fresh() is built from them
+opt.effective_config(budget) -> dict   # what a run uses; for the bandit, also its current state
 
 build_feedback(candidate, *, max_chars=1200) -> str
 FeedbackLog(path=None).append(task, candidate, reward=None, components=None); .rows(); .export_jsonl(path)

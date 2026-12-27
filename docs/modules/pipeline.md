@@ -82,6 +82,12 @@ There is also a real `forge.optimize.BestOfN`/`PromptBandit` over the pipeline w
 A real-browser end-to-end run (ScriptedProvider → PlaywrightSandbox → DefaultEvaluator → WeightedReward)
 is in `tests/sandbox/test_sandbox_suites.py`.
 
+## Recorded settings
+
+`effective_config()` returns the settings every candidate gets, read from the same request objects that
+`generate_candidate` sends. The generate stage's output has `request`: seed, temperature, `top_p`, `max_tokens`,
+threads and timeout. It is set before the model call, so failed and timed-out generations keep it.
+
 ## Contract change requests
 
 * INTERFACES.md: add the optional `artifacts=` kwarg to `GenerationPipeline` (used only to resolve

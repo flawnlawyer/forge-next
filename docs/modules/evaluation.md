@@ -74,6 +74,12 @@ named by `config.pipeline.reward`.
     one attribute that may be shared. To benchmark a pre-trained bandit, load its state inside a factory.
   - *Limits:* state in module globals, on disk or inside a C extension is not visible to the check. The
     generator and model provider are still shared.
+- **The configuration is recorded before the run** in `config.manifest` (`_manifest.py`; contents and limits in
+  `BENCHMARKS.md`). Requested, effective and unknown values are kept apart.
+  - Components describe themselves with an optional `effective_config()` that returns JSON data. Optimizers get the
+    budget as argument and may also define `settings()`, their constructor arguments. Without the method a component
+    is recorded as `unknown`, never as a dump of its attributes, which could hold credentials.
+  - An inherited `effective_config()` is recorded but marked incomplete, because a subclass may add settings.
 - **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
   the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
 - **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller

@@ -57,8 +57,9 @@ Contract v1.2 (after A2 delivery): `ProcessLimits.job_memory_bytes`, `ProcessLim
 changing thread counts (an Ollama `num_thread` change forces a model reload). `derive_budget(hw, base,
 explicit=[field names])` — the config loader passes the budget keys the user actually set.
 
-`ProcessLimits.wall_timeout_s` is the child's **lifetime** limit. Long-lived workers pass a large
-value and enforce per-request deadlines themselves.
+`ProcessLimits.wall_timeout_s` is the child's **lifetime** limit. The sandbox worker gets
+the configured value, enforces per-request deadlines itself and is replaced before a request could outlive it.
+`SandboxConfig.timeout_s` caps every request: the effective timeout is the smaller of it and the request's.
 
 ## forge.storage (A1)
 
@@ -173,6 +174,8 @@ the optimizer instance: `forge.api` keeps ONE optimizer instance per strategy pe
 persist `PromptBandit.state_dict()` under `<home>/state/bandit.json`. Benchmarks do not use that instance: each
 constructs its own through `fresh()` or the registry factory.
 
+Optional on any component: `effective_config() -> dict` (JSON data; optimizers take `budget`). Benchmarks record it
+in `config.manifest`; a component without it is recorded as unknown.
 
 ## forge.runtime (A1)
 

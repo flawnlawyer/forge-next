@@ -24,8 +24,11 @@ from forge.contracts.protocols import EventSink, Generator, Optimizer, Store
 from forge.contracts.types import (Candidate, Event, ExperimentRecord, GenerativeTask,
                                    HardwareProfile, ModelInfo, PipelineRun, TrialRecord, new_id)
 
+from forge.sandbox import check_timeout
+
 from . import stats
 from ._isolation import own_optimizer
+from ._manifest import RequestRecorder, build_manifest, plain
 from .tasks import BenchmarkSuite
 from .tracking import ExperimentTracker, capture_environment, capture_hardware
 
@@ -75,7 +78,8 @@ def _best_candidate(run: PipelineRun) -> Optional[Candidate]:
 def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: float,
                    n_candidates: int, seed: Optional[int],
                    error: Optional[Dict[str, Any]] = None,
-                   candidate_seeds: Sequence[Optional[int]] = ()) -> Dict[str, Any]:
+                   candidate_seeds: Sequence[Optional[int]] = (), *, index: int = 0,
+                   requests: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
     m: Dict[str, Any] = OrderedDict()
     ev = cand.evaluation if cand is not None else None
     m["reward"] = float(ev.score) if ev is not None else 0.0
@@ -91,6 +95,9 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
     shot = cand.sandbox.screenshot if cand is not None and cand.sandbox is not None else None
     m["sandbox_seed"] = shot.meta.get("seed") if shot is not None else None
     m["candidates"] = n_candidates
+    # Noted before each call, so present even if the trial crashed: "candidates" counts what came back.
+    m["candidate_requests"] = [dict(r) for r in requests]
+    m["trial_index"] = index             # position in execution order
     m["wall_s"] = round(wall_s, 6)
     stages: Dict[str, float] = {}
     if cand is not None:
@@ -107,6 +114,8 @@ def _trial_metrics(task: GenerativeTask, cand: Optional[Candidate], wall_s: floa
     sb = cand.sandbox if cand is not None else None
     m["sandbox_ok"] = bool(sb.ok) if sb is not None else None
     m["sandbox_duration_s"] = _finite(sb.duration_s) if sb is not None else None
+    m["sandbox_timeouts"] = next((dict(st.output["timeouts"]) for st in (cand.stages if cand is not None else ())
+                                  if isinstance(st.output, dict) and "timeouts" in st.output), None)
     m["sandbox_timed_out"] = bool(sb.timed_out) if sb is not None else None
     m["error"] = error
     if error is None and ev is not None and isinstance(ev.details, dict) and "error" in ev.details:
@@ -299,6 +308,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         raise ValidationError("budget must be an integer >= 1")
     if not suite.tasks:
         raise ValidationError("suite has no tasks")
+    for t in suite.tasks:                    # suites built in code skip the checks of parse_suite
+        check_timeout(t.timeout_s, "task %r: timeout_s" % t.id)
     optimizer = own_optimizer(optimizer, optimizer_factory)      # from here on, private to this benchmark
     cfg: Dict[str, Any] = dict(config or {})
     name = name or "%s-%s" % (suite.name, cfg.get("model") or (model_info.name if model_info else "run"))
@@ -357,14 +368,52 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         limitations.append("Hardware profile is a platform-module fallback (memory/tier not "
                            "measured).")
 
+    derivation = "int(sha256('forge-trial|<task id>|<repetition>').hex[:16], 16) %% %d" % _SEED_SPAN
+    manifest = build_manifest(
+        generator=generator, optimizer=optimizer, seed_attr=seed_attr, tasks=suite.tasks, schedule=schedule,
+        suite={"name": suite.name, "version": suite.version,
+               "sha256": suite.sha256 or {"unknown": "the suite was built in code; see tasks[].sha256"}},
+        budget=budget, repetitions=repetitions, model_info=model_info, model_name=cfg.get("model"),
+        arguments=cfg.pop("requested", None), software=software, hardware=hw,
+        seed_rules={"scheme": SEED_SCHEME, "derivation": derivation, "candidate": "base seed + candidate index",
+                    "sandbox": "the candidate's sampling seed", "bootstrap": BOOTSTRAP_SEED},
+        scoring={"scored_candidate": "highest reward, earliest on ties", "failed_trial_reward": 0,
+                 "aggregation": "mean over repetitions per task, then over tasks", "intervals": "percentile bootstrap over tasks",
+                 "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "pass_at_k": list(PASS_AT_K)})
+    longest = manifest["effective"]["sandbox"].get("max_task_timeout_s")
+    if isinstance(longest, (int, float)):
+        too_long = [t["id"] for t in manifest["effective"]["tasks"]
+                    if isinstance(t["effective_timeout_s"], (int, float)) and t["effective_timeout_s"] > longest]
+        if too_long:                     # each of these trials would fail and be scored 0
+            raise ValidationError("%d task(s) have an effective timeout above %g s, the most that sandbox.worker_limits."
+                                  "wall_timeout_s allows: %s" % (len(too_long), longest, ", ".join(too_long[:10])),
+                                  details={"tasks": too_long, "max_task_timeout_s": longest})
+    capped = [t["id"] for t in manifest["effective"]["tasks"] if t["effective_timeout_s"] != t["requested_timeout_s"]
+              and isinstance(t["effective_timeout_s"], (int, float))]
+    if capped:
+        limitations.append("%d task(s) asked for more time than sandbox.timeout_s = %g s allows and were capped: %s."
+                           % (len(capped), manifest["effective"]["sandbox_timeout_s"], ", ".join(capped[:10])))
+    if manifest["unknown"]:
+        limitations.append("%d setting(s) could not be determined and are listed in config.manifest.unknown."
+                           % len(manifest["unknown"]))
+    limitations.append("The recorded configuration identifies this experiment. It does not guarantee the same model "
+                       "output on a repeat, even with the same seeds.")
+    limitations.append("Only the optimizer is private to this run. Runs at the same time in one process may share "
+                       "the model provider, sandbox, evaluator and reward objects.")
+    if manifest["effective"]["provider"].get("responses") == "list":
+        limitations.append("The scripted provider hands out its responses in call order, so a run at the same time "
+                           "that uses it would change which response each trial gets.")
+    if "initial_state" in manifest["effective"]["optimizer"]:
+        limitations.append("The optimizer learns from trial to trial, so its choices depend on task order "
+                           "(config.manifest.effective.tasks) and on its initial state.")
+
     run_config = dict(cfg)
-    run_config.update({"optimizer": opt_name, "budget": budget, "repetitions": repetitions,
+    run_config.update({"manifest": manifest, "optimizer": opt_name, "budget": budget, "repetitions": repetitions,
                        "suite": suite.name, "suite_version": suite.version,
                        "suite_sha256": suite.sha256, "seed_scheme": SEED_SCHEME,
                        "seed_schedule": {
                            "base_seeds": schedule,      # task id -> base seed per repetition
-                           "derivation": "int(sha256('forge-trial|<task id>|<repetition>').hex[:16], 16) %% %d"
-                                         % _SEED_SPAN,
+                           "derivation": derivation,
                            "applied": seeds_paired,
                            "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed",
                            "bootstrap_seed": BOOTSTRAP_SEED}})
@@ -374,11 +423,26 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                         repetitions=repetitions, is_simulated=bool(sim_reasons),
                         limitations=limitations)
     started = exp.created_at
+    initial_model = _model_config(model_info, cfg, [])
+    path = None
+
+    def save(model: Mapping[str, Any]) -> None:
+        _write_json_atomic(path, build_results_payload(exp, tracker.trials, suite, model, sim_reasons))
+    if results_dir:
+        # On disk before the first trial, with status "running": a killed process leaves its configuration behind.
+        path = _results_path(results_dir, name, started)
+        try:
+            save(initial_model)
+        except BaseException:
+            os.unlink(path)           # still the empty placeholder
+            tracker.finish({"n_trials": 0}, status="failed")
+            raise
     _emit(sink, "benchmark.start", {"experiment_id": exp.id, "suite": suite.name,
                                     "trials": total})
     status = "completed"
     observed: List[Tuple[str, str]] = []
     done = 0
+    current: Dict[str, Any] = {}         # the trial in progress; kept in the summary if the run stops inside it
     try:
         for rep in range(repetitions):
             for task in suite.tasks:
@@ -392,6 +456,10 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 n_cands = 0
                 cand_seeds: List[Optional[int]] = []
                 run_id = None
+                calls = RequestRecorder(generator)
+                current = {"task_id": task.id, "repetition": rep, "repetition_seed": seed,
+                           "candidate_requests": calls.requests}
+                arms = None
                 try:
                     if optimizer is not None:
                         run_id = new_id("run-")
@@ -400,14 +468,15 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                         # seed 0, so repetitions were identical by construction.
                         if seed_attr:
                             setattr(optimizer, seed_attr, seed)
-                        run = optimizer.optimize(task, generator, budget=budget, run_id=run_id, sink=sink)
+                        run = optimizer.optimize(task, calls, budget=budget, run_id=run_id, sink=sink)
+                        arms = run.config.get("arm_stats") if isinstance(run.config, dict) else None
                         n_cands = len(run.candidates)
                         cand_seeds = [c.seed for c in run.candidates]
                         cand = _best_candidate(run)
                         if store is not None:
                             store.put_run(run)
                     else:
-                        cand = generator.generate_candidate(task, seed=seed)
+                        cand = calls.generate_candidate(task, seed=seed)
                         n_cands = 1
                         cand_seeds = [cand.seed]
                 except JobCancelled:
@@ -416,7 +485,10 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 except Exception as exc:
                     error = _err(exc)
                 wall = time.perf_counter() - t0
-                metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds)
+                metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds,
+                                         index=done, requests=calls.requests)
+                if arms is not None:
+                    metrics["arm_stats_after"] = plain(arms)
                 if metrics["provider"] == "scripted" and \
                         "model provider is 'scripted'" not in sim_reasons:
                     sim_reasons.append("model provider is 'scripted'")
@@ -424,6 +496,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                 tracker.trial(task.id, rep, metrics,
                               candidate_id=cand.id if cand is not None else None, run_id=run_id)
                 done += 1
+                current = {}
                 _emit(sink, "benchmark.trial", {"experiment_id": exp.id, "task_id": task.id,
                                                 "repetition": rep, "reward": metrics["reward"],
                                                 "passed": metrics["passed"], "done": done,
@@ -431,13 +504,20 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
             if status == "cancelled":
                 break
     except BaseException:
-        tracker.finish({"n_trials": done}, status="failed")
+        tracker.finish({"n_trials": done, "interrupted_trial": plain(current) or None}, status="failed")
+        if path:
+            try:
+                save(initial_model)
+            except OSError:           # the original error matters more, and the "running" file is still there
+                pass
         raise
 
     rows = [t.to_dict() for t in tracker.trials]
     summary = summarize_trials(rows, suite.tasks)
     summary["trials_planned"] = total
     summary["trials_completed"] = done
+    if current:
+        summary["interrupted_trial"] = plain(current)
     summary["is_simulated"] = bool(sim_reasons)
     final_limits: List[str] = []
     if status == "cancelled":
@@ -448,14 +528,11 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     exp.is_simulated = bool(sim_reasons)
     model_cfg = _model_config(model_info, cfg, observed)
     exp.config["model_config"] = model_cfg
-    path = None
-    if results_dir:
-        path = _results_path(results_dir, name, started)
+    if path:
         summary["results_file"] = path
     exp = tracker.finish(summary, status=status, limitations=final_limits)
     if path:
-        payload = build_results_payload(exp, tracker.trials, suite, model_cfg, sim_reasons)
-        _write_json_atomic(path, payload)
+        save(model_cfg)
         md_path = path[:-5] + ".md"
         with open(md_path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(render_markdown(exp, tracker.trials))
@@ -620,6 +697,7 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
         ("Quantization / digest", "%s / %s" % (mc.get("quantization", ""), mc.get("digest", ""))),
         ("Optimizer / budget", "%s / %s" % (exp.config.get("optimizer"), exp.config.get("budget"))),
         ("Repetitions", exp.repetitions),
+        ("Configuration fingerprint", (exp.config.get("manifest") or {}).get("config_fingerprint", "not recorded")),
         ("Hardware", "%s, %s logical CPUs, %s bytes RAM" % (hw.get("cpu_model", "?"),
                                                            hw.get("cpu_logical", "?"),
                                                            hw.get("mem_total", "?"))),
