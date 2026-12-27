@@ -325,6 +325,51 @@ __HELPERS__
     canvas = c; state = s;
     return true;
   }});
+
+  // Page globals do not exist in this world, so "window.leak === undefined" would hold whatever the page
+  // did. Checks therefore run in a scope where reading a name that was not a global here before the user
+  // code ran (page-made elements with an id do not count) fails the check, even if the check catches it.
+  var known = Object.create(null), missed = null;
+  for (var o = W; o; o = Object.getPrototypeOf(o)) {
+    Object.getOwnPropertyNames(o).forEach(function (k) { known[k] = true; });
+  }
+  function need(k) {
+    if (typeof k === 'symbol' || known[k]) { return; }
+    missed = missed || "page global '" + k + "' is not visible to checks (page: reads it, but is never scored)";
+    throw new ReferenceError(missed);
+  }
+  function put(k, v) { known[k] = true; W[k] = v; return true; }
+  var self = {window: 1, self: 1, globalThis: 1, top: 1, parent: 1, frames: 1};
+  var win = new Proxy(Object.create(null), {
+    get: function (t, k) {
+      need(k);
+      if (own(self, k)) { return win; }
+      var v = W[k];
+      if (typeof v !== 'function' || own(v, 'prototype') || v === Object.prototype[k]) { return v; }
+      return v.bind(W);                       // getComputedStyle etc. need the real window as `this`
+    },
+    has: function (t, k) { need(k); return k in W; },
+    set: function (t, k, v) { return put(k, v); },
+    getOwnPropertyDescriptor: function (t, k) {
+      need(k);
+      var d = getOwnPropertyDescriptor(W, k);
+      if (d) { d.configurable = true; }
+      return d;
+    },
+    ownKeys: function () { missed = 'checks cannot list window properties'; throw new TypeError(missed); }
+  });
+  function own(x, k) { return Object.prototype.hasOwnProperty.call(x, k); }
+  defineProperty(W, '__forgeScope', {value: new Proxy(Object.create(null), {
+    has: function (t, k) { return typeof k !== 'symbol' && (own(self, k) || !known[k]); },
+    get: function (t, k) { if (typeof k === 'symbol') { return undefined; } need(k); return win; },
+    set: function (t, k, v) { return put(k, v); }
+  })});
+  defineProperty(W, '__forgeRunCheck', {value: function (f) {
+    missed = null;
+    var v = f.call(win);
+    if (missed) { throw new ReferenceError(missed); }
+    return v;
+  }});
 })();
 """
 
@@ -414,14 +459,17 @@ READ_STATE_JS = """() => {
 }"""
 
 
-def check_js(expression: str) -> str:
+def check_js(expression: str, *, in_page: bool = False) -> str:
     """Wrap a (trusted, task-authored) check expression with an in-page guard.
 
     Check expressions come from task definitions, not from the model. They run in the trusted
     isolated world (or, with ``page:``, in the page), so they can never affect the host.
+    In the trusted world, reading a page global is an error instead of ``undefined``.
     """
+    value = ("(\n" + expression + "\n)" if in_page else
+             "__forgeRunCheck(function () { with (__forgeScope) { return (\n" + expression + "\n); } })")
     return (
-        "(() => { try { const __forgeChk$v = (\n" + expression + "\n);"
+        "(() => { try { const __forgeChk$v = " + value + ";"
         " let __forgeChk$s; const __forgeChk$t = typeof __forgeChk$v;"
         " if (__forgeChk$v === null || __forgeChk$t === 'number' || __forgeChk$t === 'boolean' || __forgeChk$t === 'string') { __forgeChk$s = __forgeChk$v; }"
         " else if (__forgeChk$t === 'undefined') { __forgeChk$s = null; }"

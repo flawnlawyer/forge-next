@@ -126,13 +126,22 @@ good visual score does not establish that the canvas checks hold. A task that ca
 |---|---|
 | Uses `__forge.*` helpers (every shipped suite) | unchanged |
 | Reads the DOM (`document.querySelector(...)`) | unchanged; the DOM itself is still written by the code |
-| `window.x === 1` (page global) | fails, `window.x` is `undefined`; measure pixels instead |
-| `typeof window.x === 'undefined'` | **passes without testing anything**; use `page:` |
+| Reads a page global in any form: `window.x === 1`, `typeof x === 'undefined'`, `'x' in window` | fails with `page global 'x' is not visible to checks`; measure pixels instead, or use `page:` for diagnostics |
+| Lists window properties (`Object.keys(window)`) | fails |
 
 `page:window.x === 1` runs in the page world. It is for diagnostics and tests of the harness: suite files
 that contain it are rejected, and `DefaultEvaluator` counts it as not passed and lists it under
 `details["checks"]["not_authoritative"]`. The prefix was a syntax error before, so no old check changes
-meaning by it.
+meaning by it. The pipeline's `checks_passed` leaves such checks out and optimizer feedback says why.
+
+Not caught, so avoid them in checks:
+
+* Custom properties on DOM objects (`canvas.flag`) are per world: they read as `undefined` even if the page
+  set them. So do page globals reached indirectly (`document.defaultView.x`, `Function('return x')()`).
+* Built-in names that the page reassigned (`window.fetch = null`, `window.onresize = f`) keep this world's own
+  value. That is what protects checks from tampering, but a check cannot detect the reassignment.
+* DOM content (`document.title === 'done'`) is written by the generated code. A check on it proves only that
+  the code wrote it. The same goes for `__forge.errors`, `.console` and `.stats`.
 
 ## Threat model and layers of defence
 

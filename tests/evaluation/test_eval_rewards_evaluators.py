@@ -312,4 +312,4 @@ def test_page_checks_never_count_as_passed():
     sb = SandboxResult(ok=True, checks=[CheckResult("a", True, True), CheckResult("page:window.ok", True, True)])
     r = DefaultEvaluator().evaluate(t, Candidate(id="c", task_id="t", prompt="", sandbox=sb))
     assert not r.passed and r.components["checks"] == 0.5
-    assert r.details["checks"]["not_authoritative"] == ["page:window.ok"]
+    assert r.details["checks"]["not_authoritative"] == r.details["checks"]["failed"] == ["page:window.ok"]

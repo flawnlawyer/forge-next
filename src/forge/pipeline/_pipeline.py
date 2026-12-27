@@ -14,6 +14,7 @@ from forge.contracts.types import (Candidate, EvalResult, Event, GenerationReque
                                    ResourceRequest, SandboxRequest, StageRecord, StageStatus, new_id, now)
 from forge.pipeline._extract import extract_code
 from forge.pipeline._prompt import DEFAULT_VARIANT, PROMPT_VARIANTS, build_prompt
+from forge.sandbox import is_page_check
 
 STAGES = ("prompt", "generate", "extract", "sandbox", "evaluate", "reward")
 
@@ -203,7 +204,9 @@ class GenerationPipeline:
         if res.screenshot is not None:
             record.artifacts.append(res.screenshot.id)
         out = {"ok": res.ok, "timed_out": res.timed_out, "duration_s": res.duration_s,
-               "checks_passed": sum(1 for c in res.checks if c.passed), "checks_total": len(res.checks),
+               "checks_passed": sum(1 for c in res.checks if c.passed and not is_page_check(c.expression)),
+               "checks_total": len(res.checks),
+               "checks_not_authoritative": sum(1 for c in res.checks if is_page_check(c.expression)),
                "page_errors": len(res.page_errors), "blocked_requests": len(res.blocked_requests),
                "screenshot": res.screenshot.id if res.screenshot else None,
                "error_code": (res.error or {}).get("code")}

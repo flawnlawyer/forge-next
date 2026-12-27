@@ -173,7 +173,7 @@ class DefaultEvaluator:
         total = max(expected, len(results))
         forgeable = [r.expression[:200] for r in results if is_page_check(r.expression)]
         passed = sum(1 for r in results if r.passed and not is_page_check(r.expression))
-        failed = [r.expression[:200] for r in results if not r.passed]
+        failed = [r.expression[:200] for r in results if not r.passed or is_page_check(r.expression)]
         details["checks"] = {"passed": passed, "total": total, "failed": failed[:10],
                              "missing": max(0, expected - len(results))}
         if forgeable:

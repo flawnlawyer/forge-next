@@ -146,3 +146,9 @@ def test_feedback_log(tmp_path):
     assert rows[0]["task_id"] == "t1" and rows[0]["reward"] == 0.3 and "oops" in rows[0]["feedback"]
     assert rows[1]["reward"] == 0.9 and rows[1]["components"] == {"x": 0.5}
     assert len(stream.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_page_check_is_explained_not_reported_as_failure():
+    checks = [CheckResult(expression="page:window.done", passed=p, value=p) for p in (True, False)]
+    fb = build_feedback(cand(0.5, sandbox=SandboxResult(ok=True, checks=checks)))
+    assert fb.count("Check not counted: `page:window.done`") == 2 and "Check failed" not in fb

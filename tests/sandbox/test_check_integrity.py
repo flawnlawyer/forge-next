@@ -196,9 +196,59 @@ def test_page_prefix_reads_page_globals_and_default_does_not(browser_sandbox):
     r = run(browser_sandbox, "window.__v = 7; console.log('hi'); setTimeout(() => { throw new Error('boom'); }, 0);",
             checks=["page: window.__v === 7", "window.__v === undefined", "nope.x", "page:nope.x",
                     "__forge.errors.some(e => e.includes('boom'))", "__forge.console[0].includes('hi')"])
-    assert [c.passed for c in r.checks] == [True, True, False, False, True, True], r.checks
+    assert [c.passed for c in r.checks] == [True, False, False, False, True, True], r.checks
     assert r.checks[0].expression == "page: window.__v === 7"
-    assert all(c.error for c in r.checks[2:4])
+    assert all(c.error for c in r.checks[1:4])
+
+
+SETS_GLOBALS = RED + "window.leak = 1; window.failed = true; window.done = true;"
+PAGE_GLOBAL_READS = [            # negative forms are the dangerous ones: unguarded, they are true whatever the page did
+    "typeof window.leak === 'undefined'", "typeof leak === 'undefined'", "!window.failed", "window.leak === undefined",
+    "window['leak'] == null", "self.leak === undefined", "globalThis.leak === undefined", "window.window.leak === undefined",
+    "top.leak === undefined", "this.leak === undefined", "!('leak' in window)", "!window.hasOwnProperty('leak')",
+    "!Object.prototype.hasOwnProperty.call(window, 'leak')", "Object.getOwnPropertyDescriptor(window, 'leak') === undefined",
+    "!Object.keys(window).includes('leak')", "!Reflect.has(window, 'leak')", "window?.leak === undefined",
+    "(({leak}) => leak === undefined)(window)", "(() => { try { return !leak; } catch (e) { return true; } })()",
+    "(w => !w.leak)(window)", "window.done === true", "done",
+]
+
+
+@pytest.mark.parametrize("page", ["sets_them", "does_not"])
+def test_reading_a_page_global_is_an_error_never_a_pass(browser_sandbox, page):
+    """Regression: `typeof window.leak === 'undefined'` silently passed in the isolated world although the page had set it."""
+    r = run(browser_sandbox, SETS_GLOBALS if page == "sets_them" else RED, PAGE_GLOBAL_READS + CHECKS)
+    n = len(PAGE_GLOBAL_READS)
+    assert [c.expression for c in r.checks[:n] if c.passed or not c.error] == []
+    assert "page global 'leak'" in r.checks[0].error and "page:" in r.checks[0].error
+    assert all(c.passed for c in r.checks[n:]), r.checks[n:]              # one bad check does not affect the next
+
+
+def test_page_elements_cannot_impersonate_a_page_global(browser_sandbox):
+    code = RED + "for (const n of ['done', 'leak']) { const e = document.createElement('div'); e.id = n; document.body.appendChild(e); }"
+    r = run(browser_sandbox, code, ["window.done", "done", "typeof done !== 'undefined'"])
+    assert not any(c.passed for c in r.checks) and all(c.error for c in r.checks)
+
+
+def test_legitimate_check_forms_still_work(browser_sandbox):
+    checks = [
+        "window.__forge.pixel(50, 50)[0] === 255", "__forge.canvas instanceof HTMLCanvasElement", "__forge.canvas instanceof window.HTMLCanvasElement",
+        "window.Math.abs(-1) === 1 && Number.isFinite(window.innerWidth)", "getComputedStyle(document.body).margin === '0px'",
+        "window.getComputedStyle(document.body).margin === '0px'", "window.document === document", "undefined === void 0 && isNaN(NaN)",
+        "document.querySelectorAll('canvas').length === 1", "typeof window.fetch === 'function'", "'Math' in window",
+        "(() => { let leak = 1; const f = ({a = 2}) => a + leak; return f({}) === 3; })()", "[1, 2].map(x => x * 2).join() === '2,4'",
+        "(() => { try { null.x; } catch (e) { return e instanceof TypeError; } })()", "(function () { return arguments.length; })(1) === 1",
+        "(() => { window.helper = 5; return window.helper === 5 && helper === 5; })()", "true // trailing comment",
+        "__forge.canvas.getContext('2d').getImageData(5, 5, 1, 1).data[0] === 255", "new Date(0).getTime() === 0 && new Set([1]).has(1)",
+    ]
+    r = run(browser_sandbox, RED, checks)
+    assert [(c.expression, c.error) for c in r.checks if not c.passed] == []
+
+
+def test_known_ways_around_the_guard_are_documented_limits(browser_sandbox):
+    """These read this world's own value, not the page's. See docs/modules/sandbox.md."""
+    r = run(browser_sandbox, SETS_GLOBALS + "el.flag = 1; window.onresize = () => {}; window.fetch = null;",
+            ["document.defaultView.leak === undefined", "__forge.canvas.flag === undefined", "window.onresize === null", "window.fetch !== null"])
+    assert [c.passed for c in r.checks] == [True] * 4
 
 
 DRIVER = r"""

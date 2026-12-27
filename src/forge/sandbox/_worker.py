@@ -369,7 +369,7 @@ class Worker:
                     try:
                         if seal_error and not in_page:
                             raise SandboxError(seal_error)
-                        r = page.evaluate(check_js(js)) if in_page else trusted.evaluate(check_js(js))
+                        r = page.evaluate(check_js(js, in_page=True)) if in_page else trusted.evaluate(check_js(js))
                         if not isinstance(r, dict):
                             r = {"ok": False, "error": "check returned a non-object"}
                     except (PWError, SandboxError) as exc:

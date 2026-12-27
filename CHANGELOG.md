@@ -48,7 +48,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Sandbox: page scripts can no longer redefine what checks call.** Checks ran in the page's world, where
   `Math.abs = () => 0` made a wrong drawing pass with reward 1.0. They now run in an isolated world, on one
   copy of the canvas, and fail if the canvas or document is replaced.
-  *Behaviour change:* checks no longer see page globals. `page:` checks do, but never count towards a score.
+  *Behaviour change:* a check that reads a page global now fails with an error. `page:` checks can read them,
+  but never count towards a score.
 - **Benchmarks: tasks no longer share seeds.** Seeds derive from (task id, repetition), are the same for every
   strategy (now including `PromptBandit`, new `base_seed` option) and are recorded in full. `metrics.seed` is
   `null` when unknown instead of repeating the assigned seed. New runs do not repeat published seeds.
