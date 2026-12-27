@@ -14,7 +14,7 @@ from forge.contracts.protocols import Sandbox
 from forge.contracts.registry import REGISTRY
 from forge.contracts.types import LimitedRunResult, ProcessLimits, SandboxRequest, SandboxResult
 from forge.sandbox import CSP, FakeSandbox, PlaywrightSandbox, build_harness, fake_png
-from forge.sandbox._harness import check_js, harness_config, seal_js, split_check
+from forge.sandbox._harness import SEAL_JS, build_trusted_world, check_js, harness_config, split_check
 from forge.sandbox._png import decode_png, encode_png
 
 
@@ -59,10 +59,11 @@ def test_split_check_only_strips_a_leading_page_prefix():
     assert split_check("a ? page : 0") == ("a ? page : 0", False)
 
 
-def test_page_strings_reach_the_trusted_world_only_as_json():
-    js = seal_js(["');evil();//\u2028"], [], {"dialogs": 1})
-    assert json.loads(js[len("__forgeSeal("):-1])["errors"] == ["');evil();//\u2028"]
-    assert js.isascii()
+def test_nothing_the_page_reports_enters_the_trusted_world():
+    """The channel that carried page errors/console/stats into the checks' world is gone."""
+    assert SEAL_JS == "__forgeSeal()"
+    a = build_trusted_world(SandboxRequest(code="console.log('A')", width=9, height=9))
+    assert a == build_trusted_world(SandboxRequest(code="throw 'B'", width=9, height=9)) and "'A'" not in a
 
 
 # ------------------------------------------------------------------ png

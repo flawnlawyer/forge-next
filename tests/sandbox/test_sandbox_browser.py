@@ -201,9 +201,10 @@ def test_forge_api_tamper_resistant(browser_sandbox):
         "__forge.colorFraction('#00ff00') === 1",
         "__forge.canvas === document.getElementById('forge-canvas')",
         "Object.isFrozen(__forge)",
-        "Array.isArray(__forge.errors)",
+        "page:Array.isArray(__forge.errors) && __forge.errors.length === 0",      # the pushed 'fake' did not stick
+        "Array.isArray(__forge.errors)",                                          # page-reported: not a scored check
     ])
-    assert [c.passed for c in r.checks] == [True] * 7, r.checks
+    assert [c.passed for c in r.checks] == [True] * 7 + [False], r.checks
 
 
 def test_let_redeclare_of_forge_fails(browser_sandbox):

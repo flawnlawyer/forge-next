@@ -49,7 +49,7 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   `Math.abs = () => 0` made a wrong drawing pass with reward 1.0. They now run in an isolated world, on one
   copy of the canvas, and fail if the canvas or document is replaced.
   *Behaviour change:* checks may use only `__forge`, DOM reads and language built-ins; page globals, event
-  handlers, custom properties, `eval`/`Function` and `async` checks fail with an error. `page:` checks can read them,
+  handlers, custom properties, `__forge.errors`/`.console`/`.stats`, `eval`/`Function` and `async` checks fail with an error. `page:` checks can read them,
   but never count towards a score.
 - **Benchmarks: tasks no longer share seeds.** Seeds derive from (task id, repetition), are the same for every
   strategy (now including `PromptBandit`, new `base_seed` option) and are recorded in full. `metrics.seed` is

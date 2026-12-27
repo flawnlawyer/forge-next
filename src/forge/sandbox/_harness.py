@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Tuple
 
 from forge.contracts.errors import ValidationError
 from forge.contracts.types import SandboxRequest
@@ -307,22 +307,17 @@ _TRUSTED = r"""
   var CFG = __FORGE_CFG__;
 __INTRINSICS__
 __HELPERS__
-  var state = {errors: [], console: [], stats: {}};
   var api = {pixel: pixel, rawPixel: pixel, compositedPixel: compositedPixel, colorFraction: colorFraction,
-             canvas: canvas, width: CFG.w, height: CFG.h, seed: CFG.seed};
-  ['errors', 'console'].forEach(function (k) {
-    defineProperty(api, k, {enumerable: true, get: function () { return state[k].slice(); }});
-  });
-  defineProperty(api, 'stats', {enumerable: true, get: function () { return Object.assign({}, state.stats); }});
+             width: CFG.w, height: CFG.h, seed: CFG.seed};
   // Called once, after the page has settled: checks then all measure ONE copied frame, so code that keeps
   // animating cannot show each check a different picture. Throws (checks fail) if the canvas is gone.
   var live = canvas;
-  defineProperty(W, '__forgeSeal', {value: function (s) {
+  defineProperty(W, '__forgeSeal', {value: function () {
     if (!live.isConnected || live.ownerDocument !== D) { throw new Error('the harness canvas was removed from the page'); }
     var c = apply(createElement, D, ['canvas']), w = live.width, h = live.height;
     c.width = w; c.height = h;
     if (w && h) { c.getContext('2d', {willReadFrequently: true}).drawImage(live, 0, 0); }
-    canvas = c; state = s;
+    canvas = c;
     return true;
   }});
 
@@ -330,6 +325,8 @@ __SCOPE__})();
 """
 
 TRUSTED_WORLD_NAME = "forge-checks"
+# Takes no argument on purpose: nothing the page reports ever enters the trusted world.
+SEAL_JS = "__forgeSeal()"
 PAGE_CHECK_PREFIX = "page:"
 
 
@@ -368,12 +365,6 @@ def _fill(template: str, cfg_json: str) -> str:
 def build_trusted_world(request: SandboxRequest) -> str:
     """Script that installs ``__forge`` in the isolated world used for task checks."""
     return _fill(_TRUSTED, json.dumps(harness_config(request), allow_nan=False))
-
-
-def seal_js(errors: List[str], console: List[str], stats: Dict[str, Any]) -> str:
-    """Copy the frame to be measured and hand over page-reported strings as data (JSON literal, ASCII only)."""
-    return "__forgeSeal(%s)" % json.dumps({"errors": errors, "console": console, "stats": stats},
-                                              ensure_ascii=True, allow_nan=False)
 
 
 def is_page_check(expression: str) -> bool:

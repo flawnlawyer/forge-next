@@ -92,7 +92,7 @@ Poisoning `getImageData`, `getContext`, `Reflect.apply` or `Array.prototype.slic
 1. The harness page loads. The worker creates the isolated world over CDP and pins it to the canvas
    element, before the generated code runs. The two worlds share the DOM, not globals or prototypes.
 2. The generated code runs and settles. Page-reported errors, console lines and counters are read as
-   untrusted data and passed on as a JSON literal.
+   untrusted data for the result record. Nothing the page reports is passed to the isolated world.
 3. The isolated world copies the canvas once. `pixel`, `compositedPixel` and `colorFraction` read that copy,
    so all checks measure the same frame. `__forge.canvas` is still the live element.
 4. Checks run one by one, then the screenshot is taken, then the world is probed again.
@@ -128,7 +128,7 @@ and defined in `src/forge/sandbox/_checkscope.py`:
 
 | Supported | Details |
 |---|---|
-| `__forge` | `pixel`, `compositedPixel`, `colorFraction`, `canvas`, `width`, `height`, `seed`; page-reported `errors`, `console`, `stats` |
+| `__forge` | `pixel`, `compositedPixel`, `colorFraction`, `canvas`, `width`, `height`, `seed` |
 | DOM through `document` and `__forge.canvas` | reading text, attributes, `title`, `value`, `checked`, `classList`, `dataset`, `style`, tree navigation, `querySelector(All)`, layout boxes; the 2D context's `getImageData` and state |
 | `getComputedStyle`, `innerWidth`, `innerHeight`, `devicePixelRatio`, `scrollX`, `scrollY` | also as `window.*` |
 | Language | `Math`, `JSON`, `Object`, `Array`, `String`, `Number`, `RegExp`, `Date(value)`, `Map`, `Set`, typed arrays and similar; `instanceof` with common element types |
@@ -141,6 +141,7 @@ and defined in `src/forge/sandbox/_checkscope.py`:
 | `document.defaultView`, `top`, `parent`, `.prototype`, `__proto__`, `Object.getPrototypeOf` | routes to the above |
 | `Math.random`, `Date.now()`, `new Date()` | the page's are seeded or frozen, this world's are not |
 | `eval`, `Function`, and the constructors behind function values | code built at run time |
+| `__forge.errors`, `.console`, `.stats` | written by the page: diagnostics, not evidence of correctness |
 | Assigning globals, writing to the DOM, `async` checks, a function as the result, more than one expression | not a measurement |
 
 How it is enforced: names resolve through a scope object, DOM objects are proxies with a fixed property list
@@ -154,7 +155,7 @@ isolation and on V8. Two things stay legal and must not be misread:
 
 * Values a check creates are its own. `({}).x === undefined` says nothing about the page's `Object.prototype`.
 * DOM content is written by the generated code. `document.title === 'done'` measures the title, not that any
-  work was done. `__forge.errors`, `.console` and `.stats` are likewise the page's own report.
+  work was done.
 
 ### Migrating old checks
 
@@ -207,7 +208,8 @@ They also verify:
 * **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
   one moment after settling. It says nothing about what is visible: an element can cover the canvas, or the
   page can repaint before the screenshot (see "Two separate measurements"). A weak check can also be satisfied by a wrong drawing.
-* `__forge.errors`, `.console` and `.stats` are reported by the page. They are hardened, not independent.
+* `SandboxResult.console` and `dom_stats` include what the page reported. They are hardened, not independent.
+  A scored check on `__forge.errors`, `.console` or `.stats` is an error; `page:` checks can show them, unscored.
 * **`page:` checks can be forged** (see below). The evaluator never counts them as passed.
 * Isolation between worlds is Chromium's. A renderer exploit would defeat it.
 * Check expressions come from task authors and are wrapped textually; they are trusted input.

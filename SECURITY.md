@@ -101,7 +101,8 @@ Transformers are not used.
 - Canvas checks and the screenshot are separate measurements. Passing canvas checks does not establish that
   the page is visually correct: an overlay can hide a correct canvas. Only the visual score, computed from
   the screenshot, covers what is visible. A weak check can be satisfied by a wrong drawing.
-- `__forge.errors`, `.console` and `.stats` are collected in the page: hardened, not independent evidence.
+- `__forge.errors`, `.console` and `.stats` are collected in the page. They are diagnostics: a check that reads
+  them fails, and nothing the page reports is passed into the checks' world.
 - Checks have a deny-by-default scope, so page JavaScript state is rejected rather than read as a default. This
   bounds what check code can reach; it is not a proof about arbitrary JavaScript.
 - `page:` checks run in the page's world and can be forged. They never count as passed in scoring.

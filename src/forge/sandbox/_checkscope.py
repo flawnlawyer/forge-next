@@ -16,8 +16,8 @@ SCOPE_JS = r"""
   var missed = null, raw = new WeakMap(), proxies = new WeakMap(), G = Object.create(null);
   function own(x, k) { return Object.prototype.hasOwnProperty.call(x, k); }
   function set(names) { var s = Object.create(null); names.split(' ').forEach(function (n) { s[n] = true; }); return s; }
-  function deny(what) {
-    missed = missed || "'" + what + "' is unsupported in checks: page JavaScript state is not visible here";
+  function deny(what, why) {
+    missed = missed || "'" + what + "' is unsupported in checks: " + (why || 'page JavaScript state is not visible here');
     throw new TypeError(missed);
   }
   function denied(what) { return function () { deny(what); }; }
@@ -198,9 +198,17 @@ SCOPE_JS = r"""
   ['pixel', 'rawPixel', 'compositedPixel', 'colorFraction'].forEach(function (k) { view[k] = builtin('__forge.' + k, api[k]); });
   ['width', 'height', 'seed'].forEach(function (k) { view[k] = api[k]; });
   view.canvas = wrap(canvas);
-  ['errors', 'console'].forEach(function (k) { defineProperty(view, k, {enumerable: true, get: function () { return data('__forge.' + k, api[k]); }}); });
-  defineProperty(view, 'stats', {enumerable: true, get: function () { return data('__forge.stats', api.stats); }});
-  G.__forge = data('__forge', freeze(view));
+  var REPORTED = set('errors console stats');      // written by the page: diagnostics, never evidence of correctness
+  function ask(k) {
+    if (typeof k === 'string' && REPORTED[k]) {
+      deny('__forge.' + k, 'it is reported by the page, so it is not authoritative (page:__forge.' + k + ' shows it, unscored)');
+    }
+  }
+  G.__forge = new Proxy(data('__forge', freeze(view)), {
+    get: function (t, k) { ask(k); return t[k]; },
+    has: function (t, k) { ask(k); return k in view; },
+    getOwnPropertyDescriptor: function (t, k) { ask(k); return getOwnPropertyDescriptor(view, k); }
+  });
 
   defineProperty(W, '__forgeScope', {value: new Proxy(Object.create(null), {
     has: function (t, k) { return typeof k !== 'symbol'; },

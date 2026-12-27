@@ -25,8 +25,8 @@ from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
-from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, TRUSTED_WORLD_NAME,
-                                    build_harness, build_trusted_world, check_js, seal_js, split_check)
+from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
+                                    build_harness, build_trusted_world, check_js, split_check)
 
 CHROMIUM_ARGS = [
     "--disable-extensions",
@@ -352,11 +352,7 @@ class Worker:
                     if isinstance(errs, list):
                         result["dom_stats"]["inpage_errors"] = [_trunc(e, 300) for e in errs[:10]]
                     try:
-                        trusted.evaluate(seal_js(
-                            [_trunc(e, 500) for e in errs[:MAX_ERRORS]] if isinstance(errs, list) else [],
-                            [_trunc(x, MAX_CONSOLE_LEN) for x in inpage[:MAX_CONSOLE]]
-                            if isinstance(inpage, list) else [],
-                            {str(k): v for k, v in stats.items() if isinstance(v, int)}))
+                        trusted.evaluate(SEAL_JS)
                     except SandboxError as exc:      # canvas gone or unreadable: no measurement, no pass
                         seal_error = _trunc(exc, 300)
                     except PWError:                  # the world died with its document

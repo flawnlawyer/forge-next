@@ -105,7 +105,7 @@ def build_harness(request: SandboxRequest) -> str          # the HTML page
   getImageData, no compositing),
   `window.__forge.colorFraction("#rrggbb", tolerance=24) -> 0..1`: fraction of canvas pixels whose colour,
   after compositing onto WHITE using alpha, has per-channel max |difference| <= tolerance (v1.3),
-  `window.__forge.errors` (array of strings).
+  `window.__forge.errors` (array of strings; page-reported, so readable only by `page:` checks, never scored).
 - Checks run in an isolated world: same DOM and canvas, separate globals and built-ins, so generated code
   cannot redefine them. Helpers read one copy of the canvas taken after settling. A check that cannot be
   evaluated fails. Only `__forge`, DOM reads and language built-ins are in scope; anything else is an error

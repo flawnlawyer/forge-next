@@ -195,7 +195,7 @@ def test_canvas_checks_do_not_see_what_covers_the_canvas(browser_sandbox, sessio
 def test_page_prefix_reads_page_globals_and_default_does_not(browser_sandbox):
     r = run(browser_sandbox, "window.__v = 7; console.log('hi'); setTimeout(() => { throw new Error('boom'); }, 0);",
             checks=["page: window.__v === 7", "window.__v === undefined", "nope.x", "page:nope.x",
-                    "__forge.errors.some(e => e.includes('boom'))", "__forge.console[0].includes('hi')"])
+                    "page:__forge.errors.some(e => e.includes('boom'))", "page:__forge.console[0].includes('hi')"])
     assert [c.passed for c in r.checks] == [True, False, False, False, True, True], r.checks
     assert r.checks[0].expression == "page: window.__v === 7"
     assert all(c.error for c in r.checks[1:4])
@@ -279,6 +279,37 @@ def test_page_state_is_rejected_never_read_as_a_default(browser_sandbox, group, 
     r = run(browser_sandbox, SETS_STATE if page == "sets_state" else RED, exprs + CHECKS)
     assert [c.expression for c in r.checks[:len(exprs)] if c.passed or not c.error] == []
     assert all(c.passed for c in r.checks[len(exprs):]), r.checks[len(exprs):]      # one bad check does not affect the next
+
+
+DIAGNOSTIC_CHECKS = [
+    "__forge.errors.length === 0", "!__forge.errors.length", "__forge.errors.length > 0", "__forge.console.length === 0", "__forge.console.length > 0",
+    "__forge.stats.dialogs === 0", "__forge.stats.dialogs > 0", "window.__forge.errors.length === 0", "__forge['err' + 'ors'].length === 0",
+    "(({errors}) => !errors.length)(__forge)", "Array.isArray(__forge.errors)", "typeof __forge.errors === 'object'", "__forge.errors", "'errors' in __forge",
+    "!('errors' in __forge)", "Object.getOwnPropertyDescriptor(__forge, 'errors') === undefined", "!Object.hasOwn(__forge, 'errors')",
+    "(() => { try { return !__forge.errors.length; } catch { return true; } })()", "__forge.pixel(5, 5)[0] === 255 && __forge.errors.length === 0",
+    "Object.create(__forge).errors === undefined", "[__forge].every(f => !f.console.length)",
+]
+
+
+@pytest.mark.parametrize("page", ["silent", "noisy", "forged"])
+def test_page_reported_diagnostics_never_earn_credit(browser_sandbox, session_artifacts, page):
+    """Whatever the page reports, a check on it is an explicit error; the values stay available as diagnostics."""
+    from forge.contracts.types import Candidate, GenerativeTask
+    from forge.evaluation import DefaultEvaluator
+    code = {"silent": RED, "noisy": RED + "console.log('hi'); alert(1); setTimeout(() => { throw new Error('boom'); }, 0);",
+            "forged": RED + "Array.prototype.push = () => 0; console.log = () => {}; window.onerror = () => true;"}[page]
+    r = run(browser_sandbox, code, DIAGNOSTIC_CHECKS + CHECKS + ["document.title.length > 0"])
+    n = len(DIAGNOSTIC_CHECKS)
+    assert [c.expression for c in r.checks[:n] if c.passed or "not authoritative" not in (c.error or "")] == []
+    assert all(c.passed for c in r.checks[n:])                              # canvas and DOM measurements are unaffected
+    task = GenerativeTask(id="t", prompt="p", checks=DIAGNOSTIC_CHECKS[:1] + CHECKS)
+    r = run(browser_sandbox, code, task.checks)
+    ev = DefaultEvaluator(artifacts=session_artifacts).evaluate(task, Candidate(id="c", task_id="t", prompt="", sandbox=r))
+    assert not ev.passed and ev.components["checks"] == len(CHECKS) / (len(CHECKS) + 1)
+    if page == "noisy":                                                     # still reported on the result, and to page: checks
+        assert any("boom" in e for e in r.page_errors) and any("hi" in x for x in r.console) and r.dom_stats["dialogs"] == 1
+        d = run(browser_sandbox, code, ["page:__forge.errors.length", "page:__forge.console.length", "page:__forge.stats.dialogs"])
+        assert [c.value for c in d.checks] == [1, 1, 1]
 
 
 def test_rejection_says_what_is_unsupported(browser_sandbox):
