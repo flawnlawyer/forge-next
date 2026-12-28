@@ -113,6 +113,22 @@ def test_posix_real_cpu_and_wall_limits():
     assert r.killed_by == "wall_timeout" and r.wall_s < 3
 
 
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_DATA covers mappings only on Linux")
+@pytest.mark.parametrize("size_mib", [1, 16])
+def test_linux_memory_cap_does_not_depend_on_polling(size_mib):
+    """300 MiB took under 100 ms, the time between two polls, so a child could finish above its cap."""
+    code = "b=[bytearray(%d*1024*1024) for _ in range(%d)]; print('allocated-all')" % (size_mib, 304 // size_mib)
+    for _ in range(10):
+        r = default_limiter().run([PY, "-c", code], ProcessLimits(memory_bytes=256 * MiB, wall_timeout_s=20))
+        assert "allocated-all" not in r.stdout and r.exit_code != 0
+        assert r.killed_by == "memory" or "MemoryError" in r.stderr
+        assert "RLIMIT_DATA" in r.limits_applied["memory_mode"]
+    r = default_limiter().run([PY, "-c", "import mmap; m=mmap.mmap(-1, 2**32, prot=0, flags=mmap.MAP_PRIVATE|mmap.MAP_ANONYMOUS); print('reserved')"],
+                              ProcessLimits(memory_bytes=256 * MiB, wall_timeout_s=20))
+    assert "reserved" in r.stdout, r.stderr[-300:]          # reserving address space, as Chromium does, stays possible
+
+
 # ------------------------------------------------------- Windows (real)
 @windows_only
 def test_memory_cap_stops_256mb_child_at_128mb(ram_floor):

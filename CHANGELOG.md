@@ -5,6 +5,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ## [Unreleased]
 
 ### Changed
+- **Limits: the Linux memory cap is enforced by the kernel for each process** (`RLIMIT_DATA`). It was only polled every 100 ms, so
+  a fast child could allocate 300 MB under a 256 MB cap. The sum over all processes is still polled.
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
 - **Tests:** network controls no longer depend on offline mode, and end-to-end browser tests skip where the sandbox is unsupported.
