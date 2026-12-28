@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 import uuid
-from ctypes import Structure, byref, c_size_t, c_uint32, c_void_p, sizeof
+from ctypes import byref, c_uint32, c_void_p, sizeof
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,6 +35,8 @@ NEEDS_SESSION = sys.platform == "win32"     # the worker must run in a logon ses
 # not be observed, so none is made. The address exception is the tripwire.
 NO_NAMES = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
 NATIVE_MS = 1000                    # a new renderer drops to its final integrity level within this time
+ENDING_MS = 2000                 # how long a process may stay listed after it can no longer be read
+CLOCK_STEP = 10_000_000          # 1 s in 100 ns: a correction of the clock must not hide a real child
 PROBE_MS = 300                      # an open browser reaches the tripwire in a few ms
 _ALL_CONTAINERS = "*S-1-15-2-1"      # like Program Files: the browser is public, every container may read it, none may change it
 
@@ -218,32 +220,48 @@ def launch_options(exe: str, user_data_dir: str, tripwire_port: int, extra: List
 
 
 # ------------------------------------------------------------------ verification
-class _PROCESSENTRY32W(Structure):
-    _fields_ = [("dwSize", c_uint32), ("cntUsage", c_uint32), ("th32ProcessID", c_uint32), ("th32DefaultHeapID", c_size_t),
-                ("th32ModuleID", c_uint32), ("cntThreads", c_uint32), ("th32ParentProcessID", c_uint32),
-                ("pcPriClassBase", ctypes.c_int32), ("dwFlags", c_uint32), ("szExeFile", ctypes.c_wchar * 260)]
+def _process_table() -> Dict[int, Any]:
+    """{pid: (parent pid, image name, creation time in 100 ns)} of all processes, from one kernel snapshot."""
+    query = ctypes.WinDLL("ntdll").NtQuerySystemInformation         # type: ignore[attr-defined]
+    query.restype, query.argtypes = c_uint32, [c_uint32, c_void_p, c_uint32, c_void_p]
+    size, status = 1 << 20, 0
+    for _ in range(8):
+        buf, need = ctypes.create_string_buffer(size), c_uint32()
+        status = query(5, buf, size, byref(need))                   # SystemProcessInformation
+        if status != 0xC0000004:                                    # STATUS_INFO_LENGTH_MISMATCH
+            break
+        size = max(size * 2, need.value + (1 << 16))
+    if status:
+        raise _appcontainer.AppContainerError("cannot list processes (status 0x%08X)" % status)
+    ptr, base, out, at = sizeof(c_void_p), ctypes.addressof(buf), {}, 0
+
+    def number(offset: int, n: int) -> int:
+        return int.from_bytes(ctypes.string_at(base + at + offset, n), "little")
+    name_at = 56 + ptr                                              # after the lengths of the UNICODE_STRING
+    pid_at = name_at + 2 * ptr                                      # after the name and the base priority
+    while True:
+        chars, name = number(56, 2) // 2, number(name_at, ptr)
+        out[number(pid_at, ptr)] = (number(pid_at + ptr, ptr), ctypes.wstring_at(name, chars) if name else "", number(32, 8))
+        step = number(0, 4)
+        if not step:
+            return out
+        at += step
+
+
+def _true_parents(table: Dict[int, Any]) -> Dict[int, Any]:
+    """{pid: (parent pid, image name)}; the parent is 0 where the number now belongs to a younger, unrelated process.
+
+    Windows keeps the number of a parent that ended and gives that number to new processes. If one of our processes gets
+    the number of a dead ancestor of the system, all other programs, also other workers' browsers, seem to be below us."""
+    return {pid: (0 if parent in table and table[parent][2] > created + CLOCK_STEP else parent, name)
+            for pid, (parent, name, created) in table.items()}
 
 
 def _processes() -> Dict[int, Any]:
     """{pid: (parent pid, image name)} of all processes."""
-    if LINUX:
+    if LINUX:                                   # no reused parent numbers there: an orphan gets a new, living parent
         return dict(_netns.processes())
-    k = ctypes.WinDLL("kernel32", use_last_error=True)      # type: ignore[attr-defined]
-    k.CreateToolhelp32Snapshot.restype = c_void_p
-    snap = k.CreateToolhelp32Snapshot(2, 0)
-    if snap in (None, c_void_p(-1).value):
-        raise _appcontainer.AppContainerError("cannot list processes")
-    out: Dict[int, Any] = {}
-    try:
-        entry = _PROCESSENTRY32W()
-        entry.dwSize = sizeof(entry)
-        more = k.Process32FirstW(c_void_p(snap), byref(entry))
-        while more:
-            out[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
-            more = k.Process32NextW(c_void_p(snap), byref(entry))
-    finally:
-        k.CloseHandle(c_void_p(snap))
-    return out
+    return _true_parents(_process_table())
 
 
 _linux_container = ""                       # network namespace of the browser that was verified last
@@ -253,6 +271,16 @@ def own_identity() -> str:
     if LINUX:
         return _linux_container
     return _appcontainer.container_sid_text(_appcontainer.own_container())
+
+
+def _ended(pid: int) -> bool:
+    """Whether a process that cannot be read is ending. It stays listed for a moment; one that stays longer is a problem."""
+    until = time.monotonic() + ENDING_MS / 1000.0
+    while pid in _processes():
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.01)
+    return True
 
 
 def _native_problem(info: Dict[str, Any]) -> Optional[str]:
@@ -341,7 +369,7 @@ def _verify_windows(exe: str) -> Tuple[int, int]:
         try:
             info = _appcontainer.inspect_process(pid)
         except OSError as exc:
-            if pid not in _processes():             # it ended in the meantime
+            if _ended(pid):
                 continue
             raise enforcement_failed("cannot inspect a browser process", error=str(exc)[:200]) from exc
         if not info["app_container"] or info["capabilities"] or info["sid"] != sid:
