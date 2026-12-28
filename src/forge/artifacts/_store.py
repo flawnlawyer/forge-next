@@ -17,6 +17,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, Mapping, Optional, Set
 
@@ -28,6 +29,8 @@ _KIND_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
 _TMP_PREFIX = ".tmp-"
 _CHUNK = 1024 * 1024
 DEFAULT_MAX_BYTES = 32 * 2 ** 20
+_REPLACE_WAIT_S = 2.0    # Windows: how long to wait for other programs to close a file that must be replaced
+_READ_WAIT_S = 0.5
 
 
 def validate_id(artifact_id: Any) -> str:
@@ -59,8 +62,8 @@ class FileArtifactStore:
     """Implements :class:`forge.contracts.protocols.ArtifactStore`.
 
     Thread-safe. Writes are atomic (temp file in the destination directory, fsync, then
-    ``os.replace``); identical content is stored once. ``max_bytes`` caps a single
-    artifact. When ``store`` (a contracts ``Store``) is given, refs are indexed with
+    ``os.replace``); identical content is stored once, and a damaged file is replaced when
+    its content is stored again. ``max_bytes`` caps a single artifact. When ``store`` (a contracts ``Store``) is given, refs are indexed with
     ``store.put_artifact``; otherwise a JSON sidecar next to the content is used.
     """
 
@@ -101,8 +104,8 @@ class FileArtifactStore:
                                 details={"size": len(data), "max_bytes": self.max_bytes})
         digest = hashlib.sha256(data).hexdigest()
         dest = self._content_path(digest)
-        if not self._exists_with_size(dest, len(data)):
-            self._atomic_write(dest, lambda fh: fh.write(data))
+        if not self._matches(dest, len(data), digest):
+            self._atomic_write(dest, data, digest)
         return self._index(digest, kind, str(mime), len(data), meta_d)
 
     def put_file(self, path: str, kind: str, mime: str = "application/octet-stream",
@@ -132,11 +135,11 @@ class FileArtifactStore:
                 os.fsync(out.fileno())
             digest = hasher.hexdigest()
             dest = self._content_path(digest)
-            if self._exists_with_size(dest, size):
+            if self._matches(dest, size, digest):
                 os.unlink(tmp_name)
             else:
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                self._replace(tmp_name, dest, size)
+                self._replace(tmp_name, dest, size, digest)
             tmp_name = ""
         except OSError as exc:
             raise ArtifactError("failed to store file artifact", details={"path": str(src)}) from exc
@@ -148,22 +151,25 @@ class FileArtifactStore:
                     pass
         return self._index(digest, kind, str(mime), size, meta_d)
 
-    def _exists_with_size(self, dest: Path, size: int) -> bool:
+    def _matches(self, dest: Path, size: int, digest: str) -> bool:
+        """Is this content already there, undamaged? Reads the whole file if the size is right."""
         try:
-            return dest.is_file() and dest.stat().st_size == size
+            if not dest.is_file() or dest.stat().st_size != size:
+                return False
+            with open(dest, "rb") as fh:
+                return hashlib.file_digest(fh, "sha256").hexdigest() == digest
         except OSError:
             return False
 
-    def _atomic_write(self, dest: Path, writer) -> None:
+    def _atomic_write(self, dest: Path, data: bytes, digest: str) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=_TMP_PREFIX, dir=str(dest.parent))
         try:
             with os.fdopen(fd, "wb") as fh:
-                writer(fh)
+                fh.write(data)
                 fh.flush()
                 os.fsync(fh.fileno())
-            size = os.path.getsize(tmp_name)
-            self._replace(tmp_name, dest, size)
+            self._replace(tmp_name, dest, len(data), digest)
             tmp_name = ""
         except OSError as exc:
             raise ArtifactError("failed to write artifact", details={"path": str(dest)}) from exc
@@ -174,16 +180,21 @@ class FileArtifactStore:
                 except OSError:
                     pass
 
-    def _replace(self, tmp_name: str, dest: Path, size: int) -> None:
-        try:
-            os.replace(tmp_name, dest)
-        except PermissionError:
-            # Windows: another thread/process holds the destination open. Content is
-            # addressed by hash, so an existing file of the right size is the same content.
-            if self._exists_with_size(dest, size):
-                os.unlink(tmp_name)
+    def _replace(self, tmp_name: str, dest: Path, size: int, digest: str) -> None:
+        deadline = time.monotonic() + _REPLACE_WAIT_S
+        while True:
+            try:
+                os.replace(tmp_name, dest)
                 return
-            raise
+            except PermissionError:
+                # Windows: a reader, or another writer, has the destination open. If the same content has
+                # arrived there meanwhile, all is well. Otherwise the file must not be left as it is.
+                if self._matches(dest, size, digest):
+                    os.unlink(tmp_name)
+                    return
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
 
     # ------------------------------------------------------------- index
     def _index(self, digest: str, kind: str, mime: str, size: int, meta: Dict[str, Any]) -> ArtifactRef:
@@ -203,7 +214,7 @@ class FileArtifactStore:
                     raise ArtifactError("artifact index write failed") from exc
             else:
                 payload = json.dumps(ref.to_dict(), sort_keys=True).encode("utf-8")
-                self._atomic_write(self._sidecar_path(digest), lambda fh: fh.write(payload))
+                self._atomic_write(self._sidecar_path(digest), payload, hashlib.sha256(payload).hexdigest())
             return ref
 
     def _lookup(self, artifact_id: str) -> Optional[ArtifactRef]:
@@ -242,12 +253,19 @@ class FileArtifactStore:
 
     def read_bytes(self, artifact_id: str, *, verify: bool = True) -> bytes:
         content = self._content_path(artifact_id)
-        try:
-            data = content.read_bytes()
-        except FileNotFoundError:
-            raise NotFound("artifact not found", details={"id": artifact_id}) from None
-        except OSError as exc:
-            raise ArtifactError("cannot read artifact", details={"id": artifact_id}) from exc
+        deadline = time.monotonic() + _READ_WAIT_S
+        while True:
+            try:
+                data = content.read_bytes()
+                break
+            except FileNotFoundError:
+                raise NotFound("artifact not found", details={"id": artifact_id}) from None
+            except OSError as exc:
+                # Windows refuses access for a moment while the file is being replaced
+                if isinstance(exc, PermissionError) and content.is_file() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                    continue
+                raise ArtifactError("cannot read artifact", details={"id": artifact_id}) from exc
         if verify and hashlib.sha256(data).hexdigest() != artifact_id:
             raise ArtifactError("artifact content does not match its id (corrupted)",
                                 details={"id": artifact_id})

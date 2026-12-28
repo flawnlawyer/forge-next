@@ -15,6 +15,9 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   `interrupted` and keeps its rows and journal. `config.execution` records job, attempt and the earlier experiments of the
   same job, and a repeated run says so in its limitations. Benchmarks of other live processes are left alone. The database
   moves to schema version 2, which older versions of FORGE cannot open.
+- **Artifacts: storing content again repairs a damaged file** (audit F8). Only the size was compared, so a file with a changed
+  byte stayed unreadable for ever. The hash is now compared, and a damaged file is replaced atomically. If Windows does not
+  allow that because the file is open, the put waits and then fails instead of reporting success.
 
 ### Changed
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With

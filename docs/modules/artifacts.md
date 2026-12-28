@@ -20,9 +20,15 @@ validate_id(id) -> str
   newlines, non-strings. Traversal is therefore impossible. `kind` must match `[A-Za-z0-9_.-]{1,64}`;
   `meta` must be JSON-serialisable.
 * **Atomic writes.** Content goes to a temp file in the destination directory, is fsynced, then moved
-  with `os.replace`. On Windows, if the destination is held open by a concurrent reader, an existing
-  file of the same size counts as the same content. `put_file` streams in 1 MiB chunks, hashing and
+  with `os.replace`. `put_file` streams in 1 MiB chunks, hashing and
   enforcing the cap as it goes. A failure leaves no partial file and no temp file (tested).
+* **Repair** (audit F8). Before a put reuses an existing file it compares the size and then the SHA-256 of the
+  file. A damaged file is replaced atomically, so storing the content again repairs it. An intact file is not
+  rewritten. The price is one full read of the existing file per duplicate put, at most `max_bytes`, in small
+  steps. Nothing is cached, because file times do not reveal every kind of damage.
+  On Windows a file that another program has open cannot be replaced: the put waits up to 2 s, accepts the file if
+  someone else repaired it meanwhile, and otherwise raises `ArtifactError`. Reads that Windows refuses during a
+  replacement are tried again for up to 0.5 s.
 * **Cap.** `max_bytes` per artifact; exceeding it raises `ArtifactError`.
 * **Index.** With a `Store`, refs go through `store.put_artifact`; otherwise a `<id>.json` sidecar is
   written atomically. The index is last-writer-wins for `kind`/`mime`/`meta`. Content present without an
@@ -34,6 +40,7 @@ validate_id(id) -> str
 
 * `gc` deletes content and sidecars, but with a `Store` index the rows remain, because the protocol has
   no delete. `gc` also removes stale `.tmp-*` files, so do not run it while writes are in flight.
+* Damage is repaired only when the same content is stored again; nothing scans the store for it.
 * No reference counting; callers decide what to `keep`.
 
 ## Tests
@@ -41,4 +48,5 @@ validate_id(id) -> str
 `tests/artifacts/test_artifact_store.py` has 28 tests. They cover protocol conformance, dedupe,
 size caps (bytes and file), 15 malformed/traversal ids, NotFound, kind/meta validation, corruption
 detection, sidecar vs Store index, concurrent puts from 6 threads, no partial file on `os.replace`
-failure, and `gc`.
+failure, and `gc`. `test_artifact_repair.py` covers repair, open files, and concurrent writers and readers in threads and
+processes.
