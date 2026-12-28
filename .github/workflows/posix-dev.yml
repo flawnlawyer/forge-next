@@ -31,7 +31,7 @@ jobs:
         run: |
           uname -a; id; which python; readlink -f "$(which python)"
           sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
-          python -I src/forge/sandbox/_netns.py --check; echo "check: $?"
+          python -I src/forge/sandbox/_netns.py --check && echo "check: ok" || echo "check: refused"
       - name: AppArmor profile for this Python only
         run: |
           if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
@@ -39,7 +39,7 @@ jobs:
             printf 'abi <abi/4.0>,\nprofile forge-python %s flags=(unconfined) {\n  userns,\n}\n' "$exe" | sudo tee /etc/apparmor.d/forge-python
             sudo apparmor_parser -r /etc/apparmor.d/forge-python
           fi
-          python -I src/forge/sandbox/_netns.py --check; echo "check: $?"
+          python -I src/forge/sandbox/_netns.py --check && echo "check: ok" || echo "check: refused"
       - name: Is that enough
         id: enough
         run: |

@@ -196,7 +196,7 @@ def _below(pid):
 @on_linux
 def test_a_new_session_does_not_survive_the_launcher():
     p = subprocess.Popen([sys.executable, "-I", _netns.__file__, "--launch", str(os.getpid()),
-                          "/usr/bin/setsid", "--fork", "--wait", "/usr/bin/setsid", "/usr/bin/sleep", "60"])
+                          PYTHON, "-c", "import subprocess, time; subprocess.Popen(['/usr/bin/sleep', '60'], start_new_session=True); time.sleep(60)"])
     try:
         until = time.monotonic() + 10
         while len(_below(p.pid)) < 3 and time.monotonic() < until:
@@ -276,6 +276,10 @@ def test_the_browser_ends_with_each_process_above_it(sandbox, victim):
     else:
         os.kill({"worker": worker, "driver": procs[launcher][0], "launcher": launcher, "first": first}[victim], signal.SIGKILL)
     assert _gone(list(others) + [first, launcher])
+    if victim == "driver":                                          # the worker cannot start a browser any more, and says so
+        sandbox.execute(_request())
+        assert not sandbox.execute(_request()).ok
+        sandbox._drop_worker(sandbox._holder[0], kill=True)
     for _ in range(3):                                              # the request that meets the dead browser may fail
         r = sandbox.execute(_request())
         if r.ok:

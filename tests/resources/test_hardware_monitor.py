@@ -96,6 +96,18 @@ def test_procfs_parsers(tmp_path):
     assert sorted(g["pids"]) == [1234, 1235]
     assert g["rss_bytes"] == (2560 + 512) * _procfs.page_size()
     assert g["cpu_s"] == pytest.approx((150 + 50 + 20 + 10 + 100) / _procfs.clk_tck())
+    assert g["memory_bytes"] == g["rss_bytes"]                          # this kernel does not tell them apart
+
+
+def test_group_usage_follows_descendants_into_other_sessions(tmp_path):
+    proc = _fake_proc(tmp_path)
+    for pid, parent, group in ((1236, 1235, 1236), (1237, 1236, 1237), (1300, 1, 1300)):       # Chromium, its child, a stranger
+        (proc / str(pid)).mkdir()
+        (proc / str(pid) / "stat").write_text("%d (x) S %d %d %d 0 -1 0 0 0 0 0 100 0 0 0 20 0 1 0 0 1 512 0" % (pid, parent, group, group))
+        (proc / str(pid) / "status").write_text("RssAnon:  300 kB\nRssFile: 1700 kB\nRssShmem: 48 kB\n")
+    g = _procfs.group_usage(1234, proc)
+    assert sorted(g["pids"]) == [1234, 1235, 1236, 1237]
+    assert g["memory_bytes"] == (2560 + 512) * _procfs.page_size() + 2 * 348 * 1024
 
 
 def test_sysfs_topology_battery_gpu(tmp_path):

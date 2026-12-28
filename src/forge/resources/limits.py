@@ -528,7 +528,7 @@ class _PosixBackend(_Backend):
         if full:
             g = _procfs.group_usage(self.pgid)
             self._group_cpu = float(g["cpu_s"])
-            self._group_rss = int(g["rss_bytes"])
+            self._group_rss = int(g["memory_bytes"])
             out["active"] = int(g["processes"])
             hwm = _procfs.proc_status(self.pgid).get("VmHWM")
             if hwm:

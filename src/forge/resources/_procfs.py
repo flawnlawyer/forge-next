@@ -145,13 +145,13 @@ def logical_cpus() -> int:
 
 # ------------------------------------------------------------- processes
 def proc_status(pid: "int | str", root: Path = PROC) -> Dict[str, int]:
-    """VmRSS / VmHWM / VmSize / VmPeak in bytes for one process (empty if gone)."""
+    """VmRSS / VmHWM / VmSize / VmPeak / RssAnon / RssShmem in bytes for one process (empty if gone)."""
     text = _read(root / str(pid) / "status")
     out: Dict[str, int] = {}
     if not text:
         return out
     for line in text.splitlines():
-        if line.startswith(("VmRSS:", "VmHWM:", "VmSize:", "VmPeak:")):
+        if line.startswith(("VmRSS:", "VmHWM:", "VmSize:", "VmPeak:", "RssAnon:", "RssShmem:")):
             k, v = line.split(":", 1)
             try:
                 out[k] = int(v.split()[0]) * 1024
@@ -202,11 +202,13 @@ def group_usage(pgid: int, root: Path = PROC) -> Dict[str, float]:
     """Sum RSS and CPU over all live processes whose process group (or session) is ``pgid``, and their descendants:
     Playwright starts Chromium in a session of its own.
 
+    ``memory_bytes`` leaves out file-backed pages. They are mostly programs and libraries, which processes share and the kernel can
+    drop, and RSS counts them once per process: a small Chromium has over 700 MB of RSS. It is the closest to Windows' commit charge.
     Zombies (state 'Z') are skipped for RSS. CPU of reaped descendants is included through
-    the cutime/cstime of their (live) parents. Returns rss_bytes, cpu_s, processes, pids.
+    the cutime/cstime of their (live) parents. Returns rss_bytes, cpu_s, processes, pids, memory_bytes.
     """
     tck, pg = float(clk_tck()), page_size()
-    rss = 0
+    rss = memory = 0
     ticks = 0
     pids: List[int] = []
     procs = {st["pid"]: st for st in (proc_stat(name, root) for name in iter_pids(root)) if st}
@@ -226,7 +228,9 @@ def group_usage(pgid: int, root: Path = PROC) -> Dict[str, float]:
         ticks += st["utime"] + st["stime"] + st["cutime"] + st["cstime"]
         if st["state"] != ord("Z"):
             rss += st["rss_pages"] * pg
-    return {"rss_bytes": float(rss), "cpu_s": ticks / tck, "processes": float(len(pids)),
+            own = proc_status(pid, root)
+            memory += own["RssAnon"] + own.get("RssShmem", 0) if "RssAnon" in own else st["rss_pages"] * pg
+    return {"rss_bytes": float(rss), "memory_bytes": float(memory), "cpu_s": ticks / tck, "processes": float(len(pids)),
             "pids": pids}  # type: ignore[dict-item]
 
 
