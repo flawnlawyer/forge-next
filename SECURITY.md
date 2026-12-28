@@ -42,11 +42,17 @@ Network APIs (`fetch`, XHR, WebSocket, EventSource, workers, WebRTC, `sendBeacon
 reported. `window.__forge` (helpers used by checks) is frozen and non-configurable, built from
 primitives captured before user code runs. `Math.random` and `crypto.getRandomValues` are seeded.
 
-**Browser.** Each request runs in a fresh, offline browser context. All requests go through
+**Network boundary (Windows).** Every Chromium process runs in an AppContainer without network capabilities, so Windows refuses
+its connections. This is checked at each browser start and after each completed request. If it cannot be set up or
+verified, the sandbox is unavailable; there is no unrestricted fallback. Everything below about requests is reporting and
+defence in depth: interception does not see speculative loads or WebRTC. See `F1_NETWORK_AUDIT.md`.
+
+**Browser.** Each request runs in a fresh, offline browser context. Ordinary requests go through
 `route("**/*")`, which aborts anything that isn't the harness and lists it in `blocked_requests`.
 WebSocket routes are blocked too. Downloads are refused, service workers blocked, dialogs dismissed,
 popups closed. Navigating away is reported as `SandboxViolation` and every check fails. Chromium's
-own OS sandbox is used when the platform allows it.
+native sandbox is on inside the AppContainer, and the renderer's token is checked for it. The worker runs in
+a logon session of its own to make this possible (ADR 0003).
 
 **Process isolation.** The Playwright driver and Chromium run in a separate worker process, never in
 the FORGE interpreter. On Windows it is placed in a Job Object: a memory cap (enforced as allocation
@@ -87,7 +93,7 @@ Transformers are not used.
 ## 4. Explicit non-guarantees
 
 - **Chromium sandbox escapes are out of scope.** A renderer or V8 zero-day that escapes Chromium
-  runs with the worker process's user rights. Job Object/rlimit caps contain resource use, not code
+  still runs in the AppContainer on Windows; one that also escapes that has the user's rights. Job Object/rlimit caps contain resource use, not code
   execution. If you need that guarantee, run FORGE inside a VM or a dedicated low-privilege account.
 - **Linux limits are weaker than Windows limits.** Linux does not use `RLIMIT_AS` (Chromium
   reserves huge virtual ranges). Memory is policed by polling, which can miss short spikes, and
@@ -96,6 +102,9 @@ Transformers are not used.
 - If `forge.resources` limits are unavailable, the sandbox currently falls back to an unlimited
   worker process and only records it (QA finding E7). Check `health()["sandbox"]` and
   `resource_usage.limits_applied`.
+- Network isolation exists only on Windows and is known to work only with the bundled headless Chromium. Elsewhere the sandbox is
+  unavailable. `attempts: not_observed` means that no attempt was seen, not that there was none.
+- A renderer exploit meets Chromium's native sandbox and then the AppContainer. This follows from the process tokens; no exploit was tested.
 - The page can still burn CPU up to its caps and the wall timeout. Timing side channels inside the
   page are not addressed.
 - Canvas checks and the screenshot are separate measurements. Passing canvas checks does not establish that
@@ -118,6 +127,7 @@ Transformers are not used.
 |---|---|
 | Static policy over `src/forge` | `tests/security/test_static_policy.py`, `python tools/policy_scan.py` (CI job `policy`) |
 | 25-sample malicious JS corpus, canary server, host survival | `tests/security/test_sec_sandbox_corpus.py` (`-m browser`) |
+| Network boundary, with controls that open it on purpose | `tests/security/test_sec_network_isolation.py` |
 | Harness breakout, model output never evaluated | `tests/security/test_sec_harness.py` |
 | Artifact traversal and caps | `tests/security/test_sec_artifacts.py` |
 | Dashboard token/CSRF/rebinding/traversal/headers | `tests/security/test_sec_dashboard.py` |

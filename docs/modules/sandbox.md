@@ -199,8 +199,8 @@ filesystem, exhaust host CPU/RAM, hang the pipeline, fake its own score, or cras
 | 1 | Python never evaluates model output; code is passed only as a JSON string to Chromium | no host code execution |
 | 2 | Separate worker process inside a Job Object (Windows) / session + rlimits (POSIX) | memory per process, job-wide CPU time, tree kill on close |
 | 3 | Host deadline + tree kill + lazy restart | hangs (`while(true)`), dead/wedged worker |
-| 4 | Chromium OS sandbox (`chromium_sandbox=True`, falls back only if the launch fails; reported in `dom_stats.chromium_sandbox`) | renderer cannot touch the filesystem/OS |
-| 5 | Fresh offline `BrowserContext` per request: `service_workers="block"`, `accept_downloads=False`, no permissions, `route("**/*")` aborts **every** request, `route_web_socket` closes sockets | no network, no state carried between candidates |
+| 4 | Windows AppContainer without network capabilities around every Chromium process (`_isolation`, `_appcontainer`), with Chromium's native sandbox on inside it (`_session`, ADR 0003). Both verified at start and after each request; required, no fallback | no network; no access to the user's files; restricted renderer |
+| 5 | Fresh offline `BrowserContext` per request: `service_workers="block"`, `accept_downloads=False`, no permissions, `route("**/*")` aborts ordinary requests (not speculative loads or WebRTC), `route_web_socket` closes sockets | reporting, no state carried between candidates |
 | 6 | CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:` plus `connect-src/frame-src/worker-src/object-src/base-uri/form-action 'none'` | subresources, eval, workers, frames |
 | 7 | API stubs, dialog auto-dismiss, popups closed, main-frame navigation detected → `SandboxViolation` | convenience and recording |
 | 8 | `--js-flags=--max-old-space-size=256` | JS heap bombs crash the renderer early (contained, reported as `SandboxError`) |
@@ -226,6 +226,10 @@ They also verify:
   a blank canvas fails.
 
 ### Not guaranteed / known limits
+
+* **Network isolation** works only on Windows with the bundled headless Chromium. Edge, Chrome, headed mode and other platforms are
+  refused. Status is in `resource_usage.limits_applied["network"]`; meaning, evidence and limits are in `F1_NETWORK_AUDIT.md`.
+* A blocked WebSocket hangs the request until the host timeout (known defect S1).
 
 * **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
   one moment after settling. It says nothing about what is visible: an element can cover the canvas, or the
