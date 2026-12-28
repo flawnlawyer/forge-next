@@ -104,6 +104,18 @@ MIGRATIONS: List[Tuple[int, str, List[str]]] = [
         "CREATE INDEX IF NOT EXISTS ix_exp_job ON experiments(job_id)",
         "CREATE INDEX IF NOT EXISTS ix_exp_status ON experiments(status)",
     ]),
+    (3, "artifacts: every use of a content", [
+        # `artifacts` has one row per content, so equal content from a second use replaced the first one's metadata.
+        """CREATE TABLE IF NOT EXISTS artifact_uses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            artifact_id TEXT NOT NULL,
+            used_at REAL,
+            data TEXT NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS ix_artifact_uses ON artifact_uses(artifact_id, id)",
+        # The surviving metadata is from the last use, while created_at is from the first: the time is not known.
+        "INSERT INTO artifact_uses(artifact_id, used_at, data) SELECT id, NULL, data FROM artifacts",
+    ]),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

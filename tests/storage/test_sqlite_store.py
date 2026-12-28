@@ -279,3 +279,32 @@ def test_two_openers_migrate_an_old_database_once(tmp_path):
         for th in ts:
             th.join(30)
         assert not errors
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_artifacts_of_an_older_database_keep_their_last_known_use(tmp_path, version):
+    p = str(tmp_path / "old.db")
+    ref = t.ArtifactRef(id="a" * 64, kind="screenshot", mime="image/png", size=3, created_at=5.0, meta={"seed": 7})
+    con = _old_database(p, version)
+    con.execute("INSERT INTO artifacts(id, kind, mime, size, created_at, data) VALUES (?,?,?,?,?,?)",
+                (ref.id, ref.kind, ref.mime, ref.size, ref.created_at, json.dumps(ref.to_dict())))
+    con.commit()
+    con.close()
+    with SQLiteStore(p) as s:
+        assert s.get_artifact(ref.id) == ref
+        # earlier uses were overwritten by the older version, and it is not known when this one happened
+        assert s.list_artifact_uses(ref.id) == [{"used_at": None, "kind": "screenshot", "mime": "image/png", "meta": {"seed": 7}}]
+        ref.meta = {"seed": 8}
+        s.put_artifact(ref)
+        assert [u["meta"]["seed"] for u in s.list_artifact_uses(ref.id)] == [7, 8]
+        assert s.list_artifact_uses("b" * 64) == []
+
+
+def test_artifact_and_its_use_are_stored_together(store):
+    ref = t.ArtifactRef(id="a" * 64, kind="k", meta={"seed": 1})
+    store.put_artifact(ref)
+    store._conn.execute("DROP TABLE artifact_uses")
+    ref.meta = {"seed": 2}
+    with pytest.raises(e.StorageError):
+        store.put_artifact(ref)
+    assert store.get_artifact(ref.id).meta == {"seed": 1}

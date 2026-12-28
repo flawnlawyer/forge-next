@@ -18,6 +18,9 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Artifacts: storing content again repairs a damaged file** (audit F8). Only the size was compared, so a file with a changed
   byte stayed unreadable for ever. The hash is now compared, and a damaged file is replaced atomically. If Windows does not
   allow that because the file is open, the put waits and then fails instead of reporting success.
+- **Artifacts: equal screenshots keep the seed of every use** (audit F9, first half). The latest seed replaced the earlier one
+  in the index. `Forge.artifact_uses(id)` now lists every use; `artifact(id)` still describes the last one. Schema version 3.
+  Uses that were overwritten before this change cannot be recovered.
 
 ### Changed
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With

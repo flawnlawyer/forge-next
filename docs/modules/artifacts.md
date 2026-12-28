@@ -7,6 +7,7 @@ FileArtifactStore(root: str, *, store: Store | None = None, max_bytes: int = 32 
   put_bytes(data, kind, mime="application/octet-stream", meta=None) -> ArtifactRef
   put_file(path, kind, mime=..., meta=None) -> ArtifactRef
   get(id) -> ArtifactRef; read_bytes(id, *, verify=True) -> bytes; path(id) -> str
+  uses(id) -> list[dict]          # every use: used_at, kind, mime, meta
   exists(id) -> bool; ids() -> iterator; gc(keep: set[str]) -> int
 validate_id(id) -> str
 ```
@@ -33,6 +34,10 @@ validate_id(id) -> str
 * **Index.** With a `Store`, refs go through `store.put_artifact`; otherwise a `<id>.json` sidecar is
   written atomically. The index is last-writer-wins for `kind`/`mime`/`meta`. Content present without an
   index entry is returned with `kind="unknown"`.
+* **Uses** (audit F9). Equal content has one id, so equal screenshots of two seeds share one file and one index entry.
+  `get` describes the last put, as before. `uses(id)` returns every put, oldest first, with its own metadata, so no seed is
+  lost. A `Store` with `list_artifact_uses` keeps them in its own table; the sidecar keeps them under `uses`. With another
+  store, or for artifacts from before this change, only the last use is known and its `used_at` is `None`.
 * **Integrity.** By default `read_bytes` re-hashes the data and raises `ArtifactError` on mismatch.
 * **Errors.** A missing artifact raises `NotFound`; an invalid id or I/O failure raises `ArtifactError`.
 
@@ -41,6 +46,8 @@ validate_id(id) -> str
 * `gc` deletes content and sidecars, but with a `Store` index the rows remain, because the protocol has
   no delete. `gc` also removes stale `.tmp-*` files, so do not run it while writes are in flight.
 * Damage is repaired only when the same content is stored again; nothing scans the store for it.
+* The list of uses in a sidecar is safe for threads of one store object, not for several processes. `Forge` always uses the
+  database, which is safe for both.
 * No reference counting; callers decide what to `keep`.
 
 ## Tests

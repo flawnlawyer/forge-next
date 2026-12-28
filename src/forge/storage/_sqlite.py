@@ -300,10 +300,32 @@ class SQLiteStore:
 
     # ------------------------------------------------------------- artifacts
     def put_artifact(self, ref: ArtifactRef) -> None:
+        """Index ``ref`` (one row per content, the last one wins) and add it to the uses of that content."""
+        data = _dumps(ref.to_dict())
         with self._lock:
-            self._exec("INSERT OR REPLACE INTO artifacts(id, kind, mime, size, created_at, data) "
-                       "VALUES (?,?,?,?,?,?)",
-                       (ref.id, ref.kind, ref.mime, int(ref.size), float(ref.created_at), _dumps(ref.to_dict())))
+            self._exec("BEGIN IMMEDIATE")
+            try:
+                self._exec("INSERT OR REPLACE INTO artifacts(id, kind, mime, size, created_at, data) "
+                           "VALUES (?,?,?,?,?,?)",
+                           (ref.id, ref.kind, ref.mime, int(ref.size), float(ref.created_at), data))
+                self._exec("INSERT INTO artifact_uses(artifact_id, used_at, data) VALUES (?,?,?)",
+                           (ref.id, time.time(), data))
+                self._exec("COMMIT")
+            except BaseException:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+
+    def list_artifact_uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        """Every recorded use, oldest first: ``{"used_at", "kind", "mime", "meta"}``. ``used_at`` is None for the
+        one use that a database from before schema version 3 still knew about."""
+        out = []
+        for r in self._query("SELECT used_at, data FROM artifact_uses WHERE artifact_id=? ORDER BY id ASC", (artifact_id,)):
+            ref = ArtifactRef.from_dict(_loads(r["data"]))
+            out.append({"used_at": r["used_at"], "kind": ref.kind, "mime": ref.mime, "meta": ref.meta})
+        return out
 
     def get_artifact(self, artifact_id: str) -> ArtifactRef:
         rows = self._query("SELECT data FROM artifacts WHERE id=?", (artifact_id,))

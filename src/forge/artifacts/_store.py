@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, Mapping, Optional, Set
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Set
 
 from forge.contracts.errors import ArtifactError, ForgeError, NotFound
 from forge.contracts.types import ArtifactRef, now
@@ -56,6 +56,10 @@ def _json_meta(meta: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     except (TypeError, ValueError) as exc:
         raise ArtifactError("artifact meta must be JSON-serialisable") from exc
     return out
+
+
+def _use(ref: ArtifactRef, used_at: Optional[float]) -> Dict[str, Any]:
+    return {"used_at": used_at, "kind": ref.kind, "mime": ref.mime, "meta": dict(ref.meta)}
 
 
 class FileArtifactStore:
@@ -213,9 +217,25 @@ class FileArtifactStore:
                 except Exception as exc:
                     raise ArtifactError("artifact index write failed") from exc
             else:
-                payload = json.dumps(ref.to_dict(), sort_keys=True).encode("utf-8")
+                uses = self._sidecar_uses(digest) + [_use(ref, now())]
+                payload = json.dumps(dict(ref.to_dict(), uses=uses), sort_keys=True).encode("utf-8")
                 self._atomic_write(self._sidecar_path(digest), payload, hashlib.sha256(payload).hexdigest())
             return ref
+
+    def _sidecar(self, artifact_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            data = json.loads(self._sidecar_path(artifact_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and data.get("id") == artifact_id else None
+
+    def _sidecar_uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        data = self._sidecar(artifact_id)
+        if data is None:
+            return []
+        uses = data.get("uses")
+        # an older version kept only the last use
+        return list(uses) if isinstance(uses, list) else [_use(ArtifactRef.from_dict(data), None)]
 
     def _lookup(self, artifact_id: str) -> Optional[ArtifactRef]:
         if self._store is not None:
@@ -227,16 +247,10 @@ class FileArtifactStore:
                 return None
             ref.path = str(self._content_path(artifact_id))
             return ref
-        side = self._sidecar_path(artifact_id)
-        try:
-            data = json.loads(side.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(data, dict):
+        data = self._sidecar(artifact_id)
+        if data is None:
             return None
         ref = ArtifactRef.from_dict(data)
-        if ref.id != artifact_id:
-            return None
         ref.path = str(self._content_path(artifact_id))
         return ref
 
@@ -250,6 +264,21 @@ class FileArtifactStore:
             ref = ArtifactRef(id=artifact_id, kind="unknown", size=content.stat().st_size,
                               path=str(content))
         return ref
+
+    def uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        """Every use of this content, oldest first: ``{"used_at", "kind", "mime", "meta"}``.
+
+        ``get`` describes only the last one. ``used_at`` is None where an index from before uses were recorded, or
+        one that cannot record them, knows only the last use. Uses in a ``Store`` outlive the content after ``gc``.
+        """
+        validate_id(artifact_id)
+        if self._store is None:
+            found = self._sidecar_uses(artifact_id)
+        elif hasattr(self._store, "list_artifact_uses"):
+            found = self._store.list_artifact_uses(artifact_id)
+        else:
+            found = []
+        return found or [_use(self.get(artifact_id), None)]
 
     def read_bytes(self, artifact_id: str, *, verify: bool = True) -> bytes:
         content = self._content_path(artifact_id)

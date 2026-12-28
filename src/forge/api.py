@@ -877,6 +877,13 @@ class Forge:
             raise NotFound("artifact store unavailable")
         return self.artifacts.get(artifact_id)
 
+    def artifact_uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        """Every recorded use of an artifact, oldest first; ``artifact()`` describes only the last one."""
+        ref = self.artifact(artifact_id)
+        if hasattr(self.artifacts, "uses"):
+            return self.artifacts.uses(artifact_id)
+        return [{"used_at": None, "kind": ref.kind, "mime": ref.mime, "meta": dict(ref.meta)}]
+
     def artifact_bytes(self, artifact_id: str) -> bytes:
         self.artifact(artifact_id)
         return self.artifacts.read_bytes(artifact_id)
