@@ -2,7 +2,7 @@
 import re, subprocess, sys, time, pathlib, collections
 p = pathlib.Path("src/forge/sandbox/_worker.py")
 t = p.read_text(encoding="utf-8")
-old = 'SandboxError("worker failure: %s" % _trunc(exc, 300))'
+old = 'SandboxError("worker failure: %s: %s" % (type(exc).__name__, _trunc(exc, 300)))'
 assert t.count(old) == 1
 p.write_text(t.replace(old, 'SandboxError("worker failure: TRACE " + __import__("traceback").format_exc().replace("\\n", " | ")[-1500:])'), encoding="utf-8")
 q = pathlib.Path("tests/security/test_sec_sandbox_corpus.py")
