@@ -105,7 +105,7 @@ def limits_supported() -> dict:
         procfs = _procfs.available()
         notes.append("cpu_time: RLIMIT_CPU per process + supervisor on the session's summed CPU")
         if procfs:
-            notes.append("memory: supervisor polls session RSS every 100 ms via /proc (can miss short "
+            notes.append("memory: supervisor sums the tree's memory every 100 ms via /proc (can miss short "
                          "spikes); RLIMIT_AS only when rlimit_as=True (breaks Chromium)")
         else:
             notes.append("memory: no /proc; enforceable only with rlimit_as=True")

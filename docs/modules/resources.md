@@ -136,25 +136,27 @@ exits 0 gets `killed_by=None` with `stats()["memory_limit_hits"] > 0`.
 `peak_memory_bytes` on Windows = `PeakJobMemoryUsed` (kernel peak of the job's **committed**
 memory, summed over its processes), not working set.
 
-### POSIX (untested on real Linux: no Linux available to this agent)
+### POSIX
 
 `start_new_session=True`; `preexec_fn` sets `RLIMIT_CPU` (soft = ceil(cpu_time_s), hard
 soft+1) and, only with `rlimit_as=True`, `RLIMIT_AS = memory_bytes` (Chromium reserves huge
 virtual ranges and breaks under RLIMIT_AS, so it is off by default). The supervisor reads the
 main process `/proc/<pid>/stat` every 20 ms and scans `/proc/*/stat` for the session every
-100 ms, summing RSS and CPU (incl. reaped children via cutime/cstime); `killpg(SIGKILL)` on
-violation. Peak memory = max(VmHWM of the main child, polled session RSS).
+100 ms, with all descendants in other sessions (Playwright starts Chromium in one), summing memory
+and CPU (incl. reaped children via cutime/cstime); on violation it kills the group and those descendants.
+Memory is `RssAnon + RssShmem`: file-backed pages are shared by many processes and would be counted once for each.
+Peak memory = max(VmHWM of the main child, polled sum).
 
 ### Platform guarantee table
 
 | Limit | Windows | Linux |
 |---|---|---|
-| memory | enforced by the kernel per process (commit; allocations fail at the cap) | polled session RSS every 100 ms + killpg (can miss short spikes); RLIMIT_AS only if opted in |
-| cpu_time | job-wide, supervisor at 20 ms + kernel job time backstop; measured overshoot 0–0.031 s | supervisor on session sum + RLIMIT_CPU per process (untested) |
+| memory | enforced by the kernel per process (commit; allocations fail at the cap) | polled sum over the tree every 100 ms, then kill (can miss short spikes); RLIMIT_AS only if opted in |
+| cpu_time | job-wide, supervisor at 20 ms + kernel job time backstop; measured overshoot 0–0.031 s | supervisor on session sum + RLIMIT_CPU per process |
 | cpu_rate | Job Object hard cap (holds on average, M0) | not enforced (needs cgroups) |
 | max_processes | Job active-process limit (creation fails) | not enforced (RLIMIT_NPROC is per-user) |
 | wall timeout | supervisor, whole tree | supervisor, killpg |
-| tree containment | all descendants inherit the job; no breakaway | process group/session; a descendant calling `setsid` escapes |
+| tree containment | all descendants inherit the job; no breakaway | descendants, also in other sessions; one whose parent has ended after `setsid` escapes |
 | kill on parent crash | KILL_ON_JOB_CLOSE | no (orphans survive a parent crash) |
 
 ## Measured behaviour (this machine, Windows 11, Python 3.13.7, shared with other agents)
@@ -177,8 +179,7 @@ Resolution: Windows CPU accounting advances in 15.625 ms ticks.
 
 ## Limitations / known defects
 
-* POSIX limits, the `/proc` monitor path and Linux hardware detection are untested on a real
-  Linux host (parsers are unit-tested against fake trees).
+* Linux limits are tested in CI (Ubuntu) only: CPU time, wall time, memory and the end of a tree with several sessions. Their overshoot was not measured.
 * Memory attribution on Windows is best-effort (see above).
 * Windows memory limit is per process; a tree of many processes can use N × cap. Use a job
   memory limit (`Job.set_job_memory_limit`, available in `_winapi`) if a tree-wide cap is needed

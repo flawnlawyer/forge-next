@@ -24,8 +24,8 @@ Status: **0.1.0rc2 — release candidate.** See [CHANGELOG.md](CHANGELOG.md) and
   integrated GPU; nothing requires a dedicated GPU or network access.
 - **Resource-aware by construction.** Hardware detection → derived budget → admission control for
   every job, model load and browser instance. Measured, not assumed: see `evidence/`.
-- **Generated code is treated as hostile.** It runs only in Chromium with network interception,
-  a strict CSP, timeouts, and a worker process confined by a Windows Job Object (memory cap,
+- **Generated code is treated as hostile.** It runs only in Chromium, which the operating system keeps off the network (Windows and
+  Linux; on macOS the sandbox does not start), with a strict CSP, timeouts, and on Windows a worker process confined by a Job Object (memory cap,
   job-wide CPU-time cap with ≤ 15.6 ms measured overshoot, kill-on-close for the whole tree).
 - **Honest evaluation.** Versioned benchmark suites with reference solutions validated in a real
   browser; every benchmark result records hardware, software versions, model digest, procedure,
@@ -40,6 +40,9 @@ pip install -e .                 # core
 pip install -e ".[all,dev]"      # + playwright, psutil, pillow, numpy, pytest
 python -m playwright install chromium
 ```
+
+On Linux use `playwright install --with-deps chromium`. Ubuntu 23.10 and later also need an AppArmor profile, otherwise the sandbox
+refuses to start: see [docs/modules/sandbox.md](docs/modules/sandbox.md#linux). On macOS the sandbox does not start.
 
 Local models via [Ollama](https://ollama.com). Default coding model (≈1 GB, Q4_K_M):
 

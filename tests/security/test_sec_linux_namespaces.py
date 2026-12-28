@@ -323,7 +323,9 @@ def test_every_new_process_is_contained_when_browser_processes_die(sandbox):
         watcher.join(5)
     assert {k for _, k in seen} >= {"browser", "renderer", "gpu-process", "utility", "zygote"} and len(seen) > 12
     for info, container in seen.values():
-        _netns.require_contained(info, host, container)
+        assert info["net_owners"][-1] == host["user"]
+        # first process already gone at that moment: its user namespace is still the one directly below the host's
+        _netns.require_contained(info, host, container or {"user": info["net_owners"][-2]})
 
 
 @on_linux

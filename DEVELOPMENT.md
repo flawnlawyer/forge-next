@@ -19,7 +19,10 @@ python -m playwright install chromium
 python3.13 -m venv .venv && . .venv/bin/activate
 python -m pip install -e ".[all,dev]"
 python -m playwright install --with-deps chromium
+python -I src/forge/sandbox/_netns.py --check      # no output: the sandbox can run
 ```
+
+If the check is refused, see `docs/modules/sandbox.md`, section Linux.
 
 Without installing, tests still run from a checkout: `pyproject.toml` sets `pythonpath = ["src"]`.
 On the shared dev laptop, `py -3.13` already has every optional dependency. `py -3.11` exists but
@@ -93,7 +96,8 @@ Use environment variables `FORGE_<SECTION>_<KEY>`, e.g. `FORGE_MODELS_PROVIDER=s
 - `policy`: `tools/policy_scan.py src/forge`;
 - `test`: matrix {windows-latest, ubuntu-latest} × {3.11, 3.13}. Each job installs `.[all,dev]`
   and Chromium, runs the policy scan and `pytest -m "not live"` with JUnit XML (uploaded as an
-  artifact), then runs the strict contract-edge job as information only.
+  artifact), then runs the strict contract-edge job as information only. On Linux it first checks that the sandbox refuses while
+  Ubuntu restricts user namespaces, then adds an AppArmor profile for its Python, so the browser and isolation tests really run.
 
 It uses no secrets. **It does not run until the owner pushes the repository to GitHub.**
 

@@ -1,0 +1,230 @@
+{
+ "system": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+ "distribution": "Ubuntu 26.04.1 LTS",
+ "machine": "x86_64",
+ "python": "3.13.18",
+ "mechanism": "linux-namespaces",
+ "problem": "",
+ "chromium_without_container": [
+  {
+   "type": "browser",
+   "own_user_namespace": false,
+   "own_network": false,
+   "capabilities": 0,
+   "seccomp_filters": 0
+  },
+  {
+   "type": "gpu-process",
+   "own_user_namespace": false,
+   "own_network": false,
+   "capabilities": 0,
+   "seccomp_filters": 0
+  },
+  {
+   "type": "renderer",
+   "own_user_namespace": true,
+   "own_network": true,
+   "capabilities": 0,
+   "seccomp_filters": 1
+  },
+  {
+   "type": "utility",
+   "own_user_namespace": false,
+   "own_network": false,
+   "capabilities": 0,
+   "seccomp_filters": 0
+  },
+  {
+   "type": "zygote",
+   "own_user_namespace": false,
+   "own_network": false,
+   "capabilities": 0,
+   "seccomp_filters": 0
+  },
+  {
+   "type": "zygote",
+   "own_user_namespace": true,
+   "own_network": true,
+   "capabilities": 0,
+   "seccomp_filters": 0
+  },
+  {
+   "type": "zygote",
+   "own_user_namespace": true,
+   "own_network": true,
+   "capabilities": 2097152,
+   "seccomp_filters": 0
+  }
+ ],
+ "chromium": "161.0.8219.4",
+ "cold_start_s": [
+  0.887,
+  0.768,
+  0.755,
+  0.772,
+  0.769,
+  0.763
+ ],
+ "note": "namespace number 0 of each kind is the host's",
+ "processes": [
+  {
+   "net": "net-1",
+   "user": "user-1",
+   "pid": "pid-1",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "(first process)"
+  },
+  {
+   "net": "net-1",
+   "user": "user-1",
+   "pid": "pid-1",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "browser"
+  },
+  {
+   "net": "net-1",
+   "user": "user-1",
+   "pid": "pid-1",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  },
+  {
+   "net": "net-2",
+   "user": "user-2",
+   "pid": "pid-2",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-3",
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  },
+  {
+   "net": "net-2",
+   "user": "user-2",
+   "pid": "pid-2",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-3",
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  },
+  {
+   "net": "net-1",
+   "user": "user-1",
+   "pid": "pid-1",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "gpu-process"
+  },
+  {
+   "net": "net-1",
+   "user": "user-1",
+   "pid": "pid-1",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "utility"
+  },
+  {
+   "net": "net-2",
+   "user": "user-2",
+   "pid": "pid-3",
+   "mnt": "mnt-1",
+   "net_owners": [
+    "user-3",
+    "user-1",
+    "user-0"
+   ],
+   "ways_out": 0,
+   "capabilities": 0,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 2,
+   "type": "renderer"
+  }
+ ],
+ "outside": [
+  "node-MainThread",
+  "python",
+  "python"
+ ],
+ "warm_request_s": [
+  0.1127,
+  0.099,
+  0.0986,
+  0.1142,
+  0.0971,
+  0.0988,
+  0.0976,
+  0.0985,
+  0.0992,
+  0.1014,
+  0.0946,
+  0.1005,
+  0.0972,
+  0.0983,
+  0.1003,
+  0.0991,
+  0.0994,
+  0.095,
+  0.0998,
+  0.114
+ ],
+ "peak_rss_sum_bytes": 210763776
+}

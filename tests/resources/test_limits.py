@@ -113,6 +113,21 @@ def test_posix_real_cpu_and_wall_limits():
     assert r.killed_by == "wall_timeout" and r.wall_s < 3
 
 
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
+def test_linux_child_in_another_session_is_counted_and_killed():
+    """Regression: Playwright starts Chromium like this, so its memory was not counted and the kill did not reach it."""
+    child = "import time; b = bytearray(200 << 20); time.sleep(30)"
+    parent = ("import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', %r], start_new_session=True);"
+              "print(p.pid, flush=True); time.sleep(30)" % child)
+    r = default_limiter().run([PY, "-c", parent], ProcessLimits(memory_bytes=128 * MiB, wall_timeout_s=10))
+    pid = int(r.stdout.split()[0])
+    until = time.monotonic() + 3
+    while limmod._procfs.proc_stat(pid) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert (r.killed_by, limmod._procfs.proc_stat(pid)) == ("memory", None)
+
+
 # ------------------------------------------------------- Windows (real)
 @windows_only
 def test_memory_cap_stops_256mb_child_at_128mb(ram_floor):

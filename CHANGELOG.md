@@ -4,6 +4,16 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+### Added
+- **Sandbox on Linux.** Chromium runs in namespaces without a network, with its native sandbox on. Both are checked in the kernel at start and
+  after each request, and without them the sandbox stays unavailable. Ubuntu 23.10 and later need an AppArmor profile. macOS stays refused, because
+  Chromium's native sandbox cannot start inside another one there. See ADR 0004.
+
+### Fixed
+- **Linux process limits missed Chromium.** Playwright starts it in a session of its own, so its memory and CPU time were not counted and the kill did not
+  reach it. The supervisor now follows descendants. It counts private and shared memory instead of RSS, which counts shared program files once per process.
+  A worker stopped for its memory is reported as `resource_exhausted`.
+
 ### Changed
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.

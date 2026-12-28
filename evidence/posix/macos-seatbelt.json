@@ -1,0 +1,82 @@
+{
+ "system": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+ "macos": "26.7.3",
+ "machine": "arm64",
+ "python": "3.13.17",
+ "chromium": "161.0.8219.4 (revision 1260)",
+ "program": "chrome-headless-shell",
+ "cases": {
+  "curl, open (control)": {
+   "exit": 0,
+   "connections": 1,
+   "script_ran": false,
+   "stderr": []
+  },
+  "curl, network denied": {
+   "exit": 7,
+   "connections": 0,
+   "script_ran": false,
+   "stderr": []
+  },
+  "sandbox-exec inside sandbox-exec": {
+   "exit": 71,
+   "connections": 0,
+   "script_ran": false,
+   "stderr": [
+    "sandbox-exec: sandbox_apply: Operation not permitted"
+   ]
+  },
+  "same, re-initialisation allowed": {
+   "exit": 65,
+   "connections": 0,
+   "script_ran": false,
+   "stderr": [
+    "sandbox-exec: unbound variable: forbidden-sandbox-reinit at <input string>, line 1, column 49",
+    "\tforbidden-sandbox-reinit"
+   ]
+  },
+  "chromium, open, native sandbox on (control)": {
+   "exit": 0,
+   "connections": 0,
+   "script_ran": true,
+   "stderr": []
+  },
+  "chromium, network denied, native sandbox on": {
+   "exit": -5,
+   "connections": 0,
+   "script_ran": false,
+   "stderr": [
+    "sandbox initialization failed: Operation not permitted",
+    "sandbox initialization failed: Operation not permitted",
+    "sandbox initialization failed: Operation not permitted",
+    "[1228/101539.428841:FATAL:content/browser/gpu/gpu_data_manager_impl_private.cc:399] GPU process isn't usable. Goodbye."
+   ]
+  },
+  "chromium, network denied, re-initialisation allowed, native sandbox on": {
+   "exit": 65,
+   "connections": 0,
+   "script_ran": false,
+   "stderr": [
+    "sandbox-exec: unbound variable: forbidden-sandbox-reinit at <input string>, line 1, column 49",
+    "\tforbidden-sandbox-reinit"
+   ]
+  },
+  "chromium, only 'allow default', native sandbox on": {
+   "exit": -5,
+   "connections": 0,
+   "script_ran": false,
+   "stderr": [
+    "sandbox initialization failed: Operation not permitted",
+    "sandbox initialization failed: Operation not permitted",
+    "sandbox initialization failed: Operation not permitted",
+    "[1228/101539.785306:FATAL:content/browser/gpu/gpu_data_manager_impl_private.cc:399] GPU process isn't usable. Goodbye."
+   ]
+  },
+  "chromium, network denied, native sandbox OFF (diagnostic)": {
+   "exit": 0,
+   "connections": 0,
+   "script_ran": true,
+   "stderr": []
+  }
+ }
+}

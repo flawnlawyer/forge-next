@@ -37,7 +37,7 @@ candidates. Every step runs under an explicit resource budget on a CPU-only mach
    1 loaded model, keep ≥1 GiB free.
 3. **Untrusted code stays in the browser sandbox**, inside a separate worker process placed in a
    Windows Job Object (memory cap + job-wide CPU-time cap + supervisor poll + wall timeout) or
-   POSIX rlimits + supervisor. Network is blocked by request interception.
+   POSIX rlimits + supervisor. The operating system keeps the browser off the network (ADR 0003, 0004); request interception only reports.
 4. **Every stage is observable** (events), **testable** (protocol fakes), and **recoverable**
    (checkpoints in SQLite; `INTERRUPTED` jobs are resumed or retried on start).
 5. **Minimal core.** Stdlib only; optional extras `browser`, `telemetry`, `vision`.

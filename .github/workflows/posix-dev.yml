@@ -16,8 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: "3.13"}
-          - {os: ubuntu-22.04, python: "3.11"}
           - {os: ubuntu-24.04-arm, python: "3.13"}
     env:
       PYTHONPATH: src
@@ -53,33 +51,15 @@ jobs:
         run: |
           python -I src/forge/sandbox/_netns.py --check || { echo "falling back to the sysctl"; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; }
           python -I src/forge/sandbox/_netns.py --check
-      - run: python evidence/posix/scripts/process_state.py state.json
+      - name: The new limits test on the old supervisor (must fail)
         if: always()
-      - run: python evidence/f1/scripts/vector_matrix.py src vectors.json 0/1
-        if: always()
+        run: |
+          git fetch -q origin main
+          git checkout -q FETCH_HEAD -- src/forge/resources
+          python -m pytest tests/resources -q -k "another_session or follows_descendants" || true
+          git checkout -q HEAD -- src/forge/resources
+          python -m pytest tests/resources -q -k "another_session or follows_descendants"
       - run: python -m pytest tests/security/test_sec_linux_namespaces.py tests/security/test_sec_network_isolation.py -q -s --durations=10
         if: always()
       - run: python -m pytest tests/sandbox tests/integration tests/resources tests/security/test_sec_sandbox_corpus.py -q -m "not live" --durations=10
         if: always()
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: posix-${{ matrix.os }}
-          path: |
-            state.json
-            vectors.json
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: python -m pip install -q playwright && python -m playwright install chromium 2>&1 | tail -2
-      - run: python evidence/posix/scripts/macos_seatbelt.py macos.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: posix-macos
-          path: macos.json
