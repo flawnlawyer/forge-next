@@ -5,6 +5,44 @@ scores it, all on the user's own machine. **Every byte the model produces is tre
 This document gives the threat model, the defences at each layer, what FORGE does **not**
 guarantee, and how to report a problem.
 
+## Security notice: network isolation in 0.1.0rc1
+
+*28 December 2026. Severity: critical (our own rating). No CVE has been assigned.*
+
+**Problem.** FORGE 0.1.0rc1 says that generated code runs with the network blocked. That is not true. JavaScript in the
+sandbox can open network connections, and FORGE does not report them. The run can still finish as successful, with an
+empty `blocked_requests` list.
+
+**Affected.** The tag `v0.1.0rc1` and every version before 0.1.0rc2. We confirmed the problem on Windows with the bundled
+headless Chromium. We did not test the release on Linux or macOS, or with Edge or Chrome. Treat them as affected.
+
+**What we measured.** We tried 37 ways for a page to make a connection. On `v0.1.0rc1`, 6 of them reached a test server on
+the same computer: two through speculative page loading and four through WebRTC. We did not test this release against other
+computers. Assume that generated code could contact services on your computer, your local network or the internet.
+
+**Cause.** FORGE relied on browser-level blocking. Chromium starts these connections itself, so that blocking never saw them.
+
+**Fix.** On Windows, 0.1.0rc2 (merge `dc96ce5`) runs Chromium in a container to which Windows gives no network access. If
+FORGE cannot set up or confirm this, it refuses to run the code. In the same test, 0 of 37 attempts connected. This was
+tested on one Windows 11 computer.
+
+**What to do**
+
+- **Windows:** stop using `v0.1.0rc1` and update to 0.1.0rc2. Edge, Chrome and visible-window mode no longer work there;
+  use the bundled headless Chromium.
+- **Linux and macOS:** there is no fix yet. The sandbox does not start in 0.1.0rc2. Do not go back to `v0.1.0rc1` to get
+  around this.
+- **If you must run the old release:** use a virtual machine with no network access and no sensitive data.
+
+**If you already used it.** An empty `blocked_requests` list does not show that no connection was made. We do not know
+whether any generated program used this problem. Our published benchmark files do not include the generated programs, so
+they cannot answer that.
+
+**Paper.** Version 1 repeats the incorrect claim. Version 2 corrects it.
+
+Technical details: [F1_NETWORK_AUDIT.md](F1_NETWORK_AUDIT.md). Raw results:
+[vectors-v0.1.0rc1.json](evidence/f1/vectors-v0.1.0rc1.json).
+
 ## 1. Assets
 
 - The user's machine: files, other processes, CPU and memory (it is a 16 GB laptop, not a server).

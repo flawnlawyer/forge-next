@@ -11,8 +11,12 @@ prompt → local model (Ollama) → code extraction → sandboxed Chromium (Job 
        → screenshot artifact → evaluation → reward → optimisation (best-of-N / refine / bandit)
 ```
 
-Status: **0.1.0rc1 — release candidate.** See [CHANGELOG.md](CHANGELOG.md) and
+Status: **0.1.0rc2 — release candidate.** See [CHANGELOG.md](CHANGELOG.md) and
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) for what is verified.
+
+> **Security notice: 0.1.0rc1 is affected.** Generated code can open network connections in the release tagged
+> `v0.1.0rc1`. Do not use it to run code from a model. See
+> [SECURITY.md](SECURITY.md#security-notice-network-isolation-in-010rc1).
 
 ## Why
 

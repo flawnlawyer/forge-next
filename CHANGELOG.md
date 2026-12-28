@@ -2,49 +2,16 @@
 
 All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions follow SemVer.
 
-## [Unreleased] — 0.1.0rc1
+## [Unreleased] — 0.1.0rc2
 
-### Added
-- **Contracts** (`forge.contracts`, v1.4): shared types with validated JSON round-trip, protocols,
-  error hierarchy with stable codes, plugin registry with entry points, configuration schema.
-- **Resources** (`forge.resources`): hardware detection and tiering, system monitor with kernel
-  peak memory, telemetry sampler, budget derivation, admission governor (concurrency, browser,
-  model, memory, pressure, battery), Windows Job Object process limits with suspended start,
-  job-wide CPU time + 20 ms supervisor, per-process and whole-tree memory caps, CPU-rate cap,
-  active-process limit; POSIX rlimit + supervisor backend; `limits_selftest`.
-- **Runtime & storage** (`forge.runtime`, `forge.storage`): SQLite store (WAL, migrations,
-  retention), job runtime with priorities, DAG dependencies, admission, cooperative cancel and
-  timeouts, retries, checkpoints, crash recovery, per-home runtime lock with client mode and
-  cross-process job pickup.
-- **Config** (`forge.config`): TOML < env < overrides, validation, redaction, explicit budget keys.
-- **Models** (`forge.models`): stdlib Ollama provider (streaming, timings, error mapping,
-  loopback-only by default, credential redaction), deterministic scripted provider, CPU model
-  catalog, memory estimate, model selection, model manager with LRU unload and admission,
-  inference measurement helper, optional vision helper.
-- **Sandbox & artifacts** (`forge.sandbox`, `forge.artifacts`): Playwright worker process under
-  Job Object limits; per-request fresh context; network interception, strict CSP, hardened
-  `window.__forge` helpers, deterministic randomness/time, dialog and console caps, host-side
-  deadline with worker restart; SHA-256 content-addressed artifact store; fake sandbox.
-- **Pipeline** (`forge.pipeline`): prompt variants, robust code extraction, observable
-  prompt → generate → extract → sandbox → evaluate → reward stages with admission and cancel.
-- **Evaluation** (`forge.evaluation`): pure-Python PNG codec and image metrics, default
-  evaluator (executed, checks, visual, safety, efficiency), weighted/gated rewards, versioned
-  `smoke` (5) and `canvas-basic` (24) suites with browser-validated reference solutions,
-  statistics (bootstrap CI, pass@k, paired bootstrap, sign test), experiment tracking and a
-  benchmark runner recording hardware, software, model, dataset hash, procedure and raw rows.
-- **Optimisation** (`forge.optimize`): single, best-of-N, iterative refinement with feedback,
-  UCB1/Thompson prompt bandit with persistent state, GRPO group advantages and dataset export;
-  GRPO feasibility study (`docs/research/GRPO_FEASIBILITY.md`).
-- **Interfaces**: `forge.api.Forge` / `open_forge`, `forge` CLI (doctor, run, submit, jobs,
-  events, runs, models, bench, experiments, config, worker, dashboard), local offline dashboard
-  (token + Origin + Host checks, strict artifact ids, CSP nonce).
-- **QA**: AST policy scanner, integration/security/regression suites (25-sample malicious JS
-  corpus), GitHub Actions CI definition (Windows/Ubuntu × 3.11/3.13), acceptance matrix,
-  SECURITY/CONTRIBUTING/DEVELOPMENT guides, contract review.
-- Evidence: M0 (carried forward), Job Object limits self-test, qwen2.5-coder:1.5b CPU inference,
-  sandbox latency.
+### Security
+- **`v0.1.0rc1` does not block all network access by generated code.** See the notice in `SECURITY.md`.
 
-### Changed after 0.1.0rc1
+### Changed
+- **Sandbox: network isolation enforced by Windows.** All Chromium processes run in an AppContainer without network access;
+  if that cannot be set up or verified, the sandbox is unavailable. Behaviour change: Edge, Chrome, headed mode, Linux and
+  macOS no longer run the sandbox. See `F1_NETWORK_AUDIT.md` and ADR 0003.
+- **Sandbox: a blocked WebSocket no longer hangs the request** until the host timeout.
 - **Sandbox: page scripts can no longer redefine what checks call.** Checks ran in the page's world, where
   `Math.abs = () => 0` made a wrong drawing pass with reward 1.0. They now run in an isolated world, on one
   copy of the canvas, and fail if the canvas or document is replaced.
@@ -98,6 +65,48 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   `docs/reviews/paper-statistics-correction.md`.
 - **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
   Published result files are unchanged.
+
+## [0.1.0rc1] — 2026-12-17
+
+### Added
+- **Contracts** (`forge.contracts`, v1.4): shared types with validated JSON round-trip, protocols,
+  error hierarchy with stable codes, plugin registry with entry points, configuration schema.
+- **Resources** (`forge.resources`): hardware detection and tiering, system monitor with kernel
+  peak memory, telemetry sampler, budget derivation, admission governor (concurrency, browser,
+  model, memory, pressure, battery), Windows Job Object process limits with suspended start,
+  job-wide CPU time + 20 ms supervisor, per-process and whole-tree memory caps, CPU-rate cap,
+  active-process limit; POSIX rlimit + supervisor backend; `limits_selftest`.
+- **Runtime & storage** (`forge.runtime`, `forge.storage`): SQLite store (WAL, migrations,
+  retention), job runtime with priorities, DAG dependencies, admission, cooperative cancel and
+  timeouts, retries, checkpoints, crash recovery, per-home runtime lock with client mode and
+  cross-process job pickup.
+- **Config** (`forge.config`): TOML < env < overrides, validation, redaction, explicit budget keys.
+- **Models** (`forge.models`): stdlib Ollama provider (streaming, timings, error mapping,
+  loopback-only by default, credential redaction), deterministic scripted provider, CPU model
+  catalog, memory estimate, model selection, model manager with LRU unload and admission,
+  inference measurement helper, optional vision helper.
+- **Sandbox & artifacts** (`forge.sandbox`, `forge.artifacts`): Playwright worker process under
+  Job Object limits; per-request fresh context; network interception, strict CSP, hardened
+  `window.__forge` helpers, deterministic randomness/time, dialog and console caps, host-side
+  deadline with worker restart; SHA-256 content-addressed artifact store; fake sandbox.
+- **Pipeline** (`forge.pipeline`): prompt variants, robust code extraction, observable
+  prompt → generate → extract → sandbox → evaluate → reward stages with admission and cancel.
+- **Evaluation** (`forge.evaluation`): pure-Python PNG codec and image metrics, default
+  evaluator (executed, checks, visual, safety, efficiency), weighted/gated rewards, versioned
+  `smoke` (5) and `canvas-basic` (24) suites with browser-validated reference solutions,
+  statistics (bootstrap CI, pass@k, paired bootstrap, sign test), experiment tracking and a
+  benchmark runner recording hardware, software, model, dataset hash, procedure and raw rows.
+- **Optimisation** (`forge.optimize`): single, best-of-N, iterative refinement with feedback,
+  UCB1/Thompson prompt bandit with persistent state, GRPO group advantages and dataset export;
+  GRPO feasibility study (`docs/research/GRPO_FEASIBILITY.md`).
+- **Interfaces**: `forge.api.Forge` / `open_forge`, `forge` CLI (doctor, run, submit, jobs,
+  events, runs, models, bench, experiments, config, worker, dashboard), local offline dashboard
+  (token + Origin + Host checks, strict artifact ids, CSP nonce).
+- **QA**: AST policy scanner, integration/security/regression suites (25-sample malicious JS
+  corpus), GitHub Actions CI definition (Windows/Ubuntu × 3.11/3.13), acceptance matrix,
+  SECURITY/CONTRIBUTING/DEVELOPMENT guides, contract review.
+- Evidence: M0 (carried forward), Job Object limits self-test, qwen2.5-coder:1.5b CPU inference,
+  sandbox latency.
 
 ### Fixed during integration
 - E15: default `run_task` failed (`budget=None` rejected by single-shot optimizer).

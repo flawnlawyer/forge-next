@@ -2,9 +2,8 @@ cff-version: 1.2.0
 message: "If you use FORGE, please cite the software and the accompanying paper."
 title: "FORGE: Framework for Optimized Resource-Constrained Generative Execution"
 type: software
-version: 0.1.0rc1
+version: 0.1.0rc2
 license: MIT
-date-released: 2026-12-17
 authors:
   - family-names: Ojha
     given-names: Ayush
