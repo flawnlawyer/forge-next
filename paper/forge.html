@@ -41,8 +41,8 @@
 <h1>FORGE: Resource-Constrained Generative Execution of Model-Written Code on CPU-Only Hardware</h1>
 <p class="authors">Ayush Ojha (flawnlawyer) &nbsp;·&nbsp; Mamata Ghimire</p>
 <p class="affil">Independent Researchers</p>
-<p class="affil"><b>Version 2, 27 December 2026.</b> Corrects version 1 of 17 December 2026: the statistical inference about
-strategies is withdrawn. Measured results are unchanged. See “Changes in this version” at the end.</p>
+<p class="affil"><b>Version 2, 28 December 2026.</b> Corrects version 1 of 17 December 2026: the statistical inference about
+strategies is withdrawn, and the claims about network isolation are corrected. The benchmark results are unchanged. See “Changes in this version” at the end.</p>
 
 <div class="abstract">
 <b>ABSTRACT</b>
@@ -136,8 +136,8 @@ FORGE applies the same principle to execution limits (§6).</p>
 nothing requires a GPU or network access; a deterministic scripted provider lets the whole system
 run, and be tested, without any model. (ii) <i>Admission before execution</i>: every job, model call
 and browser instance declares its expected resources and is admitted, deferred or refused.
-(iii) <i>Generated code is hostile</i>: it never reaches a Python <code>eval</code>, a shell or the
-host network. (iv) <i>Every stage is observable and recoverable</i>. (v) <i>Minimal core</i>: the
+(iii) <i>Generated code is hostile</i>: it must never reach a Python <code>eval</code>, a shell or the
+host network. The release described here did not fully meet the last of these goals (§5.2). (iv) <i>Every stage is observable and recoverable</i>. (v) <i>Minimal core</i>: the
 core imports only the Python standard library; Playwright, psutil, Pillow and NumPy are optional
 extras that degrade into explicit "unavailable" errors.</p>
 <p>FORGE is organised as eleven modules around a contracts package that defines every shared type,
@@ -189,9 +189,9 @@ cancellation event.</li>
 <li><b>Fresh context per request.</b> Each candidate gets a new browser context and page, offline,
 with downloads, service workers and permissions disabled. We found that reusing a page let
 top-level declarations from one candidate leak into the next.</li>
-<li><b>Network interception.</b> Every request other than the harness page is aborted and
-recorded, including fetch, XHR, WebSocket, EventSource, beacons, images, stylesheets, scripts,
-iframes, form submissions and navigations.</li>
+<li><b>Network interception.</b> Requests that pass through the browser's request interception are aborted and
+recorded: fetch, XHR, WebSocket, EventSource, beacons, images, stylesheets, scripts,
+iframes, form submissions and navigations. Speculative loading and WebRTC do not pass through it (§5.2).</li>
 <li><b>Harness page.</b> A strict content security policy, a seeded random-number generator,
 optional frozen time, stubs for network APIs, dialog suppression and capped console capture. The
 measurement helpers that checks rely on are defined non-writable and non-configurable, so code
@@ -300,6 +300,10 @@ with the measurement helpers, <code>&lt;/script&gt;</code> injection, dialog flo
 attempts, microtask starvation and a canvas resized to 16384 × 16384 pixels. Infinite loops were stopped within the timeout plus three seconds, and after every
 hostile sample the next request ran normally. A two-process memory test confirmed that the
 whole-tree cap stops a process tree that each per-process cap alone would allow.</p>
+<p>These seventeen vectors were not sufficient. A later test of the same release with 37 vectors found six that
+connected to a local listener: speculative prefetch and prerender, and four forms of WebRTC over TCP or TLS from
+frames created by the page. None was recorded, and all six runs passed their check. The cause was that isolation
+relied on interception, page policy and replaced page functions, with no boundary enforced by the operating system.</p>
 
 <h3>5.3&nbsp;&nbsp;Cost of the platform</h3>
 <table>
@@ -413,12 +417,13 @@ thing can still corrupt measurements if the layer above it misreads its signal.<
 invariants embedded in the architecture over filters applied afterwards; its second phase reports
 that keyword-level risk scoring is bypassed by legitimate-context framing, and that structural
 pattern matching reduced the adversarial bypass rate from 24% to 2%. FORGE meets the same pattern in execution. Asking
-generated code not to use the network is a filter; removing the network from the browser context
-is an invariant. Asking code to stop after a second of CPU is a filter; a job-wide limit set before
+generated code not to use the network is a filter. We described removing the network from the
+browser context as an invariant, but it was a filter too: it covered only the paths we had thought of (§5.2). An invariant
+needs a boundary outside the browser, such as an operating-system container without network rights. Asking code to stop after a second of CPU is a filter; a job-wide limit set before
 the process runs its first instruction is an invariant. Where FORGE still relies on the code's
 cooperation (checks evaluated in the page's own JavaScript realm), we say so and add a host-side
 measurement the code cannot touch, although that measurement covers colours and coverage, not positions (§7).</p>
-<p><b>What the numbers do and do not show.</b> They show that a complete, isolated
+<p><b>What the numbers do and do not show.</b> They show that a complete
 generate-execute-score loop runs in seconds per task on a CPU-only laptop, that a 1.5B model passes
 most simple canvas tasks some of the time, and that, given an oracle, later candidates or feedback
 recovered two of the seven tasks that the first candidate failed. They do not show how much either strategy helps, that it helps
@@ -451,6 +456,10 @@ polling and are weaker than on Windows.</li>
 <li>Cancellation and job timeouts are cooperative inside the runtime; hard stops exist only at the
 process boundary of the sandbox.</li>
 <li>Load during measurements was not controlled (§5.1); timings are indicative only.</li>
+<li><i>Network isolation.</i> In the release described here, generated code could open network connections without
+being recorded (§5.2). The stored results do not contain the generated programs, so we cannot check whether any
+benchmark program did so. A later version runs the browser in a Windows AppContainer without network rights; none of
+the 37 vectors connected there. It was tested on one computer, and not against browser exploits.</li>
 <li>Chromium sandbox escapes and timing side channels are outside the threat model.</li>
 <li>Known open defects are listed with the release: a sandbox memory-cap hit is reported as a generic
 failure rather than resource exhaustion, and a request can overrun its timeout by up to about
@@ -480,7 +489,7 @@ https://github.com/flawnlawyer/forge.</p>
 <thead><tr><th>Version</th><th>Date</th><th>Content</th></tr></thead>
 <tbody>
 <tr><td>1</td><td>17 December 2026</td><td>First version, release tag <code>v0.1.0rc1</code>.</td></tr>
-<tr><td>2</td><td>27 December 2026</td><td>Correction. No measurement was added, removed or changed.</td></tr>
+<tr><td>2</td><td>28 December 2026</td><td>Correction. Benchmark results are unchanged; one later security test is reported (§5.2).</td></tr>
 </tbody>
 </table>
 <ul>
@@ -494,6 +503,9 @@ seven (§6). It called repetitions “outcome-stable”; 13 of 24 tasks changed 
 <li>Removed: the statement that with an oracle “sampling more is the main effect”, which this experiment cannot show (§5.4).</li>
 <li>Added to the limitations: selection is not isolated, the checks could be forged, and replications of a Thompson-sampling bandit
 are not independent (§7).</li>
+<li>Corrected: version 1 said that generated code never reaches the host network, that every request is aborted and
+recorded, and that removing the network from the browser context is an invariant. All three were wrong for this
+release (§3.1, §3.4, §5.2, §6, §7).</li>
 <li>Added: a proposed four-arm experiment, which has not been conducted (§5.4).</li>
 </ul>
 

@@ -184,9 +184,9 @@ Edge, Chrome or an attacker with a browser exploit.
 
 - **Benchmarks:** not recalculated. The committed result files do not contain the generated programs, so whether any of them
   used the network cannot be checked from those files.
-- **Paper (not edited):** the count of seventeen blocked vectors stands for those vectors. Three statements were wrong for the
-  version described: that generated code never reaches the host network (§3.1), that every request is aborted and recorded, and that
-  removing the network from the browser context is an invariant. Version 2 needs a correction before publication.
+- **Paper:** the count of seventeen blocked vectors stands for those vectors. Three statements were wrong for the version described
+  (`v0.1.0rc1`, on which the same six vectors escaped: `vectors-v0.1.0rc1.json`). They were corrected in paper version 2 on 28 December 2026,
+  with the owner's approval; version 1 is unchanged.
 
 ## 12. Files
 

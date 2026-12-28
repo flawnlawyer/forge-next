@@ -1,6 +1,7 @@
 """The facts docs/research/COMPARING_STRATEGIES.md and the paper correction draft rely on. No model, no browser."""
 import glob
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -190,9 +191,20 @@ def test_paper_version_2_keeps_the_measurements_and_withdraws_the_inference():
         assert measured in old and measured in new, measured
     for inference in ("0.097 to 0.306", "0.069 to 0.306", "gives p = 0.0034", "(paired sign test p = 0.003)"):
         assert inference in old and inference not in new, inference
-    for said in ("Version 2, 27 December 2026", "We withdraw them", "have not run it", "Thompson-sampling bandit therefore share", "two of the seven"):
+    for said in ("Version 2, 28 December 2026", "We withdraw them", "have not run it", "Thompson-sampling bandit therefore share", "two of the seven"):
         assert said in new, said
     assert "It has not been run" in " ".join(GUIDE.split())
+
+
+def test_paper_version_2_corrects_the_network_claims():
+    old, new = (" ".join(text_of(p).split()) for p in ("paper/versions/v1/forge.html", "paper/forge.html"))
+    for wrong in ("it never reaches a Python eval, a shell or the host network", "Every request other than the harness page is aborted",
+                  "removing the network from the browser context is an invariant. Asking"):
+        assert wrong in old and wrong not in new, wrong
+    vectors = json.loads((ROOT / "evidence/f1/vectors-v0.1.0rc1.json").read_text(encoding="utf-8"))
+    escaped = [v for v in vectors.values() if v["hits"]]
+    assert len(vectors) == 37 and len(escaped) == 6 and not any(v["blocked"] for v in escaped) and all(v["check"] == [True] for v in escaped)
+    assert "with 37 vectors found six that connected to a local listener" in new
 
 
 def test_paper_version_1_is_unchanged():
