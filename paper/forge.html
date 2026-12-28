@@ -506,18 +506,15 @@ are not independent (§7).</li>
 <li>Corrected: version 1 said that generated code never reaches the host network, that every request is aborted and
 recorded, and that removing the network from the browser context is an invariant. All three were wrong for this
 release (§3.1, §3.4, §5.2, §6, §7).</li>
+<li>Changed: the acknowledgments state the lead author's contribution, and the AI-assistance disclosure is shorter than in version 1.</li>
 <li>Added: a proposed four-arm experiment, which has not been conducted (§5.4).</li>
 </ul>
 
 <h2>Acknowledgments</h2>
-<p>AI assistance: the FORGE implementation was written largely with Claude Code (Anthropic), run as
-several coding agents working on separate modules under a coordinating agent, and the first draft of
-this paper was produced with the same tool. An independent AI review of the draft, which checked
-every number against the raw data, prompted changes before version 1. The correction in version 2 follows a
-later review of the evaluator and its statistics, also done with Claude Code. The authors set the goals and
-constraints, approved the design decisions and every installation or download, chose what to
-measure, and are responsible for all claims; every number in the paper is traceable to a committed
-file produced by the code.</p>
+<p><b>Contributions.</b> Ayush Ojha led the project, directed its architecture and implementation, and made the final
+design decisions.</p>
+<p><b>AI assistance.</b> The authors used AI tools for programming, drafting and review. They set the goals, made the design
+decisions, and are responsible for all claims.</p>
 
 <h2>Appendix A&nbsp;&nbsp;Back-of-envelope: is GRPO training practical on this machine?</h2>
 <p>Nothing in this appendix was measured; it is arithmetic from stated assumptions, recorded so that a
