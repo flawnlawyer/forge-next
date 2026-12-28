@@ -7,6 +7,7 @@ The user name in paths was replaced with `<user>`, and the name server in `dns_f
 | File | Question |
 |---|---|
 | `vectors-old.json`, `vectors-new.json` | Which of 37 page vectors reach a local listener? |
+| `vectors-v0.1.0rc1.json` | The same 37 vectors on the release described in the paper (tag `v0.1.0rc1`, `3aeb3b5`): 6 connected, none reported |
 | `regression_proof.txt` | Do the new corpus tests fail on the old source? |
 | `os_boundary.json` | Does the container stop native programs? (control = same command outside) |
 | `name_resolution.json` | Does Chromium pass names to Windows? |
