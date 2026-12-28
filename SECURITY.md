@@ -30,7 +30,9 @@ below is the same for every Playwright version.
 
 **Fix.** On Windows, 0.1.0rc2 (merge `dc96ce5`) runs Chromium in a container to which Windows gives no network access. If
 FORGE cannot set up or confirm this, it refuses to run the code. In the same test, 0 of 37 attempts connected. This was
-tested on one Windows 11 computer.
+tested on one Windows 11 computer with Playwright 1.62.0 and 1.66.1. The isolation tests, with the same 37 attempts, also pass on
+GitHub's Windows Server 2025 computers with Playwright 1.66.1
+([CI run](https://github.com/flawnlawyer/forge-next/actions/runs/52266517380)).
 
 **What to do**
 
@@ -183,9 +185,9 @@ Current status of each item is in `docs/ACCEPTANCE.md`. Open findings are in `do
 
 ## 6. Reporting a vulnerability
 
-Do **not** open a public issue for a security problem. Contact the repository owner privately
-(GitHub: the owner of the `forge` repository, via a private security advisory, "Report a
-vulnerability", if enabled, or by direct message). Please include:
+Do **not** open a public issue for a security problem. Report it privately with GitHub's
+[report form for `forge-next`](https://github.com/flawnlawyer/forge-next/security/advisories/new)
+(it needs a GitHub account). Please include:
 
 1. affected version/commit and platform (Windows/Linux, Python version, Chromium version);
 2. a minimal reproduction: the generated JS, task file or HTTP request;
