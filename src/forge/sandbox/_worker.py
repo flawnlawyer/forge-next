@@ -342,12 +342,12 @@ class Worker:
             ctx.set_default_timeout(remaining_ms())
             ctx.route("**/*", on_route)
             if hasattr(ctx, "route_web_socket"):
-                def on_ws(ws) -> None:
+                def on_ws(ws) -> Any:
                     add_blocked("websocket:" + ws.url)
-                    try:
-                        ws.close()
-                    except Exception:
-                        pass
+                    # Playwright calls this on its event loop, where the blocking ws.close() would wait for itself for ever.
+                    # It awaits a coroutine that is returned. Without one the socket still connects to nothing.
+                    impl = getattr(ws, "_impl_obj", None)
+                    return impl.close(code=1008, reason="blocked by the FORGE sandbox") if impl is not None else None
                 try:
                     ctx.route_web_socket("**/*", on_ws)
                 except Exception:

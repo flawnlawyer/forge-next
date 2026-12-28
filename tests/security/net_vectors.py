@@ -59,7 +59,7 @@ VECTORS: Dict[str, str] = {
     "popup_frame": "{F}w.open('http://{T4}/o');",
     "anchor_ping": "var a=document.createElement('a');a.href='#x';a.ping='http://{T4}/ping';document.body.appendChild(a);a.click();",
 }
-# Separate: may hang the request on the unfixed WebSocket defect (S1), which is not part of F1.
+# Separate: hangs the request on versions before the fix of S1. Used by evidence/f1/scripts/websocket_hang.py.
 WEBSOCKET = "{F}new w.WebSocket('ws://{T4}/w');"
 
 
