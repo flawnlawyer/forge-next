@@ -328,6 +328,9 @@ def _pair_reasons(a: ExperimentRecord, b: ExperimentRecord, ra: Sequence[Mapping
     ha, hb = (e.hardware.to_dict() if e.hardware else {} for e in (a, b))
     if (ha.get("cpu_model"), ha.get("mem_total")) != (hb.get("cpu_model"), hb.get("mem_total")):
         add("hardware_differs", CAUTION, "experiments ran on different hardware; timing comparisons are invalid")
+    ga, gb = (_map(_map(e.summary).get("model_memory")).get("status") for e in (a, b))
+    if ga and gb and ga != gb:
+        add("gpu_use_differs", CAUTION, "GPU memory of the model was %s in A and %s in B; timing comparisons may be invalid" % (ga, gb))
     if a.id == b.id:
         add("same_experiment", UNPAIRED, "this is one experiment compared with itself")
     return out, conflicts

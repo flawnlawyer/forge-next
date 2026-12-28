@@ -79,7 +79,7 @@ class FileArtifactStore:                                   # implements Artifact
 ## forge.models (A3)
 
 ```python
-class OllamaProvider:    def __init__(self, base_url="http://127.0.0.1:11434", *, timeout_s=300.0, keep_alive_s=300.0, allow_remote=False)
+class OllamaProvider:    def __init__(self, base_url="http://127.0.0.1:11434", *, timeout_s=300.0, keep_alive_s=300.0, allow_remote=False, cpu_only=False)
 class ScriptedProvider:  def __init__(self, responses=None, *, latency_s=0.0, name="scripted")
     # responses: None (built-in demo JS generator), list[str] (cycled), or callable(GenerationRequest)->str
 class ModelManager:      def __init__(self, provider: ModelProvider, *, admission: AdmissionController | None = None,

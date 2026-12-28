@@ -79,6 +79,37 @@ def _finite(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
+def _model_memory(generator: Any, metrics: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """GPU memory of the benchmark's model right after a trial. None: not applicable, the answers were scripted."""
+    if metrics["provider"] == "scripted":
+        return None
+    provider = getattr(generator, "provider", None)
+    ask = getattr(provider, "model_memory", None)
+    if not callable(ask):
+        return None if getattr(provider, "name", None) == "scripted" else {"gpu_bytes": None, "reason": "the provider does not report it"}
+    try:
+        return plain(ask(metrics["model"] or getattr(generator, "model", "")))
+    except Exception as exc:             # a measurement beside the benchmark must not end it
+        return {"gpu_bytes": None, "reason": "model_memory() failed with %s" % type(exc).__name__}
+
+
+def _memory_summary(rows: Sequence[Mapping[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
+    """Was the model on the CPU only? ``status`` is ``zero`` only if every trial says so. Second: limitations."""
+    seen = [_map(r["metrics"]["model_memory"]) for r in rows if r["metrics"].get("model_memory") is not None]
+    known = [m["gpu_bytes"] for m in seen if isinstance(m.get("gpu_bytes"), int)]
+    used = sum(1 for v in known if v > 0)
+    missing = [str(m.get("reason", "not reported")) for m in seen if not isinstance(m.get("gpu_bytes"), int)]
+    status = "nonzero" if used else "unknown" if missing else "zero" if known else "not_applicable"
+    limits = []
+    if used:
+        limits.append("The model used GPU memory, up to %d bytes, in %d of %d trials: this is not a CPU-only run." % (max(known), used, len(seen)))
+    if missing:
+        limits.append("GPU memory of the model is unknown for %d of %d trials (%s), so CPU-only use is not shown for them."
+                      % (len(missing), len(seen), ", ".join(sorted(set(missing)))))
+    return {"status": status, "max_gpu_bytes": max(known, default=None), "trials_measured": len(known),
+            "trials_unknown": len(missing), "when": "asked once after each trial"}, limits
+
+
 def _best_candidate(run: PipelineRun) -> Optional[Candidate]:
     best = run.best
     if best is None and run.candidates:
@@ -663,6 +694,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                         "model provider is 'scripted'" not in sim_reasons:
                     sim_reasons.append("model provider is 'scripted'")
                 observed.append((metrics["model"], metrics["provider"]))
+                metrics["model_memory"] = _model_memory(generator, metrics)
                 tracker.trial(task.id, rep, metrics,
                               candidate_id=cand.id if cand is not None else None, run_id=run_id)
                 done += 1
@@ -710,7 +742,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
             "tasks_without_result": [t for t in ids if t not in have],
             "pass_rate_if_all_missing_failed_or_passed": _outcomes.pass_rate_bounds(rows, ids, repetitions)}
     summary["is_simulated"] = bool(sim_reasons)
-    final_limits: List[str] = verify_seeds()
+    summary["model_memory"], memory_limits = _memory_summary(rows)
+    final_limits: List[str] = verify_seeds() + memory_limits
     if outages:
         text = "Infrastructure failures: %d of %d trials were hit (%s) and are in no average. %s" % (
             len(outages), total, ", ".join(sorted({f["code"] for o in outages for f in o["failures"]})), OUTAGE_NOT_A_RESULT)
@@ -890,6 +923,10 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     ]
     if "replication" in exp.config:          # reports of older results stay as they are
         fields.insert(7, ("Replication", exp.config["replication"] or "none (default seeds)"))
+    if _map(s.get("model_memory")):
+        gpu = s["model_memory"]
+        fields.append(("GPU memory of the model", "%s (largest value %s bytes, %s trial(s) measured, %s unknown)" % (
+            gpu.get("status"), _f(gpu.get("max_gpu_bytes")), gpu.get("trials_measured"), gpu.get("trials_unknown"))))
     for k, v in fields:
         out.append("| %s | %s |" % (k, str(_f(v)).replace("|", "\\|")))
     out.append("")

@@ -14,6 +14,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   percentile bootstrap, which was too narrow. Below 12 tasks they carry a caution, and there is none (`null`) for a single task or if
   all tasks are equal; two tasks could give 0.5 to 0.5 before. Chosen by simulation (`evidence/f7/`). `compare_experiments` gains
   `interval_method`; its `seed` no longer has an effect. `bootstrap_seed` is no longer recorded. Published results are unchanged.
+- **Benchmarks: GPU memory of the model is recorded** (audit F6) from Ollama's `/api/ps` after each trial. A nonzero or unknown value
+  is listed as a limitation. New setting `models.cpu_only` (off by default) asks Ollama for zero GPU layers.
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
 - **Tests:** network controls no longer depend on offline mode, and end-to-end browser tests skip where the sandbox is unsupported.

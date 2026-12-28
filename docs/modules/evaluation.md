@@ -123,6 +123,8 @@ named by `config.pipeline.reward`.
   `infrastructure_failed`. The last two are left out of averages; they stay in the rows and counts. `infrastructure_error`
   decides whose fault a failure was, from the error code, the stage and `program_started` in sandbox errors. It reads the
   generator calls, not the strategy's result, so a strategy cannot hide a lost candidate. Definitions, bias warning and limits are in `BENCHMARKS.md`.
+- **CPU-only is recorded, not assumed.** After each trial the provider is asked for the model's GPU memory (optional method
+  `model_memory(model)`). `summary.model_memory.status` is `zero`, `nonzero`, `unknown` or `not_applicable` (scripted answers).
 - **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
   the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
 - **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller

@@ -226,6 +226,9 @@ gate component (default `executed`) is 0.
 - `rows`: one raw row per trial. Each row holds reward, components, passed, stage durations,
   generation tokens/s and token counts, sandbox duration, model/provider, wall time and
   error. Failed trials are kept as rows with reward 0.
+- `rows[].metrics.model_memory` and `summary.model_memory` (runs after 0.1.0rc2): GPU memory of the loaded model as Ollama reports it
+  (`/api/ps`, `size_vram`), asked once after each trial. A nonzero or unknown value is a limitation of the run. `zero` means
+  zero at those moments. The published results have no such value, so CPU-only use is inferred for them, not recorded.
 - `summary`: mean reward with CI, pass rate with CI, pass@k, per-task and per-category
   means, timing and throughput aggregates
 - `limitations`: generated automatically (small dataset, single repetition, shared machine,

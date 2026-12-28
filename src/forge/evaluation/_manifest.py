@@ -193,6 +193,9 @@ def _sampling(optimizer: Mapping[str, Any], own: Mapping[str, Any], provider: Ma
     else:
         out["temperatures"] = unknown("chosen by the optimizer at run time; see candidate_requests in each row")
         sources["temperatures"] = "optimizer"
+    fixed = provider.get("fixed_options")                 # added by the provider itself
+    for key, value in (fixed if isinstance(fixed, Mapping) else {}).items():
+        out[key], sources[key] = value, "configuration"
     # Not sent: the model file decides, else the server's built-in default, which it does not report.
     reported = (info.details or {}).get("parameters") if info is not None else None
     for key in provider.get("decided_by_server") or []:
