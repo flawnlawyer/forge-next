@@ -149,7 +149,7 @@ violation. Peak memory = max(VmHWM of the main child, polled session RSS).
 
 | Limit | Windows | Linux |
 |---|---|---|
-| memory | enforced by the kernel per process (commit; allocations fail at the cap) | polled session RSS every 100 ms + killpg (can miss short spikes); RLIMIT_AS only if opted in |
+| memory | enforced by the kernel per process (commit; allocations fail at the cap) | Linux: `RLIMIT_DATA` per process in the kernel; session total: polled RSS every 100 ms + killpg (can miss short spikes); RLIMIT_AS only if opted in |
 | cpu_time | job-wide, supervisor at 20 ms + kernel job time backstop; measured overshoot 0–0.031 s | supervisor on session sum + RLIMIT_CPU per process (untested) |
 | cpu_rate | Job Object hard cap (holds on average, M0) | not enforced (needs cgroups) |
 | max_processes | Job active-process limit (creation fails) | not enforced (RLIMIT_NPROC is per-user) |

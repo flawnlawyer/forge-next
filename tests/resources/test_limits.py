@@ -86,8 +86,11 @@ def test_posix_backend_attribution_and_preexec_logic(monkeypatch):
     """Pure logic of the POSIX backend (runs on any OS; the real POSIX path is untested here)."""
     monkeypatch.setattr(limmod._procfs, "available", lambda root=None: True)
     lim = ProcessLimits(cpu_time_s=1.0, memory_bytes=64 * MiB)
-    b = limmod._PosixBackend(lim, rlimit_as=False)
-    assert b.polls_memory and b.applied["memory_mode"] == "supervisor-rss-poll-100ms"
+    for platform, mode in (("darwin", "supervisor-rss-poll-100ms"), ("linux", "RLIMIT_DATA(per-process)+supervisor-rss-poll-100ms")):
+        with monkeypatch.context() as m:
+            m.setattr(limmod.sys, "platform", platform)
+            b = limmod._PosixBackend(lim, rlimit_as=False)
+        assert b.polls_memory and b.applied["memory_mode"] == mode
     assert b.preexec() is not None   # RLIMIT_CPU
     sigxcpu = getattr(signal, "SIGXCPU", None)
     if sigxcpu is not None:
@@ -111,6 +114,22 @@ def test_posix_real_cpu_and_wall_limits():
     assert r.killed_by == "cpu_time" and "done" not in r.stdout
     r = lim.run([PY, "-c", SLEEP_CHILD], ProcessLimits(wall_timeout_s=1.0))
     assert r.killed_by == "wall_timeout" and r.wall_s < 3
+
+
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_DATA covers mappings only on Linux")
+@pytest.mark.parametrize("size_mib", [1, 16])
+def test_linux_memory_cap_does_not_depend_on_polling(size_mib):
+    """300 MiB took under 100 ms, the time between two polls, so a child could finish above its cap."""
+    code = "b=[bytearray(%d*1024*1024) for _ in range(%d)]; print('allocated-all')" % (size_mib, 304 // size_mib)
+    for _ in range(10):
+        r = default_limiter().run([PY, "-c", code], ProcessLimits(memory_bytes=256 * MiB, wall_timeout_s=20))
+        assert "allocated-all" not in r.stdout and r.exit_code != 0
+        assert r.killed_by == "memory" or "MemoryError" in r.stderr
+        assert "RLIMIT_DATA" in r.limits_applied["memory_mode"]
+    r = default_limiter().run([PY, "-c", "import mmap; m=mmap.mmap(-1, 2**32, prot=0, flags=mmap.MAP_PRIVATE|mmap.MAP_ANONYMOUS); print('reserved')"],
+                              ProcessLimits(memory_bytes=256 * MiB, wall_timeout_s=20))
+    assert "reserved" in r.stdout, r.stderr[-300:]          # reserving address space, as Chromium does, stays possible
 
 
 # ------------------------------------------------------- Windows (real)
