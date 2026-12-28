@@ -311,6 +311,10 @@ class _WorkerHandle:
     def cpu_used(self) -> Optional[float]:
         return _stat(self.stats(), *_CPU_KEYS)
 
+    def out_of_memory(self) -> bool:
+        """Whether this worker's processes ever reached a memory limit. What is left may not be enough for another page."""
+        return bool(self.stats().get("memory_limit_hits"))
+
     def kill(self, reason: str = "cancel") -> None:
         if self.lp is not None:
             try:
@@ -502,7 +506,7 @@ class PlaywrightSandbox:
     def _needs_recycle(self, h: _WorkerHandle, limits: ProcessLimits, needed_s: float) -> bool:
         if not h.alive() or h.limits != limits:
             return True
-        if h.requests >= MAX_REQUESTS_PER_WORKER:
+        if h.requests >= MAX_REQUESTS_PER_WORKER or h.out_of_memory():
             return True
         if time.monotonic() - h.started + needed_s > h.limits.wall_timeout_s:
             return True
@@ -516,7 +520,7 @@ class PlaywrightSandbox:
         limits = self._worker_limits(base_limits)
         h = self._holder[0]
         if h is not None and self._needs_recycle(h, limits, needed_s):
-            self._drop_worker(h, kill=not h.alive())
+            self._drop_worker(h, kill=not h.alive() or h.out_of_memory())
             h = None
         if h is not None:
             return h

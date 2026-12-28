@@ -187,17 +187,29 @@ def launch_options(exe: str, user_data_dir: str, tripwire_port: int, extra: List
 
 
 # ------------------------------------------------------------------ verification
+_table_lock = threading.Lock()
+_table_buffer: List[Any] = []       # one, kept: a page may leave the worker no memory for another when the check runs
+
+
 def _process_table() -> Dict[int, Any]:
     """{pid: (parent pid, image name, creation time in 100 ns)} of all processes, from one kernel snapshot."""
+    with _table_lock:
+        return _read_process_table()
+
+
+def _read_process_table() -> Dict[int, Any]:
     query = ctypes.WinDLL("ntdll").NtQuerySystemInformation         # type: ignore[attr-defined]
     query.restype, query.argtypes = c_uint32, [c_uint32, c_void_p, c_uint32, c_void_p]
-    size, status = 1 << 20, 0
+    status = 0
     for _ in range(8):
-        buf, need = ctypes.create_string_buffer(size), c_uint32()
+        if not _table_buffer:
+            _table_buffer.append(ctypes.create_string_buffer(1 << 20))
+        buf, need = _table_buffer[0], c_uint32()
+        size = len(buf)
         status = query(5, buf, size, byref(need))                   # SystemProcessInformation
         if status != 0xC0000004:                                    # STATUS_INFO_LENGTH_MISMATCH
             break
-        size = max(size * 2, need.value + (1 << 16))
+        _table_buffer[:] = [ctypes.create_string_buffer(max(size * 2, need.value + (1 << 16)))]
     if status:
         raise _appcontainer.AppContainerError("cannot list processes (status 0x%08X)" % status)
     ptr, base, out, at = sizeof(c_void_p), ctypes.addressof(buf), {}, 0

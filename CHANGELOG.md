@@ -5,6 +5,9 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ## [Unreleased]
 
 ### Fixed
+- **Sandbox: the page after a memory bomb no longer fails.** A worker whose processes had reached the memory limit was used for
+  the next page, which sometimes found no memory left. The worker is now replaced. On GitHub's Windows machines the case
+  failed in 2 of 261 repetitions before the change and in none of 402 after it. An error inside the worker now names its type.
 - **Sandbox: a healthy Windows browser is no longer refused by mistake.** The isolation check could take another worker's
   browser for its own, because Windows reuses process numbers, and it did not wait for a process that was just ending. Both
   refused the page; neither let anything out. In a stress test on GitHub's Windows machines that repeats the check 20 times
