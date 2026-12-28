@@ -14,6 +14,7 @@ from forge.contracts.types import (Candidate, EvalResult, Event, GenerationReque
                                    ResourceRequest, SandboxRequest, StageRecord, StageStatus, new_id, now)
 from forge.pipeline._extract import extract_code
 from forge.pipeline._prompt import DEFAULT_VARIANT, PROMPT_VARIANTS, build_prompt
+from forge.sandbox import is_page_check, resolve_timeout
 
 STAGES = ("prompt", "generate", "extract", "sandbox", "evaluate", "reward")
 
@@ -98,11 +99,7 @@ class GenerationPipeline:
         """
         if self.admission is None:
             return None
-        try:
-            max_wait = float((self.config.extra or {}).get("admission_wait_s", 120.0))
-        except (TypeError, ValueError):
-            max_wait = 120.0
-        deadline = time.monotonic() + max(0.0, max_wait)
+        deadline = time.monotonic() + max(0.0, self._admission_wait_s())
         waited = 0.0
         while True:
             decision = self.admission.admit(request)
@@ -147,6 +144,48 @@ class GenerationPipeline:
             out.append(ref)
         return out
 
+    # ------------------------------------------------------------ configuration
+    def _request(self, prompt: str, system: str, temperature: Optional[float], seed: Optional[int]) -> GenerationRequest:
+        mcfg = self.config.models
+        return GenerationRequest(
+            model=self.model, prompt=prompt, system=system,
+            temperature=mcfg.temperature if temperature is None else float(temperature),
+            seed=seed, max_tokens=mcfg.max_tokens, num_threads=self._num_threads(),
+            timeout_s=mcfg.request_timeout_s, keep_alive_s=mcfg.keep_alive_s, images=self._resolve_images([]))
+
+    def _timeouts(self, task: GenerativeTask) -> Dict[str, float]:
+        """Applied here as well as in the Playwright sandbox, so other backends get the capped value too."""
+        return resolve_timeout(task.timeout_s, self.config.sandbox.timeout_s)
+
+    def _sandbox_request(self, code: str, task: GenerativeTask, seed: Optional[int]) -> SandboxRequest:
+        return SandboxRequest(code=code, width=task.width, height=task.height,
+                              timeout_s=self._timeouts(task)["effective_s"],
+                              checks=list(task.checks), seed=seed if seed is not None else 0)
+
+    def effective_config(self) -> Dict[str, Any]:
+        """Settings used for every candidate, read from the same requests that ``generate_candidate`` builds.
+        ``request.temperature`` applies when the caller passes none."""
+        request = {k: v for k, v in self._request("", "", None, None).to_dict().items()
+                   if k not in ("prompt", "system", "seed", "images")}
+        task = GenerativeTask(id="-", prompt="-")
+        box = {k: v for k, v in self._sandbox_request("", task, None).to_dict().items()
+               if k in ("settle_ms", "capture_screenshot", "frozen_time_ms", "limits")}
+        prompts = {v: hashlib.sha256("\n".join(build_prompt(task, variant=v)).encode("utf-8")).hexdigest()
+                   for v in sorted(PROMPT_VARIANTS)}
+        chosen = self.config.models.num_threads is None and request["num_threads"] is not None
+        return {"name": "pipeline", "request": request, "request_sources": {"num_threads": "resource governor"} if chosen else {},
+                "sandbox_request": dict(box, timeout_s="the task's timeout_s, capped by sandbox_timeout_s", seed="the candidate's sampling seed, or 0"),
+                "prompt": {"default_variant": DEFAULT_VARIANT, "templates": dict(PROMPT_VARIANTS), "template_sha256": prompts},
+                "sandbox_timeout_s": self.config.sandbox.timeout_s,
+                "max_code_bytes": self.config.sandbox.max_code_bytes, "admission_wait_s": self._admission_wait_s(),
+                "admission": self.admission is not None, "stages": list(STAGES)}
+
+    def _admission_wait_s(self) -> float:
+        try:
+            return float((self.config.extra or {}).get("admission_wait_s", 120.0))
+        except (TypeError, ValueError):
+            return 120.0
+
     # ------------------------------------------------------------ stages
     def _stage_prompt(self, cand: Candidate, task: GenerativeTask, feedback, variant) -> Dict[str, Any]:
         system, prompt = build_prompt(task, feedback=feedback, variant=variant)
@@ -155,10 +194,15 @@ class GenerationPipeline:
         return {"variant": variant, "template": PROMPT_VARIANTS[variant], "prompt_chars": len(prompt),
                 "system_chars": len(system), "has_feedback": bool(feedback)}
 
-    def _stage_generate(self, cand: Candidate, task: GenerativeTask, temperature) -> Dict[str, Any]:
+    def _stage_generate(self, cand: Candidate, task: GenerativeTask, temperature,
+                        record: StageRecord) -> Dict[str, Any]:
         mcfg = self.config.models
-        threads = self._num_threads()
-        out: Dict[str, Any] = {"num_threads": threads}
+        req = self._request(cand.prompt, self._system, temperature, cand.seed)
+        threads = req.num_threads
+        # on the record before the call, so a failed or timed-out generation still says what was sent
+        out = record.output = {"num_threads": threads, "request": {
+            "seed": req.seed, "temperature": req.temperature, "top_p": req.top_p, "max_tokens": req.max_tokens,
+            "num_threads": threads, "timeout_s": req.timeout_s}}
         self._last_decision = None
         ticket = self._admit(ResourceRequest(memory_bytes=_MODEL_MEMORY_BYTES, cpu_cores=float(threads or 1),
                                              expected_wall_s=mcfg.request_timeout_s, tag="model"))
@@ -166,12 +210,6 @@ class GenerationPipeline:
             dec = self._last_decision
             if dec is not None and (dec.degraded or dec.adjustments):
                 out["admission"] = {"degraded": dec.degraded, "adjustments": dict(dec.adjustments)}
-            req = GenerationRequest(
-                model=self.model, prompt=cand.prompt, system=self._system,
-                temperature=mcfg.temperature if temperature is None else float(temperature),
-                seed=cand.seed, max_tokens=mcfg.max_tokens, num_threads=threads,
-                timeout_s=mcfg.request_timeout_s, keep_alive_s=mcfg.keep_alive_s,
-                images=self._resolve_images([]))
             self._check_cancel()
             res = self.provider.generate(req)
         finally:
@@ -191,19 +229,22 @@ class GenerationPipeline:
         return {"code_bytes": len(data), "code_sha256": hashlib.sha256(data).hexdigest()}
 
     def _stage_sandbox(self, cand: Candidate, task: GenerativeTask, record: StageRecord) -> Dict[str, Any]:
+        timeouts = self._timeouts(task)
+        req = self._sandbox_request(cand.code, task, cand.seed)
+        record.output = {"timeouts": timeouts, "seed": req.seed}
         ticket = self._admit(ResourceRequest(memory_bytes=_BROWSER_MEMORY_BYTES, cpu_cores=1.0,
-                                             expected_wall_s=float(task.timeout_s), tag="browser"))
+                                             expected_wall_s=timeouts["effective_s"], tag="browser"))
         try:
-            req = SandboxRequest(code=cand.code, width=task.width, height=task.height, timeout_s=task.timeout_s,
-                                 checks=list(task.checks), seed=cand.seed if cand.seed is not None else 0)
             res = self.sandbox.execute(req)
         finally:
             self._release(ticket)
         cand.sandbox = res
         if res.screenshot is not None:
             record.artifacts.append(res.screenshot.id)
-        out = {"ok": res.ok, "timed_out": res.timed_out, "duration_s": res.duration_s,
-               "checks_passed": sum(1 for c in res.checks if c.passed), "checks_total": len(res.checks),
+        out = {"timeouts": timeouts, "seed": req.seed, "ok": res.ok, "timed_out": res.timed_out, "duration_s": res.duration_s,
+               "checks_passed": sum(1 for c in res.checks if c.passed and not is_page_check(c.expression)),
+               "checks_total": len(res.checks),
+               "checks_not_authoritative": sum(1 for c in res.checks if is_page_check(c.expression)),
                "page_errors": len(res.page_errors), "blocked_requests": len(res.blocked_requests),
                "screenshot": res.screenshot.id if res.screenshot else None,
                "error_code": (res.error or {}).get("code")}
@@ -240,7 +281,7 @@ class GenerationPipeline:
         self._system = ""
         runners = {
             "prompt": lambda rec: self._stage_prompt(cand, task, feedback, variant),
-            "generate": lambda rec: self._stage_generate(cand, task, temperature),
+            "generate": lambda rec: self._stage_generate(cand, task, temperature, rec),
             "extract": lambda rec: self._stage_extract(cand),
             "sandbox": lambda rec: self._stage_sandbox(cand, task, rec),
             "evaluate": lambda rec: self._stage_evaluate(cand, task),
@@ -266,7 +307,7 @@ class GenerationPipeline:
                 rec.duration_s = time.perf_counter() - t0
                 rec.error = exc.error if isinstance(exc, _StageFailed) else _error_dict(exc)
                 if name == "sandbox" and cand.sandbox is not None:
-                    rec.output = {"ok": cand.sandbox.ok, "timed_out": cand.sandbox.timed_out,
+                    rec.output = {**(rec.output or {}), "ok": cand.sandbox.ok, "timed_out": cand.sandbox.timed_out,
                                   "duration_s": cand.sandbox.duration_s}
                 cand.stages.append(rec)
                 self._emit("stage.end", name, dict(base, status="failed", duration_s=rec.duration_s,

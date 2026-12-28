@@ -12,13 +12,13 @@ All implement ``forge.contracts.protocols.Optimizer``. Common behaviour (see ``_
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 from forge.contracts.errors import ValidationError
 from forge.contracts.protocols import EventSink, Generator
 from forge.contracts.types import GenerativeTask, PipelineRun
 
-from ._base import (CancelFn, GeneratorCancelled, RunContext, check_threshold, resolve_cancel,
+from ._base import (CancelFn, GeneratorCancelled, RunContext, check_threshold, rebuild, resolve_cancel,
                     reward_of)
 from .feedback import build_feedback
 
@@ -31,6 +31,19 @@ class SingleShot:
     def __init__(self, *, seed: int = 0, cancel: Optional[CancelFn] = None) -> None:
         self.seed = seed
         self.cancel = cancel
+
+    def fresh(self) -> "SingleShot":
+        """A new, independent optimizer with the same settings (a benchmark uses one of its own)."""
+        return rebuild(self, SingleShot, **self.settings(), cancel=self.cancel)
+
+    def settings(self) -> Dict[str, Any]:
+        """Constructor arguments that recreate this optimizer. ``fresh()`` uses them, so none can be missing."""
+        return {"seed": self.seed}
+
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses. Sampling seeds are left out: a benchmark assigns them per trial.
+        ``temperatures[i]`` is for candidate ``i`` (the last repeats); None means the generator's default."""
+        return {"max_candidates": 1, "temperatures": [None]}
 
     def optimize(self, task: GenerativeTask, generator: Generator, *, budget: Optional[int] = None,
                  run_id: str, sink: Optional[EventSink] = None,
@@ -72,6 +85,20 @@ class BestOfN:
         self.temperatures: Tuple[float, ...] = tuple(float(t) for t in temperatures)
         self.base_seed = int(base_seed)
         self.cancel = cancel
+
+    def fresh(self) -> "BestOfN":
+        """A new, independent optimizer with the same settings."""
+        return rebuild(self, BestOfN, **self.settings(), cancel=self.cancel)
+
+    def settings(self) -> Dict[str, Any]:
+        """Constructor arguments that recreate this optimizer."""
+        return {"n_default": self.n_default, "threshold": self.threshold, "temperatures": self.temperatures,
+                "base_seed": self.base_seed}
+
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses; see ``SingleShot.effective_config``."""
+        n = self.n_default if budget is None else budget
+        return {"max_candidates": n, "threshold": self.threshold, "temperatures": list(self.temperatures[:n])}
 
     def temperature_for(self, i: int) -> float:
         return self.temperatures[min(i, len(self.temperatures) - 1)]
@@ -123,6 +150,21 @@ class IterativeRefinement:
         self.base_seed = int(base_seed)
         self.feedback_chars = int(feedback_chars)
         self.cancel = cancel
+
+    def fresh(self) -> "IterativeRefinement":
+        """A new, independent optimizer with the same settings."""
+        return rebuild(self, IterativeRefinement, **self.settings(), cancel=self.cancel)
+
+    def settings(self) -> Dict[str, Any]:
+        """Constructor arguments that recreate this optimizer."""
+        return {"max_rounds": self.max_rounds, "threshold": self.threshold, "patience": self.patience,
+                "temperature": self.temperature, "base_seed": self.base_seed, "feedback_chars": self.feedback_chars}
+
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses; see ``SingleShot.effective_config``."""
+        n = 1 + self.max_rounds if budget is None else min(budget, 1 + self.max_rounds)
+        return {"max_candidates": n, "threshold": self.threshold, "patience": self.patience,
+                "feedback_chars": self.feedback_chars, "temperatures": [self.temperature]}
 
     def optimize(self, task: GenerativeTask, generator: Generator, *, budget: Optional[int] = None,
                  run_id: str, sink: Optional[EventSink] = None,

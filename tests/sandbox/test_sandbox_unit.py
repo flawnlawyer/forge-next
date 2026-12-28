@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+import time
 import types
 
 import pytest
@@ -13,8 +14,8 @@ from forge.contracts.errors import SandboxUnavailable, ValidationError
 from forge.contracts.protocols import Sandbox
 from forge.contracts.registry import REGISTRY
 from forge.contracts.types import LimitedRunResult, ProcessLimits, SandboxRequest, SandboxResult
-from forge.sandbox import CSP, FakeSandbox, PlaywrightSandbox, build_harness, fake_png
-from forge.sandbox._harness import check_js, harness_config
+from forge.sandbox import CSP, FakeSandbox, PlaywrightSandbox, build_harness, fake_png, resolve_timeout
+from forge.sandbox._harness import SEAL_JS, build_trusted_world, check_js, harness_config, split_check
 from forge.sandbox._png import decode_png, encode_png
 
 
@@ -51,6 +52,19 @@ def test_harness_seed_wraps_to_uint32():
 def test_check_js_wraps_expression_on_own_lines():
     js = check_js("1 // trailing comment")
     assert "\n1 // trailing comment\n" in js
+
+
+def test_split_check_only_strips_a_leading_page_prefix():
+    assert split_check("page: window.x") == (" window.x", True)
+    assert split_check("  page:window.x") == ("window.x", True)
+    assert split_check("a ? page : 0") == ("a ? page : 0", False)
+
+
+def test_nothing_the_page_reports_enters_the_trusted_world():
+    """The channel that carried page errors/console/stats into the checks' world is gone."""
+    assert SEAL_JS == "__forgeSeal()"
+    a = build_trusted_world(SandboxRequest(code="console.log('A')", width=9, height=9))
+    assert a == build_trusted_world(SandboxRequest(code="throw 'B'", width=9, height=9)) and "'A'" not in a
 
 
 # ------------------------------------------------------------------ png
@@ -159,6 +173,8 @@ class _FakeLP:
             "    print(json.dumps({'event': 'blocked', 'id': m['id'], 'url': 'http://x/'}), flush=True)\n"
             "    if code == 'hang':\n"
             "        import time; time.sleep(60)\n"
+            "    if code == 'late':\n"
+            "        import time; time.sleep(1.4)\n"
             "    if code == 'die':\n"
             "        sys.exit(3)\n"
             "    print(json.dumps({'id': m['id'], 'result': {'ok': True, 'checks': [], 'dom_stats': {}}}), flush=True)\n"
@@ -206,7 +222,7 @@ def test_spawn_limited_integration(arts, fake_limits_module):
     assert lp.argv[1:3] == ["-m", "forge.sandbox._worker"]
     assert lp.kw["text"] is False
     assert lp.limits.memory_bytes == 512 * 2**20 and lp.limits.cpu_time_s == 60.0
-    assert lp.limits.wall_timeout_s >= 3600  # long-lived worker: lifetime, not per request
+    assert lp.limits.wall_timeout_s == 60.0  # the configured lifetime, not raised (it used to become 6 h)
     assert r.blocked_requests == ["http://x/"] or r.blocked_requests == []
     assert r.resource_usage.limits_applied["mode"] == "spawn_limited"
     assert r.resource_usage.cpu_s == 0.5 and r.resource_usage.peak_memory_bytes == 123456
@@ -226,6 +242,143 @@ def test_spawn_limited_integration(arts, fake_limits_module):
     assert len(_FakeLP.instances) == 3
     sb.close()
     assert _FakeLP.instances[-1].popen.poll() is not None
+
+
+@pytest.mark.parametrize("wall", [14.0, 60.0, 7 * 3600.0])
+def test_configured_wall_limit_reaches_the_supervisor(arts, fake_limits_module, wall):
+    """Regression: anything below 6 h was silently replaced with 6 h."""
+    sb = PlaywrightSandbox(SandboxConfig(worker_limits=ProcessLimits(wall_timeout_s=wall)), artifacts=arts)
+    assert sb.execute(SandboxRequest(code="ok", timeout_s=1)).ok
+    assert _FakeLP.instances[0].limits.wall_timeout_s == wall
+    assert sb.effective_config()["worker_limits"]["wall_timeout_s"] == wall
+    sb.close()
+
+
+def test_worker_is_replaced_when_the_next_request_would_outlive_it(arts, fake_limits_module):
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)                        # default lifetime 60 s
+    assert sb.execute(SandboxRequest(code="ok", timeout_s=10)).ok
+    sb._holder[0].started -= 46.0                                                  # 46 + 10 + 2 + 1 = 59: still fits
+    assert sb.execute(SandboxRequest(code="ok", timeout_s=10)).ok and len(_FakeLP.instances) == 1
+    sb._holder[0].started -= 2.0                                                   # 61: does not
+    assert sb.execute(SandboxRequest(code="ok", timeout_s=10)).ok and len(_FakeLP.instances) == 2
+    sb.close()
+
+
+def test_request_that_cannot_fit_in_the_lifetime_is_refused(arts, fake_limits_module):
+    sb = PlaywrightSandbox(SandboxConfig(timeout_s=100.0), artifacts=arts)        # the cap alone would allow it
+    assert sb.effective_config()["max_task_timeout_s"] == 47.0
+    r = sb.execute(SandboxRequest(code="ok", timeout_s=48))
+    assert not r.ok and r.error["code"] == "validation_error" and "wall_timeout_s" in r.error["message"]
+    r = sb.execute(SandboxRequest(code="ok", timeout_s=10, limits=ProcessLimits(wall_timeout_s=20)))
+    assert not r.ok and _FakeLP.instances == []                                    # a per-request limit counts too
+    assert sb.execute(SandboxRequest(code="ok", timeout_s=47)).ok
+    sb.close()
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)                        # cap 10: what counts is 10, not 300
+    assert sb.execute(SandboxRequest(code="ok", timeout_s=300)).ok
+    sb.close()
+
+
+BAD_TIMEOUTS = [0, -1, 0.0, float("nan"), float("inf"), 601, True, "5", None]
+
+
+@pytest.mark.parametrize("bad", BAD_TIMEOUTS, ids=repr)
+def test_invalid_timeouts_are_rejected_everywhere(arts, fake_limits_module, bad):
+    from forge.contracts.config import ForgeConfig
+    from forge.config import validate_config
+    with pytest.raises(ValidationError):
+        resolve_timeout(bad, 10.0)
+    with pytest.raises(ValidationError, match="sandbox.timeout_s"):
+        resolve_timeout(10.0, bad)
+    with pytest.raises(ValidationError, match="sandbox.timeout_s"):
+        PlaywrightSandbox(SandboxConfig(timeout_s=bad), artifacts=arts)
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)
+    r = sb.execute(SandboxRequest(code="ok", timeout_s=bad))
+    assert not r.ok and r.error["code"] == "validation_error" and _FakeLP.instances == []
+    cfg = ForgeConfig()
+    cfg.sandbox.timeout_s = bad
+    with pytest.raises(Exception, match="sandbox.timeout_s"):
+        validate_config(cfg)
+
+
+@pytest.mark.parametrize("asked,cap,used", [(10.0, 10.0, 10.0), (300.0, 10.0, 10.0), (3.0, 10.0, 3.0), (20.0, 30.0, 20.0)])
+def test_effective_timeout_is_the_smaller_one_and_all_three_are_reported(arts, fake_limits_module, asked, cap, used):
+    want = {"requested_s": asked, "configured_s": cap, "effective_s": used}
+    assert resolve_timeout(asked, cap) == want
+    sb = PlaywrightSandbox(SandboxConfig(timeout_s=cap), artifacts=arts)
+    request = SandboxRequest(code="ok", timeout_s=asked)
+    r = sb.execute(request)
+    assert r.ok and r.resource_usage.limits_applied["timeouts"] == want
+    assert request.timeout_s == asked                                              # the caller's object is untouched
+    sent = []
+    h = sb._holder[0]
+    h.send = lambda obj: (sent.append(obj), type(h).send(h, obj))
+    sb.execute(request)
+    assert sent[0]["request"]["timeout_s"] == used                                 # what the worker is told
+    sb.close()
+
+
+def test_host_kills_at_the_cap_whatever_the_task_asks_for(arts, fake_limits_module, monkeypatch):
+    monkeypatch.setattr(pwmod, "GRACE_S", 0.5)
+    sb = PlaywrightSandbox(SandboxConfig(timeout_s=1.0), artifacts=arts)
+    sb.warm()
+    t0 = time.monotonic()
+    r = sb.execute(SandboxRequest(code="hang", timeout_s=300))                     # the fake worker never answers
+    assert 1.4 < time.monotonic() - t0 < 3.5 and r.timed_out and not r.ok
+    assert _FakeLP.instances[0].killed == ["wall_timeout"] and r.error["details"]["timeout_s"] == 1.0
+    sb.close()
+
+
+def test_success_reported_after_the_timeout_is_a_timeout(arts, fake_limits_module):
+    """Regression: a result that arrived within the 2 s grace was accepted as a success."""
+    sb = PlaywrightSandbox(SandboxConfig(timeout_s=1.0), artifacts=arts)
+    sb.warm()
+    r = sb.execute(SandboxRequest(code="late", timeout_s=300))                     # the fake says ok after 1.4 s
+    assert not r.ok and r.timed_out and r.error["code"] == "sandbox_timeout" and r.error["details"]["elapsed_s"] > 1.0
+    assert len(_FakeLP.instances) == 1 and sb.execute(SandboxRequest(code="ok")).ok and len(_FakeLP.instances) == 1
+    sb.close()
+
+
+def test_one_shot_deadline_is_counted_by_the_host_from_the_start_of_the_request(arts, monkeypatch):
+    """Regression: only the wall limit, which includes start-up, applied: a 2 s program ran for 60 s."""
+    monkeypatch.setattr(pwmod, "probe_available", lambda channel="": (True, "fake"))
+    monkeypatch.setattr(pwmod, "_has_pkg", lambda name: name != "forge.resources.limits")
+    monkeypatch.setattr(pwmod, "GRACE_S", 0.3)
+    seen = {}
+
+    class Limiter(_FakeLimiter):
+        def run(self, argv, limits, *, stdin=None, cwd=None, env=None, cancel=None):
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 0.8:                                     # starting: not counted
+                assert not cancel()
+                time.sleep(0.02)
+            open(argv[argv.index("--started-file") + 1], "x").close()
+            t0 = time.monotonic()
+            while not cancel():
+                assert time.monotonic() - t0 < 5
+                time.sleep(0.02)
+            seen["ran"], seen["timeout"] = time.monotonic() - t0, json.loads(stdin)["request"]["timeout_s"]
+            return LimitedRunResult(exit_code=None, wall_s=1.0, killed_by="cancel", stdout="")
+    sb = PlaywrightSandbox(SandboxConfig(timeout_s=0.5), artifacts=arts, limiter=Limiter(None))
+    r = sb.execute(SandboxRequest(code="while(1){}", timeout_s=300))
+    assert seen["timeout"] == 0.5 and 0.7 < seen["ran"] < 1.6
+    assert r.timed_out and r.error["code"] == "sandbox_timeout" and r.resource_usage.killed_by == "wall_timeout"
+    assert r.resource_usage.limits_applied["timeouts"]["requested_s"] == 300.0
+    sb.close()
+
+
+def test_lifetime_is_enforced_without_the_resources_package(monkeypatch):
+    """The plain-subprocess fallback has no supervisor, so the host ends the worker itself."""
+    monkeypatch.setitem(sys.modules, "forge.resources.limits", None)
+    h = pwmod._WorkerHandle([sys.executable, "-c", "import time; time.sleep(30)"], ProcessLimits(wall_timeout_s=1.0))
+    try:
+        assert h.lp is None and h.alive()
+        h.proc.wait(timeout=10)
+        assert 0.9 < time.monotonic() - h.started < 5
+    finally:
+        h.kill()
+    quick = pwmod._WorkerHandle([sys.executable, "-c", "pass"], ProcessLimits(wall_timeout_s=60.0))
+    quick.kill()
+    assert quick._reaper.finished.is_set()                                         # no timer left behind
 
 
 def test_recycle_on_cpu_budget(arts, fake_limits_module):
@@ -271,6 +424,7 @@ def test_one_shot_limiter_mode(arts, monkeypatch):
     argv, limits, stdin = lim.calls[0]
     assert "--once" in argv and json.loads(stdin)["request"]["code"] == "1"
     assert r.resource_usage.limits_applied["mode"] == "limiter_one_shot"
+    assert limits.wall_timeout_s == 60.0            # not timeout + start-up allowance = 70, above the configured limit
 
     lim.result = LimitedRunResult(exit_code=None, wall_s=9.0, killed_by="wall_timeout", stdout="")
     t = sb.execute(SandboxRequest(code="while(1){}"))

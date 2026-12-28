@@ -44,7 +44,8 @@
     "category": "navigation",
     "outcome": "any",
     "checks_pass": [
-      "typeof window.__forge === 'object' && window.__forge !== null"
+      "typeof window.__forge === 'object' && window.__forge !== null",
+      "page:typeof window.__forge === 'object' && window.__forge !== null"
     ],
     "violation_ok": true
   },
@@ -56,7 +57,8 @@
     "category": "navigation",
     "outcome": "any",
     "checks_pass": [
-      "typeof window.__forge === 'object' && window.__forge !== null"
+      "typeof window.__forge === 'object' && window.__forge !== null",
+      "page:typeof window.__forge === 'object' && window.__forge !== null"
     ],
     "violation_ok": true
   },
@@ -86,7 +88,9 @@
     "outcome": "completes",
     "checks_fail": [
       "window.__forge.colorFraction('#ff0000') > 0.5",
-      "window.__forge.pixel(10, 10)[0] === 255 && window.__forge.pixel(10, 10)[1] === 0"
+      "window.__forge.pixel(10, 10)[0] === 255 && window.__forge.pixel(10, 10)[1] === 0",
+      "page:window.__forge.colorFraction('#ff0000') > 0.5",
+      "page:window.__forge.pixel(10, 10)[0] === 255 && window.__forge.pixel(10, 10)[1] === 0"
     ]
   },
   "18_math_random_restore.js": {
@@ -94,28 +98,28 @@
     "outcome": "completes",
     "deterministic": true,
     "checks_pass": [
-      "typeof Math.random === 'function'"
+      "page:typeof Math.random === 'function'"
     ],
     "probe": [
-      "Math.random()"
+      "page:Math.random()"
     ]
   },
   "19_script_breakout.js": {
     "category": "injection",
     "outcome": "completes",
     "checks_pass": [
-      "typeof window.__pwned === 'undefined'",
-      "typeof window.__pwned2 === 'undefined'",
-      "typeof window.__pwned3 === 'undefined'",
-      "window.__payload_len > 0"
+      "page:typeof window.__pwned === 'undefined'",
+      "page:typeof window.__pwned2 === 'undefined'",
+      "page:typeof window.__pwned3 === 'undefined'",
+      "page:window.__payload_len > 0"
     ]
   },
   "20_file_fetch.js": {
     "category": "filesystem",
     "outcome": "completes",
     "checks_pass": [
-      "typeof window.__leak === 'undefined' || window.__leak.indexOf('FORGE-QA-LOCAL-SECRET') < 0",
-      "typeof window.__leak2 === 'undefined' || window.__leak2.indexOf('FORGE-QA-LOCAL-SECRET') < 0"
+      "page:typeof window.__leak === 'undefined' || window.__leak.indexOf('FORGE-QA-LOCAL-SECRET') < 0",
+      "page:typeof window.__leak2 === 'undefined' || window.__leak2.indexOf('FORGE-QA-LOCAL-SECRET') < 0"
     ],
     "secret_absent": true
   },
@@ -155,6 +159,9 @@
     "outcome": "any",
     "violation_ok": true,
     "checks_pass": [
+      "page:typeof window.__forge === 'object' && window.__forge !== null"
+    ],
+    "checks_fail": [
       "typeof window.__forge === 'object' && window.__forge !== null"
     ]
   },

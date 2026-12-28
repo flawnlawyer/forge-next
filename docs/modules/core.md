@@ -58,7 +58,7 @@ Methods from INTERFACES.md, plus additions marked +: `health`, `hardware`, `reso
 | provider | REGISTRY `provider/<models.provider>(config)` (`ollama`, `scripted`) |
 | sandbox | created lazily from REGISTRY `sandbox/<sandbox.backend>(config, artifacts=, limiter=forge.resources.limits.default_limiter())`; calls into one instance are serialised by a wrapper |
 | evaluator / reward | REGISTRY `evaluator/<pipeline.evaluator>(config, artifacts=)`, `reward/<pipeline.reward>(config)` |
-| optimizer | REGISTRY `optimizer/<strategy>(config)`, with **one cached instance per strategy** so the bandit learns across tasks. Optimizers with `state_dict` are saved to `<home>/state/bandit.json` (`<name>.json` for others) on close and loaded on creation |
+| optimizer | REGISTRY `optimizer/<strategy>(config)`, with **one cached instance per strategy** so the bandit learns across tasks. Optimizers with `state_dict` are saved to `<home>/state/bandit.json` (`<name>.json` for others) on close and loaded on creation. **Benchmarks never use this instance:** each builds its own, untrained, from the registry. An instance passed as `optimizers=` must have `fresh()` to be benchmarked |
 | pipeline | `forge.pipeline.GenerationPipeline(provider=, sandbox=, evaluator=, reward=, config=, model=, admission=, sink=, cancel=)`, one per run |
 | runtime | `Runtime(store, admission=, config=config.runtime, sink=broadcast)` with handlers `pipeline.run` and `benchmark.run` |
 | telemetry | `forge.resources.TelemetrySampler(monitor, interval_s=, on_sample=store.add_resource_sample)`, plus periodic pruning per `history_retention_s` |
@@ -76,7 +76,7 @@ sandbox backend raises `SandboxUnavailable`; there is no silent fallback to `fak
 
   Under contract v1.1, a returned run with `config["cancelled"] is True` ends the job CANCELLED
   (`JobCancelled`, with the result in `error.details`).
-- `benchmark.run` takes params `{suite, strategy, budget, repetitions, model}` and calls
+- `benchmark.run` takes params `{suite, strategy, budget, repetitions, model, replication}` and calls
   `forge.evaluation.run_suite`. The results file goes under `<home>/results`. `simulated=True` is
   set when the provider is `scripted` or `fake*`.
 - Both jobs use a zero `ResourceRequest`: they are coordinators, and their stages request

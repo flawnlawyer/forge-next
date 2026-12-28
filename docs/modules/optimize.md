@@ -14,12 +14,15 @@ SingleShot(*, seed=0, cancel=None)
 BestOfN(n_default=4, threshold=0.99, *, temperatures=(0.2, 0.6, 0.8), base_seed=0, cancel=None)
 IterativeRefinement(max_rounds=3, threshold=0.99, patience=1, *, temperature=None, base_seed=0,
                     feedback_chars=1200, cancel=None)
-PromptBandit(variants=None, algorithm="ucb1", seed=0, *, threshold=0.99,
+PromptBandit(variants=None, algorithm="ucb1", seed=0, *, base_seed=None, threshold=0.99,
              exploration=sqrt(2), temperature=None, cancel=None)
     .select_arm() / .update(variant, reward) / .stats() / .best_arm()
     .state_dict() / .load_state_dict(d) / .save(path) / .load(path)
 
 opt.optimize(task, generator, *, budget, run_id, sink=None, cancel=None) -> PipelineRun
+opt.fresh() -> new optimizer, same settings, nothing learned   # what a benchmark runs on
+opt.settings() -> dict          # constructor arguments; fresh() is built from them
+opt.effective_config(budget) -> dict   # what a run uses; for the bandit, also its current state
 
 build_feedback(candidate, *, max_chars=1200) -> str
 FeedbackLog(path=None).append(task, candidate, reward=None, components=None); .rows(); .export_jsonl(path)
@@ -75,6 +78,17 @@ Registry (`REGISTRY`, kind `optimizer`, registered on `import forge.optimize`): 
   counter (distinct across tasks). `state_dict()` includes arm stats, counters and RNG state, so a
   restored bandit continues identically. `threshold`/`temperature` are configuration, not state.
   Thread-safe (internal lock), but concurrent tasks on one instance interleave arm statistics.
+- **`fresh()`** calls the constructor with the current settings. It raises `ValidationError` instead of losing
+  something: for a subclass without its own `fresh()`, or an attribute the constructor does not set. A bandit
+  restarts from its constructor arguments, whatever it has learned or loaded since.
+
+## Comparing strategies
+
+With the same base seed, `single`, `best_of_n` and `refine` start from the same request (at the default temperature 0.2).
+The other two add attempts and keep the best according to the task's own checks, so on the reward they cannot lose to
+`single`. That difference does not show that selection or feedback works. For equal budgets, a select-first control and
+a check-free selector, see [COMPARING_STRATEGIES.md](../research/COMPARING_STRATEGIES.md). `threshold` above 1 turns
+off early stopping in `best_of_n`. Thompson-sampling replications share the bandit's own `seed`.
 
 ## Feedback (`build_feedback`)
 

@@ -70,6 +70,9 @@ Design decisions:
   timeout and as an overall deadline checked between stream chunks.
 - **Logging:** prompts/responses are never logged at any level; DEBUG logs only lengths
   (tested with `caplog`).
+- **Seed reporting:** every `generate` calls `report_delivery(seed)` with the seed taken from the request body
+  after `request.options` was merged, and updates the state when the server answers or the request fails.
+  Custom providers should do the same once per attempt; benchmarks cannot verify their seeds otherwise.
 - Images given as artifact ids are not resolved here (no ArtifactStore dependency).
 
 ## ScriptedProvider

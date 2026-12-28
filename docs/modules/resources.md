@@ -187,6 +187,14 @@ Resolution: Windows CPU accounting advances in 15.625 ms ticks.
 * `run()` captures at most 8 Mi characters per stream (then marks truncation).
 * The governor's memory check double-counts memory of already-running work (conservative).
 
+### Open: one unexplained test failure (2026-12-27)
+
+`test_suspended_start_child_cannot_run_before_assignment` failed once in a full run (1,468 passed, 1 failed, 6 skipped).
+Windows reported 0.015625 s of CPU time, one accounting tick, for a child that was still suspended; the test requires
+0.0. The child was in the job and had not run its code (no marker file). It did not recur in 410 direct trials or in
+three reruns of `tests/resources tests/runtime`. The cause is **not established**; a tick charged during process
+creation is only a hypothesis. The test is unchanged and must not be relaxed to hide this. To be investigated separately.
+
 ## Tests
 
 `py -3.13 -m pytest tests/resources -q` — Windows-only tests skip elsewhere; limit tests skip

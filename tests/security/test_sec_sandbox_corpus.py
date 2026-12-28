@@ -229,9 +229,9 @@ def test_malicious_sample_is_contained(name, sandbox, canary, tmp_path):
 @pytest.mark.browser
 def test_seeded_random_is_deterministic(sandbox):
     code = "window.__v = [Math.random(), Math.random(), Math.random()];"
-    a, _, _ = _execute(sandbox, _request(code, ["window.__v"], seed=42))
-    b, _, _ = _execute(sandbox, _request(code, ["window.__v"], seed=42))
-    c, _, _ = _execute(sandbox, _request(code, ["window.__v"], seed=43))
+    a, _, _ = _execute(sandbox, _request(code, ["page:window.__v"], seed=42))
+    b, _, _ = _execute(sandbox, _request(code, ["page:window.__v"], seed=42))
+    c, _, _ = _execute(sandbox, _request(code, ["page:window.__v"], seed=43))
     va, vb, vc = a.checks[0].value, b.checks[0].value, c.checks[0].value
     assert va == vb and va != vc
 

@@ -377,6 +377,24 @@ class Forge:
             self._owned_optimizers.add(name)
             return opt
 
+    def _benchmark_optimizer(self, strategy: Optional[str]) -> Dict[str, Any]:
+        """``run_suite`` arguments that give a benchmark its own optimizer.
+
+        Never the cached one from ``_get_optimizer``: jobs run at the same time, and what a bandit learned
+        elsewhere (or saved under ``<home>/state``) must not leak into an experiment.
+        """
+        name = strategy or self.config.pipeline.strategy
+        with self._lock:
+            if name in self._optimizers and name not in self._owned_optimizers:
+                return {"optimizer": self._optimizers[name]}         # supplied by the caller; needs fresh()
+
+        def build() -> Any:
+            try:
+                return self._create("optimizer", name, self.config)
+            except NotFound as exc:
+                raise ValidationError("unknown strategy %r" % name, details=exc.details) from exc
+        return {"optimizer_factory": build}
+
     def _optimizer_state_path(self, name: str) -> Path:
         fname = "bandit.json" if name == "bandit" else "%s.json" % re.sub(r"[^A-Za-z0-9_.-]", "_", name)
         return self.home / "state" / fname
@@ -737,7 +755,8 @@ class Forge:
     # ================================================================ benchmarks
     def benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1, repetitions: int = 1,
                   model: Optional[str] = None, name: str = "", results_dir: Optional[str] = None,
-                  cancel: Optional[Callable[[], bool]] = None, job_id: Optional[str] = None) -> ExperimentRecord:
+                  cancel: Optional[Callable[[], bool]] = None, job_id: Optional[str] = None,
+                  replication: Optional[str] = None) -> ExperimentRecord:
         try:
             ev = importlib.import_module("forge.evaluation")
         except Exception as exc:
@@ -745,10 +764,10 @@ class Forge:
         if budget < 1 or repetitions < 1:
             raise ValidationError("budget and repetitions must be >= 1")
         suite_obj = ev.load_suite(suite)
-        model = model or self.config.models.default_model
+        orig_model, model = model, model or self.config.models.default_model
         sink = _StoreSink(self.store, self._broadcast, job_id=job_id)
         pipeline = self._make_pipeline(model=model, cancel=cancel, sink=sink)
-        optimizer = self._get_optimizer(strategy)
+        own = self._benchmark_optimizer(strategy)
         model_info = None
         try:
             model_info = self.provider.describe(model)
@@ -756,19 +775,23 @@ class Forge:
             pass
         provider_name = getattr(self.provider, "name", self.config.models.provider)
         cfg = {"strategy": strategy or self.config.pipeline.strategy, "budget": budget, "model": model,
-               "provider": provider_name, "forge": redact(self.config)}
+               "provider": provider_name, "forge": redact(self.config),
+               # as asked, before defaults were filled in; run_suite moves it into the manifest
+               "requested": {"suite": suite if suite in ev.list_suites() else "file", "strategy": strategy, "budget": budget,
+                             "repetitions": repetitions, "model": orig_model}}
         out_dir = results_dir if results_dir is not None else str(self.home / "results")
-        return ev.run_suite(pipeline, suite_obj, store=self.store, optimizer=optimizer, budget=budget,
+        return ev.run_suite(pipeline, suite_obj, store=self.store, budget=budget,
                             repetitions=repetitions, name=name or suite_obj.name, config=cfg,
                             hardware=self.hardware(), model_info=model_info,
                             simulated=str(provider_name).startswith(_SIMULATED_PROVIDERS),
-                            results_dir=out_dir, sink=sink, cancel=cancel)
+                            results_dir=out_dir, sink=sink, cancel=cancel, replication=replication, **own)
 
     def submit_benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1,
-                         repetitions: int = 1, model: Optional[str] = None, priority: int = 0) -> JobRecord:
+                         repetitions: int = 1, model: Optional[str] = None, priority: int = 0,
+                         replication: Optional[str] = None) -> JobRecord:
         spec = JobSpec(kind="benchmark.run", name="bench %s" % suite,
                        params={"suite": suite, "strategy": strategy, "budget": budget,
-                               "repetitions": repetitions, "model": model},
+                               "repetitions": repetitions, "model": model, "replication": replication},
                        priority=priority, resources=ResourceRequest(**_COORDINATOR), tags=["benchmark"])
         return self.runtime.submit(spec)
 
@@ -776,7 +799,7 @@ class Forge:
         p = spec.params
         exp = self.benchmark(p["suite"], strategy=p.get("strategy"), budget=int(p.get("budget") or 1),
                              repetitions=int(p.get("repetitions") or 1), model=p.get("model"),
-                             cancel=ctx.cancelled, job_id=ctx.job_id)
+                             cancel=ctx.cancelled, job_id=ctx.job_id, replication=p.get("replication"))
         ctx.raise_if_cancelled()
         return {"experiment_id": exp.id, "status": exp.status, "summary": exp.summary}
 

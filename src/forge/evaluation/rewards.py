@@ -8,6 +8,8 @@ from forge.contracts.errors import ValidationError
 from forge.contracts.protocols import RewardFunction
 from forge.contracts.types import GenerativeTask
 
+from ._manifest import describe
+
 COMPONENTS = ("executed", "checks", "visual", "safety", "efficiency")
 DEFAULT_WEIGHTS: Dict[str, float] = {"executed": 0.25, "checks": 0.45, "visual": 0.2,
                                      "safety": 0.1, "efficiency": 0.0}
@@ -75,6 +77,13 @@ class WeightedReward:
         w = self.effective_weights(task)
         return clamp01(math.fsum(wt * clamp01(components.get(k, 0.0)) for k, wt in w.items()))
 
+    def settings(self) -> Dict[str, Dict[str, float]]:
+        return {"weights": dict(self.weights)}
+
+    def effective_config(self) -> Dict[str, object]:
+        """Normalised weights, before any per-task override."""
+        return {"name": self.name, "weights": self.effective_weights(None)}
+
     def __repr__(self) -> str:
         return "WeightedReward(%r)" % (self.weights,)
 
@@ -97,6 +106,9 @@ class GatedReward:
         if clamp01(components.get(self.gate, 0.0)) < 1e-9:
             return 0.0
         return clamp01(self.inner(task, components))
+
+    def effective_config(self) -> Dict[str, object]:
+        return {"name": self.name, "gate": self.gate, "inner": describe(self.inner)}
 
     def __repr__(self) -> str:
         return "GatedReward(gate=%r, inner=%r)" % (self.gate, self.inner)

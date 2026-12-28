@@ -96,6 +96,7 @@ def test_parse_minimal_applies_defaults():
     (lambda d: d["tasks"][0].update(checks="x"), "checks must be a list"),
     (lambda d: d["tasks"][0].update(checks=["", "x"]), "check[0]"),
     (lambda d: d["tasks"][0].update(checks=["x", "x"]), "duplicate checks"),
+    (lambda d: d["tasks"][0].update(checks=[" page:window.ok"]), "forge"),
     (lambda d: d["tasks"][0].update(width=10), "width"),
     (lambda d: d["tasks"][0].update(height=100000), "height"),
     (lambda d: d["tasks"][0].update(width=True), "width"),

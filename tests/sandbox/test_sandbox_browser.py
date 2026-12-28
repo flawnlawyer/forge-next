@@ -1,4 +1,5 @@
 """Real-Chromium sandbox tests. One shared sandbox (session fixture) = one Chromium at a time."""
+import json
 import os
 import sys
 import signal
@@ -7,7 +8,7 @@ import time
 
 import pytest
 
-from forge.contracts.types import SandboxRequest
+from forge.contracts.types import ProcessLimits, SandboxRequest
 from forge.sandbox._png import decode_png
 
 pytestmark = pytest.mark.browser
@@ -71,6 +72,30 @@ def test_blank_canvas_is_white(browser_sandbox, session_artifacts):
     assert px == {b"\xff\xff\xff"}
 
 
+def _mulberry32(a, n):
+    out, m = [], 0xFFFFFFFF
+    for _ in range(n):
+        a = (a + 0x6D2B79F5) & m
+        t = ((a ^ (a >> 15)) * (a | 1)) & m
+        t = ((t + (((t ^ (t >> 7)) * (t | 61)) & m)) & m) ^ t
+        out.append((t ^ (t >> 14)) / 4294967296)
+    return out
+
+
+@pytest.mark.parametrize("seed", [0, 42, 2 ** 32 + 5, 1023958186])
+def test_random_streams_follow_the_recorded_derivation(browser_sandbox, seed):
+    """The manifest names how Math.random and crypto derive from the sandbox seed; computed here independently."""
+    rule = browser_sandbox.effective_config()["random_seeding"]
+    assert rule == {"Math.random": "mulberry32(seed mod 2**32)", "crypto": "mulberry32((seed mod 2**32) xor 0x9E3779B9)"}
+    r = run(browser_sandbox, "console.log(JSON.stringify([Math.random(), Math.random()]));"
+            "console.log(JSON.stringify(Array.from(crypto.getRandomValues(new Uint8Array(4)))));", seed=seed)
+    text = "\n".join(str(line) for line in r.console)
+    low = seed % 2 ** 32
+    assert json.dumps(_mulberry32(low, 2), separators=(",", ":")) in text, text
+    assert json.dumps([int(x * 256) for x in _mulberry32(low ^ 0x9E3779B9, 4)], separators=(",", ":")) in text, text
+    assert r.screenshot.meta["seed"] == seed
+
+
 def test_deterministic_random(browser_sandbox):
     a = run(browser_sandbox, RANDOM_DRAW, seed=42)
     b = run(browser_sandbox, RANDOM_DRAW, seed=42)
@@ -83,7 +108,7 @@ def test_deterministic_random(browser_sandbox):
 def test_frozen_time(browser_sandbox):
     code = "window.__t = [Date.now(), new Date().getTime(), performance.now()];"
     r = run(browser_sandbox, code, frozen_time_ms=1_000_000.0,
-            checks=["__t[0] === 1000000", "__t[1] === 1000000", "__t[2] < 1"])
+            checks=["page:__t[0] === 1000000", "page:__t[1] === 1000000", "page:__t[2] < 1"])
     assert all(c.passed for c in r.checks), r.checks
 
 
@@ -91,7 +116,7 @@ def test_onload_handlers_are_invoked(browser_sandbox):
     code = ("window.onload = () => { window.__a = 1; };"
             "document.addEventListener('DOMContentLoaded', () => { window.__b = 2; });"
             "window.addEventListener('load', function () { window.__c = 3; });")
-    r = run(browser_sandbox, code, checks=["window.__a === 1", "window.__b === 2", "window.__c === 3"])
+    r = run(browser_sandbox, code, checks=["page:window.__a === 1", "page:window.__b === 2", "page:window.__c === 3"])
     assert all(c.passed for c in r.checks), r.checks
 
 
@@ -142,7 +167,14 @@ def test_navigation_is_violation(browser_sandbox):
     assert r.error and r.error["code"] == "sandbox_violation"
 
 
+def _new_warm_worker(sb):
+    """So a timing assertion measures the request, not a browser start that happens to fall into it."""
+    sb._drop_worker(sb._holder[0], kill=False)
+    sb.warm()
+
+
 def test_infinite_loop_times_out_and_recovers(browser_sandbox):
+    _new_warm_worker(browser_sandbox)
     pid_before = browser_sandbox.worker_pid
     t0 = time.monotonic()
     r = run(browser_sandbox, "while (true) {}", timeout_s=3.0)
@@ -157,6 +189,7 @@ def test_infinite_loop_times_out_and_recovers(browser_sandbox):
 
 
 def test_async_infinite_loop_times_out(browser_sandbox):
+    _new_warm_worker(browser_sandbox)
     t0 = time.monotonic()
     r = run(browser_sandbox, "setTimeout(() => { for (;;) {} }, 10);", timeout_s=3.0, settle_ms=200,
             checks=["1 + 1 === 2"])
@@ -195,26 +228,29 @@ def test_forge_api_tamper_resistant(browser_sandbox):
     Array.prototype.slice = function () { return ['poisoned']; };
     """
     r = run(browser_sandbox, code, checks=[
+        "page:JSON.stringify(__forge.pixel(5, 5)) === '[0,255,0,255]'",      # the page's own copy is hardened too
+        "page:__forge.colorFraction('#00ff00') === 1",
         "JSON.stringify(__forge.pixel(5, 5)) === '[0,255,0,255]'",
         "__forge.colorFraction('#00ff00') === 1",
         "__forge.canvas === document.getElementById('forge-canvas')",
         "Object.isFrozen(__forge)",
-        "Array.isArray(__forge.errors)",
+        "page:Array.isArray(__forge.errors) && __forge.errors.length === 0",      # the pushed 'fake' did not stick
+        "Array.isArray(__forge.errors)",                                          # page-reported: not a scored check
     ])
-    assert [c.passed for c in r.checks] == [True] * 5, r.checks
+    assert [c.passed for c in r.checks] == [True] * 7 + [False], r.checks
 
 
 def test_let_redeclare_of_forge_fails(browser_sandbox):
     r = run(browser_sandbox, "let __forge = {pixel: () => [0,0,0,0]};",
-            checks=["typeof __forge.colorFraction === 'function'"])
-    assert r.checks[0].passed
+            checks=["typeof __forge.colorFraction === 'function'", "page:typeof __forge.colorFraction === 'function'"])
+    assert all(c.passed for c in r.checks)
     assert r.page_errors  # SyntaxError: already declared
 
 
 def test_script_close_tag_in_code(browser_sandbox):
     code = ("const s = '</script><script>window.__pwned = 1</script><!--';\n"
             "window.__len = s.length; // </script>\n")
-    r = run(browser_sandbox, code, checks=["window.__len === %d" % len("</script><script>window.__pwned = 1</script><!--"), "window.__pwned === undefined"])
+    r = run(browser_sandbox, code, checks=["page:window.__len === %d" % len("</script><script>window.__pwned = 1</script><!--"), "page:window.__pwned === undefined"])
     assert r.ok, r
     assert all(c.passed for c in r.checks), r.checks
 
@@ -231,7 +267,7 @@ def test_alert_spam_does_not_hang(browser_sandbox):
 def test_real_dialog_from_fresh_realm_dismissed(browser_sandbox):
     code = ("const f = document.createElement('iframe'); document.body.appendChild(f);"
             "f.contentWindow.alert('x'); window.__after = 1;")
-    r = run(browser_sandbox, code, checks=["window.__after === 1"])
+    r = run(browser_sandbox, code, checks=["page:window.__after === 1"])
     assert r.checks and r.checks[0].passed, r
 
 
@@ -335,3 +371,54 @@ def test_chromium_runs_inside_job_and_dies_with_it(browser_sandbox):
         time.sleep(0.2)
     assert not [p for p in pids if _alive(p)], "processes survived the job kill: %s" % _image_names(pids)
     assert run(browser_sandbox, DRAW).ok
+
+
+@pytest.mark.slow
+def test_worker_and_browser_end_at_the_configured_lifetime(browser_sandbox):
+    """Regression: a configured wall limit was raised to 6 h, so an idle Chromium outlived it."""
+    limits = ProcessLimits(memory_bytes=1536 * 2**20, wall_timeout_s=17.0)
+    assert browser_sandbox.execute(SandboxRequest(code=DRAW, width=200, height=200, timeout_s=4.0, limits=limits)).ok
+    h, pids = browser_sandbox._holder[0], set(browser_sandbox.worker_job_pids())
+    assert len(pids) >= 2 and h.stats()["limits_applied"]["wall_timeout_s"] == 17.0
+    while h.alive() and time.monotonic() - h.started < 25:
+        time.sleep(0.05)
+    age = time.monotonic() - h.started
+    assert 16.0 < age < 20.0, age
+    assert h.stats()["killed_by"] == "wall_timeout"
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and any(_alive(p) for p in pids):
+        time.sleep(0.1)
+    assert not [p for p in pids if _alive(p)]
+    assert run(browser_sandbox, DRAW).ok                 # the next request gets a new worker
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mode", ["worker", "fallback", "one_shot"])
+def test_no_execution_mode_lets_a_program_exceed_the_global_cap(browser_sandbox, session_artifacts, monkeypatch, mode):
+    """A task may ask for 300 s; the host stops an endless program at sandbox.timeout_s + grace, in every mode."""
+    import forge.sandbox._playwright as pw
+    from forge.contracts.config import SandboxConfig
+    from forge.resources.limits import default_limiter
+    browser_sandbox._drop_worker(browser_sandbox._holder[0], kill=False)           # one Chromium at a time
+    limiter = None
+    if mode == "fallback":
+        monkeypatch.setitem(sys.modules, "forge.resources.limits", None)
+    elif mode == "one_shot":
+        real = pw._has_pkg
+        monkeypatch.setattr(pw, "_has_pkg", lambda name: name != "forge.resources.limits" and real(name))
+        limiter = default_limiter()
+    with pw.PlaywrightSandbox(SandboxConfig(timeout_s=2.0), artifacts=session_artifacts, limiter=limiter) as sb:
+        if mode != "one_shot":
+            sb.warm()
+        for code in ("while (true) {}", "setTimeout(() => { for (;;) {} }, 10);"):
+            if mode != "one_shot":
+                sb.warm()
+            t0 = time.monotonic()
+            r = sb.execute(SandboxRequest(code=code, width=200, height=200, timeout_s=300.0))
+            took = time.monotonic() - t0
+            assert r.timed_out and not r.ok and r.error["code"] == "sandbox_timeout"
+            assert took < (12.0 if mode == "one_shot" else 6.0), took              # one-shot includes browser start
+            applied = r.resource_usage.limits_applied
+            assert applied["timeouts"] == {"requested_s": 300.0, "configured_s": 2.0, "effective_s": 2.0}
+            assert applied["mode"] == {"worker": "spawn_limited", "fallback": "subprocess", "one_shot": "limiter_one_shot"}[mode]
+        assert sb.execute(SandboxRequest(code=DRAW, width=200, height=200, timeout_s=300.0)).ok      # normal code still runs

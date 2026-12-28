@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from forge.contracts.types import Candidate, GenerativeTask, StageStatus, now
+from forge.sandbox import is_page_check
 
 from ._base import reward_of
 
@@ -88,8 +89,12 @@ def _issues(c: Candidate) -> List[str]:
             more = len(sb.page_errors) - len(shown)
             out.append("Fix these runtime errors: " + "; ".join(shown)
                        + (" (+%d more)" % more if more > 0 else ""))
-        failed_checks = [ch for ch in sb.checks if not ch.passed]
+        failed_checks = [ch for ch in sb.checks if not ch.passed or is_page_check(ch.expression)]
         for ch in failed_checks[:MAX_CHECKS]:
+            if is_page_check(ch.expression):
+                out.append("Check not counted: `%s` (page: checks never earn credit; ignore it)."
+                           % _clean(ch.expression, 120))
+                continue
             if ch.error:
                 obs = "error: " + _clean(ch.error, 100)
             else:

@@ -354,3 +354,10 @@ def test_cancel_during_admission_wait(arts):
     adm = FlakyAdmission(10 ** 6, retry_after_s=0.2)
     with pytest.raises(JobCancelled):
         make(arts, admission=adm, cancel=cancel).generate_candidate(TASK)
+
+
+def test_stage_output_does_not_count_page_checks_as_passed(arts):
+    task = GenerativeTask(id="t", prompt="Draw", checks=["true", "page:window.done"], width=64, height=64)
+    cand = make(arts).generate_candidate(task, seed=1)
+    out = next(s for s in cand.stages if s.name == "sandbox").output
+    assert (out["checks_passed"], out["checks_total"], out["checks_not_authoritative"]) == (1, 2, 1)

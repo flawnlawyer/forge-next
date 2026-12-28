@@ -22,7 +22,7 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   catalog, memory estimate, model selection, model manager with LRU unload and admission,
   inference measurement helper, optional vision helper.
 - **Sandbox & artifacts** (`forge.sandbox`, `forge.artifacts`): Playwright worker process under
-  Job Object limits; per-request fresh context; network interception, strict CSP, tamper-proof
+  Job Object limits; per-request fresh context; network interception, strict CSP, hardened
   `window.__forge` helpers, deterministic randomness/time, dialog and console caps, host-side
   deadline with worker restart; SHA-256 content-addressed artifact store; fake sandbox.
 - **Pipeline** (`forge.pipeline`): prompt variants, robust code extraction, observable
@@ -43,6 +43,61 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   SECURITY/CONTRIBUTING/DEVELOPMENT guides, contract review.
 - Evidence: M0 (carried forward), Job Object limits self-test, qwen2.5-coder:1.5b CPU inference,
   sandbox latency.
+
+### Changed after 0.1.0rc1
+- **Sandbox: page scripts can no longer redefine what checks call.** Checks ran in the page's world, where
+  `Math.abs = () => 0` made a wrong drawing pass with reward 1.0. They now run in an isolated world, on one
+  copy of the canvas, and fail if the canvas or document is replaced.
+  *Behaviour change:* checks may use only `__forge`, DOM reads and language built-ins; page globals, event
+  handlers, custom properties, `__forge.errors`/`.console`/`.stats`, `eval`/`Function` and `async` checks fail with an error. `page:` checks can read them,
+  but never count towards a score.
+- **Benchmarks: tasks no longer share seeds.** Seeds derive from (task id, repetition), are the same for every
+  strategy (now including `PromptBandit`, new `base_seed` option) and are recorded in full. `metrics.seed` is
+  `null` when unknown instead of repeating the assigned seed. New runs do not repeat published seeds.
+- **Benchmarks: each run owns its optimizer.** Benchmarks running at the same time in one `Forge` shared one
+  optimizer and overwrote each other's seeds. Every run now constructs its own, and is refused if that is not
+  possible. Behaviour change: a benchmarked bandit always starts untrained and no longer trains the bandit
+  that `run_task` uses; custom optimizers need `fresh()` or `optimizer_factory`.
+- **Sandbox: `worker_limits.wall_timeout_s` is enforced as configured.** It was silently raised to 6 h, so worker
+  and browser could outlive the configured 60 s; the long-lived worker always enforced per-request deadlines
+  (task timeout + 2 s). Behaviour change: an effective timeout above `wall_timeout_s - 13 s` is refused instead of
+  run, and the browser restarts about once a minute.
+- **Sandbox: `sandbox.timeout_s` now caps every task** (it was validated but never used). The effective timeout is
+  the smaller of it and the task's, in all execution modes, enforced by the host. One-shot mode had no
+  per-program deadline and could run a 2 s task for 60 s. A success reported after the timeout is now a timeout.
+  Behaviour change: with the default of 10 s, tasks that ask for more are capped; raise the setting for them.
+  Built-in tasks ask for 10 s and are unaffected. Non-numeric, non-finite and non-positive timeouts are rejected.
+- **Benchmarks: full configuration recorded before the run** in `config.manifest`: requested and effective settings
+  of every component, bandit initial state, task order, planned seeds, commit and environment, with undeterminable
+  values marked unknown. Rows gain `candidate_requests`, `trial_index` and `arm_stats_after`; results files now
+  exist from the start with status `running`. Scoring is unchanged and older results stay readable.
+- **Benchmarks: seeds are verified, not assumed.** `config.seed_schedule.applied` was true whenever the optimizer had a
+  seed attribute, even if it ignored it. It now requires planned, delivered (reported by the provider at the moment
+  of sending) and recorded seeds to agree for every candidate of a finished run. Rows gain `seed_audit`; crashed
+  trials keep their seeds in `candidate_seeds`; a killed run leaves a journal. Mismatches are reported, never
+  repaired, and scoring is unchanged. Custom providers must call `forge.models.report_delivery` to be verifiable.
+- **Benchmarks: duplicate task ids are refused in every suite.** Only suite files were checked. A suite built in code
+  could repeat an id; those tasks got the same seeds and were averaged as one task in a `completed` result.
+- **Benchmarks: optional replication identifiers** (`replication=`, `forge bench run --replication ID`). An identifier
+  gives another reproducible set of model seeds, is recorded in every result record, and is refused if it would reuse
+  seeds of the default plan or of another recorded replication. Without one, seeds are exactly as before.
+- **Benchmarks: comparisons are classified** as `paired`, `unpaired` or `invalid`, with reasons. Before, any two results
+  got a paired p-value, and duplicate task rows were averaged. Behaviour change: `diff_ci95`, `sign_test_p` and
+  `effect_size_dz` are `None` unless pairing is justified, and damaged records give no numbers. Results without a
+  manifest, including the published ones, are `unpaired`. New: `varying=`, `check_results`, `load_results`.
+- **Benchmarks: cancelled trials are left out of the averages, visibly.** A trial cut short was scored on its partial result.
+  It is now marked `cancelled`, kept and counted, and reports state each denominator and that cancellation may not be random.
+  Failed and timed-out trials still count. Behaviour change: `trials_completed` no longer includes cut-short trials, and a
+  run with one has status `cancelled`. The policy is part of the recorded configuration, so its fingerprint changes.
+  Results of uncancelled runs are the same as before, and older results are not recalculated.
+- **Docs: comparing strategies.** `docs/research/COMPARING_STRATEGIES.md` explains why best-of-N against single-shot does
+  not isolate selection, and proposes an experiment that does (not run). `BENCHMARKS.md` has a dated note on the published
+  comparison; its numbers are unchanged.
+- **Paper: version 2.** Withdraws the p-value and confidence intervals of the differences between strategies and corrects
+  related statements; measured results are unchanged. Version 1 is kept in `paper/versions/v1`. Reasons:
+  `docs/reviews/paper-statistics-correction.md`.
+- **Benchmarks: same-named runs finishing in the same second** could overwrite each other's results file.
+  Published result files are unchanged.
 
 ### Fixed during integration
 - E15: default `run_task` failed (`budget=None` rejected by single-shot optimizer).

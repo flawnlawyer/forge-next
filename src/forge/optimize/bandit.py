@@ -25,11 +25,13 @@ from forge.contracts.errors import ValidationError
 from forge.contracts.protocols import EventSink, Generator
 from forge.contracts.types import GenerativeTask, PipelineRun
 
-from ._base import CancelFn, GeneratorCancelled, RunContext, check_threshold, resolve_cancel, reward_of
+from ._base import CancelFn, GeneratorCancelled, RunContext, check_threshold, rebuild, resolve_cancel, reward_of
 
 DEFAULT_VARIANTS = ("default", "concise", "stepwise")
 ALGORITHMS = ("ucb1", "thompson")
 STATE_VERSION = 1
+# attributes that learning or load_state_dict() changes; fresh() starts them anew
+_STATE = ("variants", "algorithm", "seed", "exploration", "_lock", "_rng", "_arms", "_total", "_pull_seed", "_current")
 
 
 def _new_arm() -> Dict[str, float]:
@@ -41,7 +43,8 @@ class PromptBandit:
 
     def __init__(self, variants: Optional[List[str]] = None, algorithm: str = "ucb1", seed: int = 0, *,
                  threshold: float = 0.99, exploration: float = math.sqrt(2.0),
-                 temperature: Optional[float] = None, cancel: Optional[CancelFn] = None) -> None:
+                 temperature: Optional[float] = None, cancel: Optional[CancelFn] = None,
+                 base_seed: Optional[int] = None) -> None:
         vs = list(variants) if variants else list(DEFAULT_VARIANTS)
         if len(set(vs)) != len(vs) or not all(isinstance(v, str) and v for v in vs):
             raise ValidationError("variants must be distinct non-empty strings", details={"variants": vs})
@@ -50,7 +53,9 @@ class PromptBandit:
                                   details={"algorithms": list(ALGORITHMS)})
         self.variants: List[str] = vs
         self.algorithm = algorithm
-        self.seed = int(seed)
+        self.seed = int(seed)             # arm choice (Thompson); not a model sampling seed
+        # model sampling seed of pull i in one run is base_seed + i; None -> global pull counter
+        self.base_seed = None if base_seed is None else int(base_seed)
         self.threshold = check_threshold(threshold)
         self.exploration = float(exploration)
         self.temperature = temperature
@@ -60,6 +65,40 @@ class PromptBandit:
         self._arms: Dict[str, Dict[str, float]] = {v: _new_arm() for v in vs}
         self._total = 0
         self._pull_seed = 0   # global pull counter -> distinct generator seeds across tasks
+        # what fresh() starts from; load_state_dict() and update() change the public attributes, not this
+        self._initial = (tuple(vs), self.algorithm, self.seed, self.exploration)
+        self._current = self._initial[1:]         # as last set by the constructor or load_state_dict()
+
+    def fresh(self) -> "PromptBandit":
+        """A new bandit as the constructor made this one: same settings, nothing learned or loaded."""
+        with self._lock:
+            if (self.algorithm, self.seed, self.exploration) != self._current:
+                raise ValidationError("PromptBandit cannot be reconstructed: algorithm, seed or exploration was "
+                                      "assigned after construction; pass it to the constructor")
+            return rebuild(self, PromptBandit, _STATE, **self.settings(), cancel=self.cancel)
+
+    def settings(self) -> Dict[str, Any]:
+        """Constructor arguments that recreate this bandit untrained."""
+        variants, algorithm, seed, exploration = self._initial
+        return {"variants": list(variants), "algorithm": algorithm, "seed": seed, "exploration": exploration,
+                "threshold": self.threshold, "temperature": self.temperature, "base_seed": self.base_seed}
+
+    def effective_config(self, budget: Optional[int] = None) -> Dict[str, Any]:
+        """What a run with ``budget`` uses, including what the bandit knows right now.
+
+        ``initial_state`` and the (prompt variant, reward) pairs of the run's candidates, in order, determine
+        every later arm statistic: replay them through ``update()``.
+        """
+        with self._lock:
+            state = self.state_dict()
+            rng = state.pop("rng_state")
+            if self._rng.getstate() == random.Random(self.seed).getstate():
+                rng = "as seeded by arm_choice_seed"
+            return {"max_candidates": budget, "algorithm": self.algorithm, "arm_choice_seed": self.seed,
+                    "exploration": self.exploration if self.algorithm == "ucb1" else None,
+                    "threshold": self.threshold, "temperatures": [self.temperature], "learns": "after every candidate",
+                    "initial_state": {"variants": state["variants"], "arms": state["arms"],
+                                      "total_pulls": state["total_pulls"], "rng": rng}}
 
     # ------------------------------------------------------------- policy
     def select_arm(self) -> str:
@@ -122,16 +161,16 @@ class PromptBandit:
         ctx = RunContext(self.name, task, generator, budget=budget, run_id=run_id, sink=sink,
                          cancel=resolve_cancel(self.cancel, cancel),
                          config={"algorithm": self.algorithm, "variants": list(self.variants),
-                                 "threshold": self.threshold, "bandit_seed": self.seed})
+                                 "threshold": self.threshold, "bandit_seed": self.seed, "base_seed": self.base_seed})
         variants_used: Dict[str, str] = {}
         try:
-            for _ in range(budget):
+            for i in range(budget):
                 if ctx.cancelled():
                     ctx.stopped_reason = "cancelled"
                     break
                 arm = self.select_arm()
                 with self._lock:
-                    seed = self._pull_seed
+                    seed = self._pull_seed if self.base_seed is None else self.base_seed + i
                     self._pull_seed += 1
                 cand = ctx.generate(seed=seed, temperature=self.temperature, prompt_variant=arm)
                 variants_used[cand.id] = arm
@@ -190,6 +229,7 @@ class PromptBandit:
             self._total = int(state.get("total_pulls", sum(a["pulls"] for a in arms.values())))
             self._pull_seed = int(state.get("pull_seed", self._total))
             self._rng = rng
+            self._current = (self.algorithm, self.seed, self.exploration)
 
     def save(self, path: str) -> None:
         p = Path(path)

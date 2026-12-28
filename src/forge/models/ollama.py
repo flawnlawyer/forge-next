@@ -27,6 +27,7 @@ from forge.contracts.errors import (ConfigError, ModelError, ModelTimeout, Model
                                     ValidationError)
 from forge.contracts.types import GenerationRequest, GenerationResult, ModelInfo
 
+from ._delivery import FAILED, RECEIVED, SENDING, SENT, report_delivery
 from .catalog import estimate_memory, infer_capabilities
 
 log = logging.getLogger("forge.models.ollama")
@@ -58,6 +59,29 @@ def _ns_to_s(v: Any) -> Optional[float]:
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         return float(v) * _NS
     return None
+
+
+# Sampling and context options of /api/generate that change the output.
+_SERVER_OPTIONS = ("num_ctx", "num_batch", "num_gpu", "num_keep", "num_thread", "top_k", "top_p", "min_p", "typical_p",
+                   "repeat_last_n", "repeat_penalty", "presence_penalty", "frequency_penalty", "stop")
+
+
+def _model_file_parameters(text: str) -> Dict[str, Any]:
+    """Parse ``parameters`` of /api/show: one ``name   value`` per line, strings quoted, ``stop`` repeated."""
+    out: Dict[str, Any] = {}
+    for line in text.splitlines():
+        name, _, raw = line.strip().partition(" ")
+        if not name:
+            continue
+        try:
+            value = json.loads(raw.strip())
+        except ValueError:
+            value = raw.strip().strip('"')
+        if name == "stop":
+            out.setdefault("stop", []).append(value)
+        else:
+            out[name] = value
+    return out
 
 
 def _keep_alive(seconds: Optional[float]) -> Any:
@@ -100,6 +124,13 @@ def _redact_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, "***@" + host, parts.path, parts.query, parts.fragment))
 
 
+def _delivery_state(cause: Optional[BaseException]) -> str:
+    """How far a failed request got. urllib wraps errors in URLError only until the request is fully written."""
+    if isinstance(cause, urllib.error.HTTPError):       # a subclass of URLError: the server answered
+        return RECEIVED
+    return FAILED if isinstance(cause, urllib.error.URLError) else SENT
+
+
 class OllamaProvider:
     """:class:`forge.contracts.protocols.ModelProvider` backed by the Ollama REST API."""
 
@@ -124,6 +155,12 @@ class OllamaProvider:
         self.unload_wait_s = 10.0
         # Explicitly no proxies: environment HTTP(S)_PROXY must not intercept local traffic.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def effective_config(self) -> Dict[str, Any]:
+        """``decided_by_server``: options that a request leaves out unless they are set. The model file or the
+        Ollama server then chooses, and only the model file's choice is reported (``describe()``)."""
+        return {"name": self.name, "endpoint": self.display_url, "timeout_s": self.timeout_s,
+                "keep_alive_s": self.keep_alive_s, "decided_by_server": list(_SERVER_OPTIONS)}
 
     # ------------------------------------------------------------------ http
     def _open(self, path: str, payload: Optional[Dict[str, Any]], timeout: float,
@@ -262,6 +299,8 @@ class OllamaProvider:
                          quantization=str(d.get("quantization_level") or ""),
                          details={"format": d.get("format", ""), "families": families,
                                   "modified_at": data.get("modified_at", "")})
+        if isinstance(data.get("parameters"), str) or "parameters" not in data:
+            info.details["parameters"] = _model_file_parameters(data.get("parameters") or "")
         arch = mi.get("general.architecture") if isinstance(mi, dict) else None
         if isinstance(mi, dict):
             for key, value in mi.items():
@@ -330,7 +369,13 @@ class OllamaProvider:
                   request.model, len(request.prompt), len(request.system), len(request.images))
         t0 = time.perf_counter()
         deadline = t0 + timeout
-        resp = self._open("/api/generate", payload, timeout, request.model)
+        delivery = report_delivery(payload["options"].get("seed"), SENDING)     # from the body, not from the request
+        try:
+            resp = self._open("/api/generate", payload, timeout, request.model)
+        except (ModelError, ModelTimeout, ModelUnavailable) as exc:
+            delivery.update(_delivery_state(exc.__cause__))
+            raise
+        delivery.update(RECEIVED)
         parts: List[str] = []
         final: Optional[Dict[str, Any]] = None
         first_token_s: Optional[float] = None

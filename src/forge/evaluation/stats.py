@@ -19,6 +19,10 @@ __all__ = ["mean", "stdev", "median", "percentile", "CI", "bootstrap_ci", "pass_
            "paired_bootstrap", "sign_test", "sign_test_counts", "cohen_d", "paired_effect_size"]
 
 
+BOOTSTRAP_RESAMPLES = 2000          # used for every reported interval
+BOOTSTRAP_SEED = 0
+
+
 def _values(xs: Sequence[float], what: str = "values") -> List[float]:
     vals = [float(x) for x in xs]
     if not vals:

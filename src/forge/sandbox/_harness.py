@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 from forge.contracts.errors import ValidationError
 from forge.contracts.types import SandboxRequest
+from forge.sandbox._checkscope import SCOPE_JS
 
 MAX_DIM = 4096
 
@@ -25,11 +26,8 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline
 # the worker turns such console messages into ``blocked_requests`` entries.
 BLOCKED_MARKER = "[forge-blocked]"
 
-_PRELUDE = r"""
-(function () {
-  'use strict';
-  var CFG = __FORGE_CFG__;
-  var W = window, D = document;
+# Shared by the page prelude and the trusted world, so both measure the canvas identically.
+_INTRINSICS = r"""  var W = window, D = document;
   var apply = Reflect.apply, defineProperty = Object.defineProperty, freeze = Object.freeze;
   var getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
   var ArrayPush = Array.prototype.push, ArraySlice = Array.prototype.slice, ArrayJoin = Array.prototype.join;
@@ -38,7 +36,77 @@ _PRELUDE = r"""
   var parseIntFn = parseInt, isFiniteFn = isFinite, TypeErrorCtor = TypeError;
   var origConsole = W.console, origConsoleError = origConsole.error;
   var setTimeoutFn = W.setTimeout, EventCtor = W.Event;
+"""
 
+_HELPERS = r"""  var canvas = D.getElementById('forge-canvas');
+  var createElement = D.createElement;
+  var CanvasProto = HTMLCanvasElement.prototype, C2D = CanvasRenderingContext2D.prototype;
+  var getContext = CanvasProto.getContext;
+  var cw = getOwnPropertyDescriptor(CanvasProto, 'width'), ch = getOwnPropertyDescriptor(CanvasProto, 'height');
+  var fillStyleSet = getOwnPropertyDescriptor(C2D, 'fillStyle').set;
+  var fillRect = C2D.fillRect, drawImage = C2D.drawImage, getImageData = C2D.getImageData;
+  var dataGet = getOwnPropertyDescriptor(ImageData.prototype, 'data').get;
+
+  function region(sx, sy, w, h) {
+    var c = apply(createElement, D, ['canvas']);
+    apply(cw.set, c, [w]); apply(ch.set, c, [h]);
+    var ctx = apply(getContext, c, ['2d', {willReadFrequently: true}]);
+    apply(fillStyleSet, ctx, ['#ffffff']);
+    apply(fillRect, ctx, [0, 0, w, h]);
+    apply(drawImage, ctx, [canvas, sx, sy, w, h, 0, 0, w, h]);
+    return apply(dataGet, apply(getImageData, ctx, [0, 0, w, h]), []);
+  }
+  function rawRegion(sx, sy) {
+    var c = apply(createElement, D, ['canvas']);
+    apply(cw.set, c, [1]); apply(ch.set, c, [1]);
+    var ctx = apply(getContext, c, ['2d', {willReadFrequently: true}]);
+    apply(drawImage, ctx, [canvas, sx, sy, 1, 1, 0, 0, 1, 1]);
+    return apply(dataGet, apply(getImageData, ctx, [0, 0, 1, 1]), []);
+  }
+  function inBounds(x, y) {
+    return x >= 0 && y >= 0 && x < apply(cw.get, canvas, []) && y < apply(ch.get, canvas, []);
+  }
+  // Contract v1.3: pixel() is the RAW canvas RGBA (getImageData, no compositing).
+  function pixel(x, y) {
+    x = MathFloor(NumberFn(x)); y = MathFloor(NumberFn(y));
+    if (!inBounds(x, y)) { return null; }
+    var d = rawRegion(x, y);
+    return [d[0], d[1], d[2], d[3]];
+  }
+  // Colour as displayed: composited onto the white page background (what the screenshot shows).
+  function compositedPixel(x, y) {
+    x = MathFloor(NumberFn(x)); y = MathFloor(NumberFn(y));
+    if (!inBounds(x, y)) { return null; }
+    var d = region(x, y, 1, 1);
+    return [d[0], d[1], d[2], d[3]];
+  }
+  function parseHex(hex) {
+    var h = StringFn(hex);
+    if (h.charAt(0) === '#') { h = apply(StrSlice, h, [1]); }
+    if (h.length === 3) { h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2); }
+    if (h.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(h)) { throw new TypeErrorCtor('colorFraction: expected "#rrggbb"'); }
+    return [parseIntFn(apply(StrSlice, h, [0, 2]), 16), parseIntFn(apply(StrSlice, h, [2, 4]), 16),
+            parseIntFn(apply(StrSlice, h, [4, 6]), 16)];
+  }
+  function colorFraction(hex, tolerance) {
+    var rgb = parseHex(hex);
+    var tol = (tolerance === undefined || tolerance === null) ? 24 : NumberFn(tolerance);
+    if (!isFiniteFn(tol) || tol < 0) { throw new TypeErrorCtor('colorFraction: bad tolerance'); }
+    var w = apply(cw.get, canvas, []), h = apply(ch.get, canvas, []);
+    if (w === 0 || h === 0) { return 0; }
+    var d = region(0, 0, w, h), n = w * h, hit = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      if (MathAbs(d[i] - rgb[0]) <= tol && MathAbs(d[i + 1] - rgb[1]) <= tol && MathAbs(d[i + 2] - rgb[2]) <= tol) { hit++; }
+    }
+    return hit / n;
+  }
+"""
+
+_PRELUDE = r"""
+(function () {
+  'use strict';
+  var CFG = __FORGE_CFG__;
+__INTRINSICS__
   function str(x, n) {
     var t;
     try { t = (typeof x === 'string') ? x : StringFn(x); } catch (e) { t = '[unprintable]'; }
@@ -174,69 +242,7 @@ _PRELUDE = r"""
   try { lock(W.navigator, 'sendBeacon', function (u) { report('sendBeacon', u); return false; }); } catch (e) {}
 
   // ---------------------------------------------------------------- helpers
-  var canvas = D.getElementById('forge-canvas');
-  var createElement = D.createElement;
-  var CanvasProto = HTMLCanvasElement.prototype, C2D = CanvasRenderingContext2D.prototype;
-  var getContext = CanvasProto.getContext;
-  var cw = getOwnPropertyDescriptor(CanvasProto, 'width'), ch = getOwnPropertyDescriptor(CanvasProto, 'height');
-  var fillStyleSet = getOwnPropertyDescriptor(C2D, 'fillStyle').set;
-  var fillRect = C2D.fillRect, drawImage = C2D.drawImage, getImageData = C2D.getImageData;
-  var dataGet = getOwnPropertyDescriptor(ImageData.prototype, 'data').get;
-
-  function region(sx, sy, w, h) {
-    var c = apply(createElement, D, ['canvas']);
-    apply(cw.set, c, [w]); apply(ch.set, c, [h]);
-    var ctx = apply(getContext, c, ['2d', {willReadFrequently: true}]);
-    apply(fillStyleSet, ctx, ['#ffffff']);
-    apply(fillRect, ctx, [0, 0, w, h]);
-    apply(drawImage, ctx, [canvas, sx, sy, w, h, 0, 0, w, h]);
-    return apply(dataGet, apply(getImageData, ctx, [0, 0, w, h]), []);
-  }
-  function rawRegion(sx, sy) {
-    var c = apply(createElement, D, ['canvas']);
-    apply(cw.set, c, [1]); apply(ch.set, c, [1]);
-    var ctx = apply(getContext, c, ['2d', {willReadFrequently: true}]);
-    apply(drawImage, ctx, [canvas, sx, sy, 1, 1, 0, 0, 1, 1]);
-    return apply(dataGet, apply(getImageData, ctx, [0, 0, 1, 1]), []);
-  }
-  function inBounds(x, y) {
-    return x >= 0 && y >= 0 && x < apply(cw.get, canvas, []) && y < apply(ch.get, canvas, []);
-  }
-  // Contract v1.3: pixel() is the RAW canvas RGBA (getImageData, no compositing).
-  function pixel(x, y) {
-    x = MathFloor(NumberFn(x)); y = MathFloor(NumberFn(y));
-    if (!inBounds(x, y)) { return null; }
-    var d = rawRegion(x, y);
-    return [d[0], d[1], d[2], d[3]];
-  }
-  // Colour as displayed: composited onto the white page background (what the screenshot shows).
-  function compositedPixel(x, y) {
-    x = MathFloor(NumberFn(x)); y = MathFloor(NumberFn(y));
-    if (!inBounds(x, y)) { return null; }
-    var d = region(x, y, 1, 1);
-    return [d[0], d[1], d[2], d[3]];
-  }
-  function parseHex(hex) {
-    var h = StringFn(hex);
-    if (h.charAt(0) === '#') { h = apply(StrSlice, h, [1]); }
-    if (h.length === 3) { h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2); }
-    if (h.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(h)) { throw new TypeErrorCtor('colorFraction: expected "#rrggbb"'); }
-    return [parseIntFn(apply(StrSlice, h, [0, 2]), 16), parseIntFn(apply(StrSlice, h, [2, 4]), 16),
-            parseIntFn(apply(StrSlice, h, [4, 6]), 16)];
-  }
-  function colorFraction(hex, tolerance) {
-    var rgb = parseHex(hex);
-    var tol = (tolerance === undefined || tolerance === null) ? 24 : NumberFn(tolerance);
-    if (!isFiniteFn(tol) || tol < 0) { throw new TypeErrorCtor('colorFraction: bad tolerance'); }
-    var w = apply(cw.get, canvas, []), h = apply(ch.get, canvas, []);
-    if (w === 0 || h === 0) { return 0; }
-    var d = region(0, 0, w, h), n = w * h, hit = 0;
-    for (var i = 0; i < d.length; i += 4) {
-      if (MathAbs(d[i] - rgb[0]) <= tol && MathAbs(d[i + 1] - rgb[1]) <= tol && MathAbs(d[i + 2] - rgb[2]) <= tol) { hit++; }
-    }
-    return hit / n;
-  }
-
+__HELPERS__
   // ---------------------------------------------------------------- runner
   // One-shot entry point used by the worker to run the user code as a classic inline script.
   // load / DOMContentLoaded listeners and window.onload registered by the code are invoked
@@ -291,6 +297,39 @@ _PRELUDE = r"""
 """
 
 
+# Task checks run here: a Chromium isolated world. It shares the DOM (so it sees the same canvas) but has
+# its own globals, built-ins and prototypes, which page scripts cannot reach. Created and pinned to the
+# canvas BEFORE the user code runs. Regression: checks used to run in the page's own realm, where
+# `Math.abs = () => 0` made a completely wrong drawing pass every pixel check.
+_TRUSTED = r"""
+(function () {
+  'use strict';
+  var CFG = __FORGE_CFG__;
+__INTRINSICS__
+__HELPERS__
+  var api = {pixel: pixel, rawPixel: pixel, compositedPixel: compositedPixel, colorFraction: colorFraction,
+             width: CFG.w, height: CFG.h, seed: CFG.seed};
+  // Called once, after the page has settled: checks then all measure ONE copied frame, so code that keeps
+  // animating cannot show each check a different picture. Throws (checks fail) if the canvas is gone.
+  var live = canvas;
+  defineProperty(W, '__forgeSeal', {value: function () {
+    if (!live.isConnected || live.ownerDocument !== D) { throw new Error('the harness canvas was removed from the page'); }
+    var c = apply(createElement, D, ['canvas']), w = live.width, h = live.height;
+    c.width = w; c.height = h;
+    if (w && h) { c.getContext('2d', {willReadFrequently: true}).drawImage(live, 0, 0); }
+    canvas = c;
+    return true;
+  }});
+
+__SCOPE__})();
+"""
+
+TRUSTED_WORLD_NAME = "forge-checks"
+# Takes no argument on purpose: nothing the page reports ever enters the trusted world.
+SEAL_JS = "__forgeSeal()"
+PAGE_CHECK_PREFIX = "page:"
+
+
 def _int(name: str, v: Any, lo: int, hi: int) -> int:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not v.is_integer()):
         raise ValidationError("%s must be an integer" % name, details={name: repr(v)[:40]})
@@ -317,11 +356,34 @@ def harness_config(request: SandboxRequest, *, max_console: int = 200, max_conso
     }
 
 
+def _fill(template: str, cfg_json: str) -> str:
+    return (template.replace("__INTRINSICS__", _INTRINSICS).replace("__HELPERS__", _HELPERS)
+            .replace("__SCOPE__", SCOPE_JS)
+            .replace("__FORGE_CFG__", cfg_json))
+
+
+def build_trusted_world(request: SandboxRequest) -> str:
+    """Script that installs ``__forge`` in the isolated world used for task checks."""
+    return _fill(_TRUSTED, json.dumps(harness_config(request), allow_nan=False))
+
+
+def is_page_check(expression: str) -> bool:
+    """True for a ``page:`` check. The code under test controls its answer: never use it for scoring."""
+    return expression.lstrip().startswith(PAGE_CHECK_PREFIX)
+
+
+def split_check(expression: str) -> Tuple[str, bool]:
+    """``(javascript, in_page)``. ``page:`` opts in to the page realm, whose answers code can forge."""
+    if is_page_check(expression):
+        return expression.lstrip()[len(PAGE_CHECK_PREFIX):], True
+    return expression, False
+
+
 def build_harness(request: SandboxRequest) -> str:
     """Return the harness HTML for ``request``. The user code is NOT part of it."""
     cfg = harness_config(request)
     cfg_json = json.dumps(cfg, allow_nan=False)  # numbers/null only
-    prelude = _PRELUDE.replace("__FORGE_CFG__", cfg_json).replace("__MARKER__", BLOCKED_MARKER)
+    prelude = _fill(_PRELUDE, cfg_json).replace("__MARKER__", BLOCKED_MARKER)
     return (
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n"
         "<meta http-equiv=\"Content-Security-Policy\" content=\"%s\">\n"
@@ -333,7 +395,7 @@ def build_harness(request: SandboxRequest) -> str:
     ) % (CSP, cfg["w"], cfg["h"], prelude)
 
 
-# Called by the worker with the code passed as an evaluate() argument (a JSON value, never HTML).
+# Called by the worker with the code as a JSON string literal (never HTML).
 RUN_USER_CODE_JS = "(code) => { const run = window.__forgeRun; return typeof run === 'function' ? run(code) : false; }"
 
 # Reads the in-page capture state through the frozen API (values are re-validated in Python).
@@ -345,14 +407,22 @@ READ_STATE_JS = """() => {
 }"""
 
 
-def check_js(expression: str) -> str:
+def check_js(expression: str, *, in_page: bool = False) -> str:
     """Wrap a (trusted, task-authored) check expression with an in-page guard.
 
-    Check expressions come from task definitions, not from the model. They run in the page
-    realm, so they can only affect the page, never the host.
+    Check expressions come from task definitions, not from the model. They run in the trusted
+    isolated world (or, with ``page:``, in the page), so they can never affect the host.
+
+    In the trusted world the expression sees only the names in ``_checkscope``. It is strict code (no way
+    to the real window through ``this``). The engine's own parser enforces that it is one expression: it
+    must parse inside both ``[...]`` and ``(...)``, in the same script, before anything runs.
     """
+    body = "\n" + expression + "\n"
+    value = "(" + body + ")" if in_page else (
+        "__forgeRunCheck(function () { with (__forgeScope) { return (function () { 'use strict';"
+        " void function () { [" + body + "]; (" + body + "); }; return (" + body + "); })(); } })")
     return (
-        "(() => { try { const __forgeChk$v = (\n" + expression + "\n);"
+        "(() => { try { const __forgeChk$v = " + value + ";"
         " let __forgeChk$s; const __forgeChk$t = typeof __forgeChk$v;"
         " if (__forgeChk$v === null || __forgeChk$t === 'number' || __forgeChk$t === 'boolean' || __forgeChk$t === 'string') { __forgeChk$s = __forgeChk$v; }"
         " else if (__forgeChk$t === 'undefined') { __forgeChk$s = null; }"

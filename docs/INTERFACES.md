@@ -57,8 +57,9 @@ Contract v1.2 (after A2 delivery): `ProcessLimits.job_memory_bytes`, `ProcessLim
 changing thread counts (an Ollama `num_thread` change forces a model reload). `derive_budget(hw, base,
 explicit=[field names])` — the config loader passes the budget keys the user actually set.
 
-`ProcessLimits.wall_timeout_s` is the child's **lifetime** limit. Long-lived workers pass a large
-value and enforce per-request deadlines themselves.
+`ProcessLimits.wall_timeout_s` is the child's **lifetime** limit. The sandbox worker gets
+the configured value, enforces per-request deadlines itself and is replaced before a request could outlive it.
+`SandboxConfig.timeout_s` caps every request: the effective timeout is the smaller of it and the request's.
 
 ## forge.storage (A1)
 
@@ -87,6 +88,8 @@ class ModelManager:      def __init__(self, provider: ModelProvider, *, admissio
 def estimate_memory(info: ModelInfo, context_tokens: int = 4096) -> int
 def select_model(models: list[ModelInfo], *, available_bytes: int, capability: str = "code") -> ModelInfo | None
 CATALOG: list[ModelInfo]                                   # known CPU-friendly models; values marked approximate
+def report_delivery(seed, state="received") -> Delivery    # providers: once per attempt, with the seed in the request
+def observe_deliveries(callback) -> ContextManager         # hears the reports made in the current context
 ```
 
 ## forge.sandbox (A4)
@@ -105,7 +108,12 @@ def build_harness(request: SandboxRequest) -> str          # the HTML page
   getImageData, no compositing),
   `window.__forge.colorFraction("#rrggbb", tolerance=24) -> 0..1`: fraction of canvas pixels whose colour,
   after compositing onto WHITE using alpha, has per-channel max |difference| <= tolerance (v1.3),
-  `window.__forge.errors` (array of strings).
+  `window.__forge.errors` (array of strings; page-reported, so readable only by `page:` checks, never scored).
+- Checks run in an isolated world: same DOM and canvas, separate globals and built-ins, so generated code
+  cannot redefine them. Helpers read one copy of the canvas taken after settling. A check that cannot be
+  evaluated fails. Only `__forge`, DOM reads and language built-ins are in scope; anything else is an error
+  (list in `docs/modules/sandbox.md`). `page:<expr>` reads page globals; it is forgeable and never counts as passed in scoring.
+- Checks measure the canvas; `VisualExpectation` measures the screenshot. Passing one does not imply the other.
 - Each sandbox request runs in a FRESH page/context (top-level `const` from a previous candidate must
   not leak).
 - `Math.random` seeded (mulberry32, `SandboxRequest.seed`); network APIs stubbed; real enforcement
@@ -132,16 +140,23 @@ class DefaultEvaluator:   def __init__(self, *, artifacts: ArtifactStore | None 
 class WeightedReward:     def __init__(self, weights: dict[str, float] | None = None)
 class GatedReward:        def __init__(self, gate: str = "executed", inner: RewardFunction | None = None)
 @dataclass class BenchmarkSuite: name: str; version: str; description: str; tasks: list[GenerativeTask]; references: dict[str, str]; sha256: str = ""; source: str = ""
+# task ids must be unique: load_suite and run_suite raise ValidationError otherwise
 def load_suite(name_or_path: str) -> BenchmarkSuite        # built-ins: "smoke", "canvas-basic"
 def list_suites() -> list[str]
 def capture_environment(provider: ModelProvider | None = None) -> dict   # software versions
 def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Store | None = None,
-              optimizer: Optimizer | None = None, budget: int = 1, repetitions: int = 1,
-              name: str = "", config: dict | None = None, hardware: HardwareProfile | None = None,
+              optimizer: Optimizer | None = None,      # must have fresh(); never run itself
+              optimizer_factory: Callable[[], Optimizer] | None = None,
+              budget: int = 1, repetitions: int = 1, name: str = "", config: dict | None = None, hardware: HardwareProfile | None = None,
               model_info: ModelInfo | None = None, simulated: bool = False,
               results_dir: str | None = None, sink: EventSink | None = None,
-              cancel: Callable[[], bool] | None = None) -> ExperimentRecord
-def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b) -> dict
+              cancel: Callable[[], bool] | None = None,
+              replication: str | None = None) -> ExperimentRecord      # another set of model seeds; None = default seeds
+def shared_seeds(a: ExperimentRecord, b: ExperimentRecord) -> list[dict] | None    # planned in both; None = unknown
+def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b, *, varying="optimizer") -> dict
+    # ["classification"]: "paired" | "unpaired" (no CI, p-value, effect size) | "invalid" (no numbers)
+def check_results(exp: ExperimentRecord, trials) -> list[dict]             # contradictions inside one record
+def load_results(path) -> tuple[ExperimentRecord, list]                    # results file of any age, unrepaired
 # forge.evaluation.stats: mean, stdev, median, percentile, bootstrap_ci, pass_at_k, paired_bootstrap
 # forge.evaluation.image: decode_png(bytes) -> Image(width, height, rgba bytes); pure-python fallback when Pillow absent
 ```
@@ -164,7 +179,11 @@ Contract v1.1 (after A6 delivery): `Optimizer.optimize(..., budget: int | None, 
 `run.config["cancelled"] is True` (the `pipeline.run` job handler must check it and finish the job
 as CANCELLED). `Candidate.prompt_variant` records the template used. Bandit learning state lives on
 the optimizer instance: `forge.api` keeps ONE optimizer instance per strategy per `Forge` and may
-persist `PromptBandit.state_dict()` under `<home>/state/bandit.json`.
+persist `PromptBandit.state_dict()` under `<home>/state/bandit.json`. Benchmarks do not use that instance: each
+constructs its own through `fresh()` or the registry factory.
+
+Optional on any component: `effective_config() -> dict` (JSON data; optimizers take `budget`). Benchmarks record it
+in `config.manifest`; a component without it is recorded as unknown.
 
 ## forge.runtime (A1)
 

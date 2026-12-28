@@ -26,21 +26,43 @@ missing Playwright or Chromium makes `available()` return False and `execute()` 
 host (forge process)                    worker: python -m forge.sandbox._worker (JSON lines on stdin/stdout)
 PlaywrightSandbox ──spawn_limited──►    Job Object / POSIX session  ─── Playwright driver ─── Chromium (+renderers)
   reader thread (stdout → queue)          per request: new BrowserContext + page, closed afterwards
-  per-request deadline = timeout+2 s      route("**/*") abort, offline, CSP, stubs, dialogs dismissed
+  kill deadline = eff. timeout+2 s       route("**/*") abort, offline, CSP, stubs, dialogs dismissed
   on overrun: kill whole tree, restart    screenshot → base64 → host → ArtifactStore (kind="screenshot")
 ```
 
 * The worker is long-lived (one Chromium launch is reused) and is started lazily under
-  `forge.resources.limits.spawn_limited` with `config.worker_limits`. Its lifetime wall is set to 6 h,
-  `max_processes` gets a floor of 32 (default 64) because Chromium spawns several processes, and
+  `forge.resources.limits.spawn_limited` with `config.worker_limits`. `max_processes` gets a floor of 32 (default 64) because Chromium spawns several processes, and
   `job_memory_bytes` defaults to `memory_bytes`. The worker is recycled before reaching 70 % of the
-  job-wide CPU-time limit or of its lifetime, after 500 requests, or when a request carries different
-  `limits`.
+  job-wide CPU-time limit, when its remaining lifetime cannot cover the next request, after 500 requests,
+  or when a request carries different `limits`.
+* **Three wall-clock limits apply:**
+
+  | Limit | Value | What it stops |
+  |---|---|---|
+  | program | effective timeout: the smaller of the task's `timeout_s` and `sandbox.timeout_s` (both 10 s by default) | nothing that takes longer can succeed: the worker stops a responsive page, and the host turns a success that arrives later into a timeout |
+  | host kill | effective timeout + 2 s (default 12 s) | a program that does not end, such as `while(true){}`: the host kills the whole tree |
+  | worker lifetime | `worker_limits.wall_timeout_s` (default 60 s) | worker and browser, busy or idle, counted from their start |
+
+  The lifetime is enforced as configured. It never cuts a request short: a request longer than
+  `wall_timeout_s - 13 s` (2 s grace, 1 s margin, 10 s to start a browser) is refused, and a benchmark with such a
+  task does not start. Only the effective timeout counts here. A
+  higher value also saves browser starts (about 1 s each).
+* **`sandbox.timeout_s` is a global cap.** It shortens tasks that ask for more and never lengthens one that asks
+  for less. To run 30 s tasks, set it to 30 or more; above 47 s, also raise `wall_timeout_s`.
+  - It applies to the long-lived worker, the plain-subprocess fallback and one-shot mode. The pipeline applies it
+    too, so other sandbox backends receive the capped value; enforcing it is then up to them.
+  - The host enforces it with its own clock; nothing in the page is trusted. The 2 s are for the worker to report
+    a timeout, not extra running time that can still pass. An endless program does keep a CPU busy until the kill.
+  - In one-shot mode the worker signals when it starts the request, and the host counts from there. Without the
+    signal the lifetime limit applies.
+  - Requested, configured and effective values are recorded in `resource_usage.limits_applied["timeouts"]`, in the
+    sandbox stage, in every benchmark row (`sandbox_timeouts`) and per task in the experiment manifest.
+  - All timeouts must be numbers in (0, 600]; anything else is rejected.
 * If `forge.resources` is missing (or reports `LimitsUnavailable`) the worker runs as a plain subprocess
   in its own process group, with only the host deadline and tree kill (`taskkill /T` / `killpg`). This is
   recorded as `resource_usage.limits_applied["fallback"]`. If a `ProcessLimiter` is given and
   `spawn_limited` is missing, each request runs as a one-shot worker under `limiter.run()`.
-* The host reads replies on a reader thread with a deadline of `request.timeout_s + 2 s`. If the reply
+* The host reads replies on a reader thread with a deadline of the effective timeout + 2 s. If the reply
   is late (e.g. `while(true){}`), the whole tree is killed (`LimitedProcess.kill("wall_timeout")`). The
   result is `ok=False, timed_out=True, error=SandboxTimeout`, and the next request starts a fresh worker.
   If the worker crashes, the result carries `SandboxError` (exit code, stderr tail) and the worker restarts.
@@ -81,6 +103,92 @@ Helpers capture `Reflect.apply`, canvas/2D prototype methods and property access
 Poisoning `getImageData`, `getContext`, `Reflect.apply` or `Array.prototype.slice` does not change
 `pixel`/`colorFraction` (tested).
 
+## Where code runs and how checks measure
+
+| World | What runs there | Trust |
+|---|---|---|
+| Page (main) world | generated code, the harness prelude, `page:` checks | attacker-controlled |
+| Isolated world `forge-checks` | all other checks and their `__forge` helpers | not reachable from page scripts |
+| Host (Python) | screenshot decoding, visual score, reward | trusted |
+
+1. The harness page loads. The worker creates the isolated world over CDP and pins it to the canvas
+   element, before the generated code runs. The two worlds share the DOM, not globals or prototypes.
+2. The generated code runs and settles. Page-reported errors, console lines and counters are read as
+   untrusted data for the result record. Nothing the page reports is passed to the isolated world.
+3. The isolated world copies the canvas once. `pixel`, `compositedPixel` and `colorFraction` read that copy,
+   so all checks measure the same frame. `__forge.canvas` is still the live element.
+4. Checks run one by one, then the screenshot is taken, then the world is probed again.
+
+**Failure is closed.** There is no fallback to the page world.
+
+| Event | Result |
+|---|---|
+| A check throws or has a syntax error | that check fails |
+| Canvas removed, moved to another document or unreadable | all checks fail with the reason |
+| Document replaced before, during or just after the checks | all checks fail, `ok=False`, `sandbox_violation` |
+| CDP session lost | remaining checks fail and the request reports an error |
+| Isolated world cannot be created | request error, no checks |
+
+The world is addressed by its unique context id, so a new document cannot take its place.
+
+### Two separate measurements
+
+| Channel | Measures | Used for |
+|---|---|---|
+| Canvas checks | pixels of the harness canvas, copied by the isolated world | did the program draw the expected canvas? |
+| Screenshot | the visible page, decoded on the host | visual score: presentation, background, anything over the canvas |
+
+They are not interchangeable and are not required to match: page styling and animation can make them differ
+for honest programs. **Passing canvas checks does not establish that the page is visually correct**, and a
+good visual score does not establish that the canvas checks hold. A task that cares about both needs both.
+
+### What a check may use
+
+A check either measures DOM/rendered state or calls a supported API. Everything else is rejected with
+`'<name>' is unsupported in checks`; it never reads as `undefined` or `null`. The scope is deny-by-default
+and defined in `src/forge/sandbox/_checkscope.py`:
+
+| Supported | Details |
+|---|---|
+| `__forge` | `pixel`, `compositedPixel`, `colorFraction`, `canvas`, `width`, `height`, `seed` |
+| DOM through `document` and `__forge.canvas` | reading text, attributes, `title`, `value`, `checked`, `classList`, `dataset`, `style`, tree navigation, `querySelector(All)`, layout boxes; the 2D context's `getImageData` and state |
+| `getComputedStyle`, `innerWidth`, `innerHeight`, `devicePixelRatio`, `scrollX`, `scrollY` | also as `window.*` |
+| Language | `Math`, `JSON`, `Object`, `Array`, `String`, `Number`, `RegExp`, `Date(value)`, `Map`, `Set`, typed arrays and similar; `instanceof` with common element types |
+
+| Rejected | Why |
+|---|---|
+| Page globals (`window.x`, `x`, `'x' in window`) | they exist only in the page's world |
+| Event handlers and reassigned built-ins (`window.onresize`, `window.fetch`) | each world has its own value |
+| Custom properties on DOM objects (`canvas.flag`) | each world has its own |
+| `document.defaultView`, `top`, `parent`, `.prototype`, `__proto__`, `Object.getPrototypeOf` | routes to the above |
+| `Math.random`, `Date.now()`, `new Date()` | the page's are seeded or frozen, this world's are not |
+| `eval`, `Function`, and the constructors behind function values | code built at run time |
+| `__forge.errors`, `.console`, `.stats` | written by the page: diagnostics, not evidence of correctness |
+| Assigning globals, writing to the DOM, `async` checks, a function as the result, more than one expression | not a measurement |
+
+How it is enforced: names resolve through a scope object, DOM objects are proxies with a fixed property list
+read through getters captured before the generated code ran, and checks are strict code, so `this` does not
+lead to the real window. The JavaScript engine parses the check; nothing is matched as text. An unsupported
+access fails the check even if the check catches the exception.
+
+**Boundary.** This is a guarantee about what a check's own code can name or reach through the objects it is
+given. It is not a proof about arbitrary JavaScript: it relies on the property list, on Chromium's world
+isolation and on V8. Two things stay legal and must not be misread:
+
+* Values a check creates are its own. `({}).x === undefined` says nothing about the page's `Object.prototype`.
+* DOM content is written by the generated code. `document.title === 'done'` measures the title, not that any
+  work was done.
+
+### Migrating old checks
+
+Suites that use `__forge.*`, language built-ins and DOM reads need no change. Rewrite a rejected check as a
+pixel or DOM measurement. `Array.prototype.slice.call(list)` becomes `Array.from(list)`.
+
+`page:<expr>` runs in the page world, for diagnostics and tests of the harness. Suite files that contain it
+are rejected, `DefaultEvaluator` counts it as not passed and lists it under
+`details["checks"]["not_authoritative"]`, the pipeline's `checks_passed` leaves it out, and optimizer feedback
+says why. The prefix was a syntax error before, so no old check changes meaning by it.
+
 ## Threat model and layers of defence
 
 Attacker: the generated JS, with full control of the page realm. Goals: reach the network or the host
@@ -119,10 +227,14 @@ They also verify:
 
 ### Not guaranteed / known limits
 
-* **In-page checks are not authoritative.** They run in the same realm as the hostile code. They are
-  hardened against casual tampering, but code can still draw whatever satisfies them or redefine
-  globals that checks reference. The screenshot, evaluated on the host, is the trustworthy signal.
-  Check expressions come from task authors and are wrapped textually; they are trusted input.
+* **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
+  one moment after settling. It says nothing about what is visible: an element can cover the canvas, or the
+  page can repaint before the screenshot (see "Two separate measurements"). A weak check can also be satisfied by a wrong drawing.
+* `SandboxResult.console` and `dom_stats` include what the page reported. They are hardened, not independent.
+  A scored check on `__forge.errors`, `.console` or `.stats` is an error; `page:` checks can show them, unscored.
+* **`page:` checks can be forged** (see below). The evaluator never counts them as passed.
+* Isolation between worlds is Chromium's. A renderer exploit would defeat it.
+* Check expressions come from task authors and are wrapped textually; they are trusted input.
 * **Whole-tree memory cap.** On Windows `memory_bytes` is a *per-process* commit cap. The sandbox sets
   `ProcessLimits.job_memory_bytes`, but the merged `forge.resources.limits` does not apply it yet: its
   `limits_applied` has no job-memory entry. Until it does, total tree memory is bounded only by
