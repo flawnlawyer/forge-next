@@ -23,6 +23,7 @@ from forge.contracts.types import ExperimentRecord, HardwareProfile, TrialRecord
 
 from . import _outcomes, stats
 from ._manifest import _find_unknown, canonical, fingerprint, is_unknown, plain
+from .rewards import clamp01
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +130,7 @@ def check_results(exp: ExperimentRecord, trials: Any) -> List[Dict[str, Any]]:
     out += _check_outcomes(config, summary, good, planned)
     if not broken and not twice:
         out += _check_summary(summary, _outcomes.scored(good))
+    out += _check_components(config, summary, good)
     out += _check_seeds(exp, good, tasks)
     return out
 
@@ -182,6 +184,53 @@ def _check_summary(summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
                 pairs += [("%r n" % t, d["n"], n[t])] if d.get("n") is not None else []
     wrong = ["%s is %s, the rows give %s" % (k, a, b) for k, a, b in pairs if not _number(a) or abs(a - b) > _TOL]
     return [_reason("summary_contradicts_rows", INVALID, "the summary does not follow from the rows: " + _some(wrong))] if wrong else []
+
+
+def component_means(rows: Sequence[Mapping[str, Any]]) -> Dict[str, float]:
+    """Mean of each score component: over a task's trials, then over tasks. A missing component counts as 0, as in the reward."""
+    names = sorted({str(k) for r in rows for k in _map(r["metrics"].get("components"))})
+    tasks: Dict[str, List[Mapping[str, Any]]] = OrderedDict()
+    for r in rows:
+        tasks.setdefault(r["task_id"], []).append(_map(r["metrics"].get("components")))
+    return OrderedDict((k, stats.mean([stats.mean([clamp01(c.get(k)) for c in v]) for v in tasks.values()])) for k in names)
+
+
+def _reward_from(components: Mapping[str, Any], reward: Mapping[str, Any], weights: Any) -> Optional[float]:
+    """What FORGE's own rewards give for ``components``; None if the record does not describe such a reward."""
+    if "additional_settings" in reward or "settings" in reward:
+        return None
+    if reward.get("class") == "forge.evaluation.rewards.GatedReward":
+        inner = _reward_from(components, _map(reward.get("inner")), weights)
+        return 0.0 if inner is not None and clamp01(components.get(reward.get("gate"))) < 1e-9 else inner
+    weights = reward.get("weights") if weights is None else weights
+    if reward.get("class") != "forge.evaluation.rewards.WeightedReward" or not isinstance(weights, Mapping) \
+            or not all(map(_number, weights.values())):
+        return None
+    return clamp01(math.fsum(w * clamp01(components.get(k)) for k, w in weights.items()))
+
+
+def _check_components(config: Mapping[str, Any], summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Do the score components fit the reward and the summary? With a custom reward only the summary can tell."""
+    wrong = ["%r repetition %d has unusable components" % (r["task_id"], r["repetition"]) for r in rows
+             if "components" in r["metrics"] and not (isinstance(r["metrics"]["components"], Mapping)
+                                                       and all(map(_number, r["metrics"]["components"].values())))]
+    effective = _map(_map(config.get("manifest")).get("effective"))
+    if not wrong and _map(effective.get("generator")).get("class") == "forge.pipeline._pipeline.GenerationPipeline":
+        tasks = effective.get("tasks") if isinstance(effective.get("tasks"), list) else []
+        own = {str(_map(t).get("id")): _map(t).get("reward_weights") for t in tasks}
+        for r in rows:
+            m = r["metrics"]
+            want = _reward_from(_map(m.get("components")), _map(effective.get("reward")), own.get(r["task_id"]))
+            if want is not None and abs(want - m["reward"]) > _TOL:
+                wrong.append("%r repetition %d has reward %s, its components give %s" % (r["task_id"], r["repetition"], m["reward"], round(want, 6)))
+    out = [_reason("components_contradict", INVALID, "score components do not fit the rewards: " + _some(wrong))] if wrong else []
+    noted = summary.get("mean_components")
+    if noted is not None and not wrong:
+        found = component_means(_outcomes.scored(rows))
+        if not isinstance(noted, Mapping) or set(noted) != set(found) or any(not _number(noted[k]) or abs(noted[k] - v) > _TOL
+                                                                            for k, v in found.items()):
+            out.append(_reason("summary_contradicts_rows", INVALID, "the summary does not follow from the rows: mean_components differ"))
+    return out
 
 
 def _check_seeds(exp: ExperimentRecord, rows: Sequence[Mapping[str, Any]],

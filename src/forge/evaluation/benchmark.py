@@ -29,7 +29,7 @@ from forge.contracts.types import (Candidate, Event, ExperimentRecord, Generativ
 from forge.sandbox import check_timeout
 
 from . import _outcomes, stats
-from ._compare import _map, _rows, check_results, compare_experiments
+from ._compare import _map, _rows, check_results, component_means, compare_experiments
 from ._isolation import own_optimizer
 from ._manifest import RequestRecorder, build_manifest, plain
 from ._seeds import Journal, audit_trial, pending, verification
@@ -213,6 +213,7 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     summary["reward_ci95"] = [ci.low, ci.high] if ci else None
     summary["reward_stdev_across_tasks"] = stats.stdev(task_means)
     summary["median_task_reward"] = stats.median(task_means)
+    summary["mean_components"] = component_means(rows)
     weights = {t.id: t.weight for t in (tasks or [])}
     wsum = math.fsum(weights.get(k, 1.0) for k in per_task)
     summary["weighted_mean_reward"] = math.fsum(

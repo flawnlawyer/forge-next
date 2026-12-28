@@ -200,6 +200,9 @@ gate component (default `executed`) is 0.
     reports of damaged records carry a warning at the top. Nothing is repaired. This is an integrity *consistency* check,
     not cryptographic proof of authenticity: a file that was fabricated consistently can pass.
     Confidence intervals, pass@k and timings in the summary are not recomputed.
+    Score components must give the recorded reward, which can be recomputed for FORGE's own rewards, and must fit
+    `summary.mean_components` (runs after 0.1.0rc2). Without a manifest and that field, as in the published results, a changed
+    component is not noticed.
   - The comparison published above was computed before these rules. Its files have no manifest or seed plan and three
     repetitions against one, so `compare_experiments` now classifies it as `unpaired`: it reproduces the differences,
     but no longer gives the intervals and p-values.
