@@ -86,8 +86,11 @@ def test_posix_backend_attribution_and_preexec_logic(monkeypatch):
     """Pure logic of the POSIX backend (runs on any OS; the real POSIX path is untested here)."""
     monkeypatch.setattr(limmod._procfs, "available", lambda root=None: True)
     lim = ProcessLimits(cpu_time_s=1.0, memory_bytes=64 * MiB)
-    b = limmod._PosixBackend(lim, rlimit_as=False)
-    assert b.polls_memory and b.applied["memory_mode"] == "supervisor-rss-poll-100ms"
+    for platform, mode in (("darwin", "supervisor-rss-poll-100ms"), ("linux", "RLIMIT_DATA(per-process)+supervisor-rss-poll-100ms")):
+        with monkeypatch.context() as m:
+            m.setattr(limmod.sys, "platform", platform)
+            b = limmod._PosixBackend(lim, rlimit_as=False)
+        assert b.polls_memory and b.applied["memory_mode"] == mode
     assert b.preexec() is not None   # RLIMIT_CPU
     sigxcpu = getattr(signal, "SIGXCPU", None)
     if sigxcpu is not None:
