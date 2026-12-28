@@ -37,6 +37,7 @@ class ModelConfig(Serializable):
     temperature: float = 0.2
     max_tokens: int = 1024
     num_threads: Optional[int] = None  # None = governor decides
+    cpu_only: bool = False            # True: ask Ollama for zero GPU layers; False: the server decides
 
 
 @dataclass

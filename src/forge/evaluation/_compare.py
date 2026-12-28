@@ -23,6 +23,7 @@ from forge.contracts.types import ExperimentRecord, HardwareProfile, TrialRecord
 
 from . import _outcomes, stats
 from ._manifest import _find_unknown, canonical, fingerprint, is_unknown, plain
+from .rewards import clamp01
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +130,7 @@ def check_results(exp: ExperimentRecord, trials: Any) -> List[Dict[str, Any]]:
     out += _check_outcomes(config, summary, good, planned)
     if not broken and not twice:
         out += _check_summary(summary, _outcomes.scored(good))
+    out += _check_components(config, summary, good)
     out += _check_seeds(exp, good, tasks)
     return out
 
@@ -146,9 +148,15 @@ def _check_outcomes(config: Mapping[str, Any], summary: Mapping[str, Any], rows:
             wrong.append("%s has outcome %r" % (where, m.get("outcome")))
         elif (m["outcome"] == _outcomes.CANCELLED) != (_map(m.get("seed_audit")).get("cut_short") is True):
             wrong.append("%s has outcome %r, its seed audit says otherwise" % (where, m["outcome"]))
+        elif m["outcome"] != _outcomes.CANCELLED and (m["outcome"] == _outcomes.INFRASTRUCTURE_FAILED) != bool(m.get("infrastructure_failures")):
+            wrong.append("%s has outcome %r, its infrastructure failures say otherwise" % (where, m["outcome"]))
+        elif "infrastructure_failures" in scoring and not isinstance(m.get("infrastructure_failures"), list):
+            wrong.append("%s does not say whether an infrastructure failure hit it" % where)
     counts = summary.get("trial_outcomes")
     if counts is not None and not wrong and type(planned) is int:
         found = _outcomes.count(rows, planned, bool(summary.get("interrupted_trial")))
+        if "infrastructure_failures" not in scoring and not found[_outcomes.INFRASTRUCTURE_FAILED]:
+            found.pop(_outcomes.INFRASTRUCTURE_FAILED)                       # recorded before this outcome existed
         if counts != found:
             wrong.append("the outcome counts are %s, the rows give %s" % (counts, dict(found)))
     return [_reason("outcomes_contradict", INVALID, "trial outcomes contradict each other: " + _some(wrong))] if wrong else []
@@ -176,6 +184,53 @@ def _check_summary(summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
                 pairs += [("%r n" % t, d["n"], n[t])] if d.get("n") is not None else []
     wrong = ["%s is %s, the rows give %s" % (k, a, b) for k, a, b in pairs if not _number(a) or abs(a - b) > _TOL]
     return [_reason("summary_contradicts_rows", INVALID, "the summary does not follow from the rows: " + _some(wrong))] if wrong else []
+
+
+def component_means(rows: Sequence[Mapping[str, Any]]) -> Dict[str, float]:
+    """Mean of each score component: over a task's trials, then over tasks. A missing component counts as 0, as in the reward."""
+    names = sorted({str(k) for r in rows for k in _map(r["metrics"].get("components"))})
+    tasks: Dict[str, List[Mapping[str, Any]]] = OrderedDict()
+    for r in rows:
+        tasks.setdefault(r["task_id"], []).append(_map(r["metrics"].get("components")))
+    return OrderedDict((k, stats.mean([stats.mean([clamp01(c.get(k)) for c in v]) for v in tasks.values()])) for k in names)
+
+
+def _reward_from(components: Mapping[str, Any], reward: Mapping[str, Any], weights: Any) -> Optional[float]:
+    """What FORGE's own rewards give for ``components``; None if the record does not describe such a reward."""
+    if "additional_settings" in reward or "settings" in reward:
+        return None
+    if reward.get("class") == "forge.evaluation.rewards.GatedReward":
+        inner = _reward_from(components, _map(reward.get("inner")), weights)
+        return 0.0 if inner is not None and clamp01(components.get(reward.get("gate"))) < 1e-9 else inner
+    weights = reward.get("weights") if weights is None else weights
+    if reward.get("class") != "forge.evaluation.rewards.WeightedReward" or not isinstance(weights, Mapping) \
+            or not all(map(_number, weights.values())):
+        return None
+    return clamp01(math.fsum(w * clamp01(components.get(k)) for k, w in weights.items()))
+
+
+def _check_components(config: Mapping[str, Any], summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Do the score components fit the reward and the summary? With a custom reward only the summary can tell."""
+    wrong = ["%r repetition %d has unusable components" % (r["task_id"], r["repetition"]) for r in rows
+             if "components" in r["metrics"] and not (isinstance(r["metrics"]["components"], Mapping)
+                                                       and all(map(_number, r["metrics"]["components"].values())))]
+    effective = _map(_map(config.get("manifest")).get("effective"))
+    if not wrong and _map(effective.get("generator")).get("class") == "forge.pipeline._pipeline.GenerationPipeline":
+        tasks = effective.get("tasks") if isinstance(effective.get("tasks"), list) else []
+        own = {str(_map(t).get("id")): _map(t).get("reward_weights") for t in tasks}
+        for r in rows:
+            m = r["metrics"]
+            want = _reward_from(_map(m.get("components")), _map(effective.get("reward")), own.get(r["task_id"]))
+            if want is not None and abs(want - m["reward"]) > _TOL:
+                wrong.append("%r repetition %d has reward %s, its components give %s" % (r["task_id"], r["repetition"], m["reward"], round(want, 6)))
+    out = [_reason("components_contradict", INVALID, "score components do not fit the rewards: " + _some(wrong))] if wrong else []
+    noted = summary.get("mean_components")
+    if noted is not None and not wrong:
+        found = component_means(_outcomes.scored(rows))
+        if not isinstance(noted, Mapping) or set(noted) != set(found) or any(not _number(noted[k]) or abs(noted[k] - v) > _TOL
+                                                                            for k, v in found.items()):
+            out.append(_reason("summary_contradicts_rows", INVALID, "the summary does not follow from the rows: mean_components differ"))
+    return out
 
 
 def _check_seeds(exp: ExperimentRecord, rows: Sequence[Mapping[str, Any]],
@@ -322,6 +377,9 @@ def _pair_reasons(a: ExperimentRecord, b: ExperimentRecord, ra: Sequence[Mapping
     ha, hb = (e.hardware.to_dict() if e.hardware else {} for e in (a, b))
     if (ha.get("cpu_model"), ha.get("mem_total")) != (hb.get("cpu_model"), hb.get("mem_total")):
         add("hardware_differs", CAUTION, "experiments ran on different hardware; timing comparisons are invalid")
+    ga, gb = (_map(_map(e.summary).get("model_memory")).get("status") for e in (a, b))
+    if ga and gb and ga != gb:
+        add("gpu_use_differs", CAUTION, "GPU memory of the model was %s in A and %s in B; timing comparisons may be invalid" % (ga, gb))
     if a.id == b.id:
         add("same_experiment", UNPAIRED, "this is one experiment compared with itself")
     return out, conflicts
@@ -414,16 +472,18 @@ def _condition_reasons(a: ExperimentRecord, b: ExperimentRecord, varying: str) -
 
 
 def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b, *, varying: str = "optimizer",
-                        seed: int = stats.BOOTSTRAP_SEED, tol: float = 1e-9) -> Dict[str, Any]:
+                        seed: int = 0, tol: float = 1e-9) -> Dict[str, Any]:
     """Compare B against A over the tasks present in both, as far as the records allow.
 
     ``classification`` is ``paired``, ``unpaired`` or ``invalid`` (see the module docstring) and ``reasons`` says why;
     ``warnings`` has the same messages as text. ``varying`` declares the factor under study, ``"optimizer"`` or
     ``"model"``: it may differ, everything else must be shown to be equal.
 
-    ``diff`` is mean(B - A) of per-task mean rewards. ``diff_ci95`` (paired bootstrap over tasks), ``sign_test_p``
+    ``diff`` is mean(B - A) of per-task mean rewards. ``diff_ci95`` (Student's t over tasks), ``sign_test_p``
     (exact, two-sided, ties within ``tol`` dropped) and ``effect_size_dz`` are ``None`` unless the comparison is paired.
-    An invalid comparison has no numbers at all.
+    An invalid comparison has no numbers at all. Fewer than ``stats.MIN_TASKS`` tasks add the caution ``few_tasks``; if all
+    tasks differ by the same amount there is no interval (``no_interval``). ``interval_method`` names the method. ``seed`` has
+    no effect any more, because the interval uses no random numbers.
     """
     if varying not in FACTORS:
         raise ValidationError("varying must be one of %s" % ", ".join(FACTORS))
@@ -435,6 +495,12 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
                and (not isinstance(r.get("metrics"), Mapping) or _outcomes.counts_in_averages(r))] for rows in (ra, rb)]
     pair, conflicts = _pair_reasons(a, b, *[[r for r in rows if type(r.get("repetition")) is int] for rows in usable], varying)
     reasons += pair
+    for side, rows in (("a", ra), ("b", rb)):
+        hit = Counter(filter(None, map(_outcomes.outage_in, rows)))
+        if hit:
+            reasons.append(_reason("infrastructure_failures", UNPAIRED, "experiment %s has %d trial(s) hit by an infrastructure failure "
+                                   "(%s), which says nothing about the strategy and may not be random" % (side.upper(), sum(hit.values()),
+                                   _some(sorted(hit))), side, codes=dict(hit)))
     if a.id == b.id and canonical(plain(ra)) != canonical(plain(rb)) and sound:
         reasons.append(_reason("identity_conflict", INVALID, "two different sets of results have the same experiment id"))
         sound = False
@@ -444,6 +510,16 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
         reasons.append(_reason("no_common_tasks", UNPAIRED, "the experiments have no task in common"))
     severities = {r["severity"] for r in reasons}
     kind = INVALID if INVALID in severities else UNPAIRED if UNPAIRED in severities else PAIRED
+    ci = None
+    if kind == PAIRED:
+        ma, mb = _task_means(usable[0]), _task_means(usable[1])
+        ci = stats.mean_interval([mb[k][0] - ma[k][0] for k in common], -1.0, 1.0)
+        note = stats.interval_note(len(common), ci is not None)
+        if len(common) < stats.MIN_TASKS:
+            reasons.append(_reason("few_tasks", CAUTION, "only %d task(s) were compared, fewer than %d%s" % (
+                len(common), stats.MIN_TASKS, "; " + note if note else ""), tasks=len(common), min_tasks=stats.MIN_TASKS))
+        elif note:
+            reasons.append(_reason("no_interval", CAUTION, note, tasks=len(common)))
 
     result: Dict[str, Any] = OrderedDict()
     result["classification"] = kind
@@ -454,7 +530,7 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
     result["excluded_tasks"] = sorted((set(ids_a) ^ set(ids_b)) | set(conflicts))
     result["warnings"] = [r["message"] for r in reasons]
     result["reasons"] = reasons
-    result.update(OrderedDict.fromkeys(("mean_a", "mean_b", "diff", "diff_ci95", "wins_b", "wins_a", "ties", "sign_test_p",
+    result.update(OrderedDict.fromkeys(("mean_a", "mean_b", "diff", "diff_ci95", "interval_method", "wins_b", "wins_a", "ties", "sign_test_p",
                                         "effect_size_dz", "pass_rate_a", "pass_rate_b", "per_task")))
     if kind != PAIRED:
         log.warning("comparison of %s and %s is %s: %s", a.id, b.id, kind,
@@ -470,8 +546,7 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
                   pass_rate_a=stats.mean([ma[k][1] for k in common]), pass_rate_b=stats.mean([mb[k][1] for k in common]),
                   per_task=OrderedDict((k, {"a": ma[k][0], "b": mb[k][0], "diff": mb[k][0] - ma[k][0]}) for k in common))
     if kind == PAIRED:
-        ci = stats.paired_bootstrap(xb, xa, n_resamples=stats.BOOTSTRAP_RESAMPLES, seed=seed)
-        result.update(diff=ci.estimate, diff_ci95=[ci.low, ci.high], sign_test_p=stats.sign_test_counts(wins_b, wins_a),
+        result.update(diff_ci95=[ci.low, ci.high] if ci else None, interval_method=stats.INTERVAL_METHOD if ci else None, sign_test_p=stats.sign_test_counts(wins_b, wins_a),
                       effect_size_dz=stats.paired_effect_size(xb, xa) if len(common) > 1 else None)
     return result
 

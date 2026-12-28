@@ -17,8 +17,9 @@ import os
 import re
 import tempfile
 import threading
+import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, Mapping, Optional, Set
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Set
 
 from forge.contracts.errors import ArtifactError, ForgeError, NotFound
 from forge.contracts.types import ArtifactRef, now
@@ -28,6 +29,8 @@ _KIND_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
 _TMP_PREFIX = ".tmp-"
 _CHUNK = 1024 * 1024
 DEFAULT_MAX_BYTES = 32 * 2 ** 20
+_REPLACE_WAIT_S = 2.0    # Windows: how long to wait for other programs to close a file that must be replaced
+_READ_WAIT_S = 0.5
 
 
 def validate_id(artifact_id: Any) -> str:
@@ -55,12 +58,16 @@ def _json_meta(meta: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+def _use(ref: ArtifactRef, used_at: Optional[float]) -> Dict[str, Any]:
+    return {"used_at": used_at, "kind": ref.kind, "mime": ref.mime, "meta": dict(ref.meta)}
+
+
 class FileArtifactStore:
     """Implements :class:`forge.contracts.protocols.ArtifactStore`.
 
     Thread-safe. Writes are atomic (temp file in the destination directory, fsync, then
-    ``os.replace``); identical content is stored once. ``max_bytes`` caps a single
-    artifact. When ``store`` (a contracts ``Store``) is given, refs are indexed with
+    ``os.replace``); identical content is stored once, and a damaged file is replaced when
+    its content is stored again. ``max_bytes`` caps a single artifact. When ``store`` (a contracts ``Store``) is given, refs are indexed with
     ``store.put_artifact``; otherwise a JSON sidecar next to the content is used.
     """
 
@@ -101,8 +108,8 @@ class FileArtifactStore:
                                 details={"size": len(data), "max_bytes": self.max_bytes})
         digest = hashlib.sha256(data).hexdigest()
         dest = self._content_path(digest)
-        if not self._exists_with_size(dest, len(data)):
-            self._atomic_write(dest, lambda fh: fh.write(data))
+        if not self._matches(dest, len(data), digest):
+            self._atomic_write(dest, data, digest)
         return self._index(digest, kind, str(mime), len(data), meta_d)
 
     def put_file(self, path: str, kind: str, mime: str = "application/octet-stream",
@@ -132,11 +139,11 @@ class FileArtifactStore:
                 os.fsync(out.fileno())
             digest = hasher.hexdigest()
             dest = self._content_path(digest)
-            if self._exists_with_size(dest, size):
+            if self._matches(dest, size, digest):
                 os.unlink(tmp_name)
             else:
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                self._replace(tmp_name, dest, size)
+                self._replace(tmp_name, dest, size, digest)
             tmp_name = ""
         except OSError as exc:
             raise ArtifactError("failed to store file artifact", details={"path": str(src)}) from exc
@@ -148,22 +155,25 @@ class FileArtifactStore:
                     pass
         return self._index(digest, kind, str(mime), size, meta_d)
 
-    def _exists_with_size(self, dest: Path, size: int) -> bool:
+    def _matches(self, dest: Path, size: int, digest: str) -> bool:
+        """Is this content already there, undamaged? Reads the whole file if the size is right."""
         try:
-            return dest.is_file() and dest.stat().st_size == size
+            if not dest.is_file() or dest.stat().st_size != size:
+                return False
+            with open(dest, "rb") as fh:
+                return hashlib.file_digest(fh, "sha256").hexdigest() == digest
         except OSError:
             return False
 
-    def _atomic_write(self, dest: Path, writer) -> None:
+    def _atomic_write(self, dest: Path, data: bytes, digest: str) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=_TMP_PREFIX, dir=str(dest.parent))
         try:
             with os.fdopen(fd, "wb") as fh:
-                writer(fh)
+                fh.write(data)
                 fh.flush()
                 os.fsync(fh.fileno())
-            size = os.path.getsize(tmp_name)
-            self._replace(tmp_name, dest, size)
+            self._replace(tmp_name, dest, len(data), digest)
             tmp_name = ""
         except OSError as exc:
             raise ArtifactError("failed to write artifact", details={"path": str(dest)}) from exc
@@ -174,16 +184,21 @@ class FileArtifactStore:
                 except OSError:
                     pass
 
-    def _replace(self, tmp_name: str, dest: Path, size: int) -> None:
-        try:
-            os.replace(tmp_name, dest)
-        except PermissionError:
-            # Windows: another thread/process holds the destination open. Content is
-            # addressed by hash, so an existing file of the right size is the same content.
-            if self._exists_with_size(dest, size):
-                os.unlink(tmp_name)
+    def _replace(self, tmp_name: str, dest: Path, size: int, digest: str) -> None:
+        deadline = time.monotonic() + _REPLACE_WAIT_S
+        while True:
+            try:
+                os.replace(tmp_name, dest)
                 return
-            raise
+            except PermissionError:
+                # Windows: a reader, or another writer, has the destination open. If the same content has
+                # arrived there meanwhile, all is well. Otherwise the file must not be left as it is.
+                if self._matches(dest, size, digest):
+                    os.unlink(tmp_name)
+                    return
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
 
     # ------------------------------------------------------------- index
     def _index(self, digest: str, kind: str, mime: str, size: int, meta: Dict[str, Any]) -> ArtifactRef:
@@ -202,9 +217,25 @@ class FileArtifactStore:
                 except Exception as exc:
                     raise ArtifactError("artifact index write failed") from exc
             else:
-                payload = json.dumps(ref.to_dict(), sort_keys=True).encode("utf-8")
-                self._atomic_write(self._sidecar_path(digest), lambda fh: fh.write(payload))
+                uses = self._sidecar_uses(digest) + [_use(ref, now())]
+                payload = json.dumps(dict(ref.to_dict(), uses=uses), sort_keys=True).encode("utf-8")
+                self._atomic_write(self._sidecar_path(digest), payload, hashlib.sha256(payload).hexdigest())
             return ref
+
+    def _sidecar(self, artifact_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            data = json.loads(self._sidecar_path(artifact_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and data.get("id") == artifact_id else None
+
+    def _sidecar_uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        data = self._sidecar(artifact_id)
+        if data is None:
+            return []
+        uses = data.get("uses")
+        # an older version kept only the last use
+        return list(uses) if isinstance(uses, list) else [_use(ArtifactRef.from_dict(data), None)]
 
     def _lookup(self, artifact_id: str) -> Optional[ArtifactRef]:
         if self._store is not None:
@@ -216,16 +247,10 @@ class FileArtifactStore:
                 return None
             ref.path = str(self._content_path(artifact_id))
             return ref
-        side = self._sidecar_path(artifact_id)
-        try:
-            data = json.loads(side.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(data, dict):
+        data = self._sidecar(artifact_id)
+        if data is None:
             return None
         ref = ArtifactRef.from_dict(data)
-        if ref.id != artifact_id:
-            return None
         ref.path = str(self._content_path(artifact_id))
         return ref
 
@@ -240,14 +265,36 @@ class FileArtifactStore:
                               path=str(content))
         return ref
 
+    def uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        """Every use of this content, oldest first: ``{"used_at", "kind", "mime", "meta"}``.
+
+        ``get`` describes only the last one. ``used_at`` is None where an index from before uses were recorded, or
+        one that cannot record them, knows only the last use. Uses in a ``Store`` outlive the content after ``gc``.
+        """
+        validate_id(artifact_id)
+        if self._store is None:
+            found = self._sidecar_uses(artifact_id)
+        elif hasattr(self._store, "list_artifact_uses"):
+            found = self._store.list_artifact_uses(artifact_id)
+        else:
+            found = []
+        return found or [_use(self.get(artifact_id), None)]
+
     def read_bytes(self, artifact_id: str, *, verify: bool = True) -> bytes:
         content = self._content_path(artifact_id)
-        try:
-            data = content.read_bytes()
-        except FileNotFoundError:
-            raise NotFound("artifact not found", details={"id": artifact_id}) from None
-        except OSError as exc:
-            raise ArtifactError("cannot read artifact", details={"id": artifact_id}) from exc
+        deadline = time.monotonic() + _READ_WAIT_S
+        while True:
+            try:
+                data = content.read_bytes()
+                break
+            except FileNotFoundError:
+                raise NotFound("artifact not found", details={"id": artifact_id}) from None
+            except OSError as exc:
+                # Windows refuses access for a moment while the file is being replaced
+                if isinstance(exc, PermissionError) and content.is_file() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                    continue
+                raise ArtifactError("cannot read artifact", details={"id": artifact_id}) from exc
         if verify and hashlib.sha256(data).hexdigest() != artifact_id:
             raise ArtifactError("artifact content does not match its id (corrupted)",
                                 details={"id": artifact_id})

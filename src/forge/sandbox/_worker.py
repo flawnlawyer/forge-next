@@ -29,8 +29,8 @@ from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavaila
 from forge.contracts.types import SandboxRequest
 from forge.sandbox import _isolation, _session
 from forge.sandbox._timeout import check_timeout
-from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
-                                    build_harness, build_trusted_world, check_js, split_check)
+from forge.sandbox._harness import (BLOCKED_MARKER, CRASH_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
+                                    build_harness, build_trusted_world, check_js, crash_guard_js, split_check)
 
 CHROMIUM_ARGS = [
     "--disable-extensions",
@@ -73,6 +73,19 @@ def _json_safe(v: Any, depth: int = 0) -> Any:
     if isinstance(v, dict):
         return {str(k)[:100]: _json_safe(x, depth + 1) for k, x in list(v.items())[:64]}
     return _trunc(repr(v), 200)
+
+
+def _suppressed(escaped: List[str], page_errors: List[str]) -> List[str]:
+    """Reports of the crash guard without a matching ``pageerror``: the page marked these exceptions as handled."""
+    seen = list(page_errors)
+    out = []
+    for text in escaped:
+        match = next((e for e in seen if e.split("\n")[0][:300] in text), None)
+        if match is None:
+            out.append(_trunc(text.split("\n")[0], 400) + " (marked as handled by the page)")
+        else:
+            seen.remove(match)
+    return out
 
 
 class _Out:
@@ -144,6 +157,7 @@ class Worker:
         self.tripwire: Any = None
         self.station: Any = None                 # window station of the private logon session, open as long as we live
         self.user_data_dir = ""
+        self.program_started = False
         self.network: Dict[str, Any] = {"isolation": "unavailable", "mechanism": _isolation.MECHANISM}
 
     # ------------------------------------------------------------ lifecycle
@@ -263,6 +277,7 @@ class Worker:
         from playwright.sync_api import Error as PWError
         from playwright.sync_api import TimeoutError as PWTimeout
 
+        self.program_started = False            # every error says whether the generated program had begun by then
         t0 = time.monotonic()
         timeout_s = float(req.timeout_s)
         deadline = t0 + timeout_s
@@ -279,6 +294,7 @@ class Worker:
         blocked: List[str] = []
         console: List[str] = []
         page_errors: List[str] = []
+        escaped: List[str] = []                  # from the crash guard: also exceptions the page marked as handled
         state = {"console_dropped": 0, "crashed": False, "navigated": [], "popups": 0, "dialogs": 0,
                  "harness_loaded": False}
 
@@ -307,6 +323,10 @@ class Worker:
                 return
             if text.startswith(BLOCKED_MARKER):
                 add_blocked("api:" + text[len(BLOCKED_MARKER):].strip())
+                return
+            if text.startswith(CRASH_MARKER):
+                if len(escaped) < MAX_ERRORS:
+                    escaped.append(text[len(CRASH_MARKER):].strip())
                 return
             if "Content Security Policy" in text:
                 add_blocked("csp:" + text)
@@ -353,6 +373,7 @@ class Worker:
                 except Exception:
                     pass
             ctx.add_init_script(_isolation.FRAME_GUARD_JS.replace("__MARKER__", BLOCKED_MARKER))
+            ctx.add_init_script(crash_guard_js(frames_only=True))
             page = ctx.new_page()
             # speculative loading never passes request interception, so its rules are reported from here
             preload = ctx.new_cdp_session(page)
@@ -389,6 +410,7 @@ class Worker:
             state["harness_loaded"] = True
             # created before the user code runs, so nothing in the page can influence it
             trusted = _TrustedWorld(ctx, page, build_trusted_world(req))
+            self.program_started = True
             ran = trusted.evaluate_in_page("(%s)(%s)" % (RUN_USER_CODE_JS, json.dumps(req.code)))
             if ran is not True:
                 raise SandboxError("harness runner unavailable")
@@ -475,7 +497,7 @@ class Worker:
             if state["navigated"]:
                 result["error"] = SandboxViolation("generated code navigated the harness page away",
                                                    details={"urls": state["navigated"][:5]}).to_dict()
-            result["ok"] = not page_errors and not state["navigated"]
+            result["ok"] = not page_errors and not escaped and not state["navigated"]
         except PWTimeout as exc:
             result["timed_out"] = True
             result["error"] = SandboxTimeout("sandbox request exceeded %.1fs" % timeout_s,
@@ -502,7 +524,8 @@ class Worker:
             network = self._verify_after(hits_before)
         if network["isolation"] != "enforced":              # nothing measured in an open browser counts
             self._close_browser()                           # the next request starts, and proves, a new one
-            result["error"] = SandboxError("network isolation enforcement failed", details={"network": network}).to_dict()
+            result["error"] = SandboxError("network isolation enforcement failed", details={
+                "network": network, "program_failed": state["crashed"] or result["error"] is not None}).to_dict()
             for c in result["checks"]:
                 c.update(passed=False, error="network isolation enforcement failed")
             shot_b64 = None
@@ -510,9 +533,14 @@ class Worker:
             result["error"] = SandboxError("page crashed (likely out of memory)").to_dict()
         if result["error"] is not None:
             result["ok"] = False
+            result["error"]["details"]["program_started"] = self.program_started
         result["dom_stats"].update({"console_dropped": state["console_dropped"], "dialogs": state["dialogs"],
                                     "popups": state["popups"], "crashed": state["crashed"],
                                     "chromium_sandbox": self.chromium_sandbox})
+        hidden = _suppressed(escaped, page_errors)
+        if hidden:
+            result["dom_stats"]["suppressed_errors"] = len(hidden)
+            page_errors = (page_errors + hidden)[:MAX_ERRORS]
         result["duration_s"] = round(time.monotonic() - t0, 4)
         result["console"] = console
         result["page_errors"] = page_errors
@@ -598,10 +626,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 resp = worker.execute(req_id, req)
             except ValidationError as exc:
                 resp = {"id": req_id, "error": exc.to_dict()}
-            except SandboxError as exc:
-                resp = {"id": req_id, "error": exc.to_dict()}
             except Exception as exc:  # defensive: report instead of dying silently
-                resp = {"id": req_id, "error": SandboxError("worker failure: %s" % _trunc(exc, 300)).to_dict()}
+                err = exc if isinstance(exc, SandboxError) else SandboxError("worker failure: %s" % _trunc(exc, 300))
+                err.details["program_started"] = worker.program_started
+                resp = {"id": req_id, "error": err.to_dict()}
             out.send(resp)
             if args.once:
                 break

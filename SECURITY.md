@@ -146,8 +146,8 @@ Transformers are not used.
   still runs in the AppContainer or the Linux namespaces; one that also escapes those has the user's rights. Job Object/rlimit caps contain resource use, not code
   execution. If you need that guarantee, run FORGE inside a VM or a dedicated low-privilege account.
 - **Linux limits are weaker than Windows limits.** Linux does not use `RLIMIT_AS` (Chromium
-  reserves huge virtual ranges). Memory is policed by polling, which can miss short spikes, and
-  peak memory for child processes may be under-reported. A cgroup v2 limit, when available, is the
+  reserves huge virtual ranges). `RLIMIT_DATA` caps each process in the kernel; the total of all processes is
+  policed by polling, which can miss short spikes, and peak memory for child processes may be under-reported. A cgroup v2 limit, when available, is the
   stronger option.
 - If `forge.resources` limits are unavailable, the sandbox currently falls back to an unlimited
   worker process and only records it (QA finding E7). Check `health()["sandbox"]` and

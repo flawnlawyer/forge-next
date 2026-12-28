@@ -73,6 +73,9 @@ class SQLiteStore:
                     continue
                 c.execute("BEGIN IMMEDIATE")
                 try:
+                    if c.execute("SELECT 1 FROM schema_version WHERE version=?", (version,)).fetchone():
+                        c.execute("COMMIT")       # another process migrated while this one waited for the lock
+                        continue
                     for sql in statements:
                         c.execute(sql)
                     c.execute("INSERT INTO schema_version(version, description, applied_at) VALUES (?,?,?)",
@@ -252,10 +255,13 @@ class SQLiteStore:
 
     # ----------------------------------------------------------- experiments
     def put_experiment(self, exp: ExperimentRecord) -> None:
+        execution = exp.config.get("execution")
+        job_id = execution.get("job_id") if isinstance(execution, dict) else None
         with self._lock:
-            self._exec("INSERT OR REPLACE INTO experiments(id, name, kind, status, created_at, data) "
-                       "VALUES (?,?,?,?,?,?)",
-                       (exp.id, exp.name, exp.kind, exp.status, float(exp.created_at), _dumps(exp.to_dict())))
+            self._exec("INSERT OR REPLACE INTO experiments(id, name, kind, status, created_at, data, job_id) "
+                       "VALUES (?,?,?,?,?,?,?)",
+                       (exp.id, exp.name, exp.kind, exp.status, float(exp.created_at), _dumps(exp.to_dict()),
+                        job_id if isinstance(job_id, str) else None))
 
     def get_experiment(self, exp_id: str) -> ExperimentRecord:
         rows = self._query("SELECT data FROM experiments WHERE id=?", (exp_id,))
@@ -263,9 +269,12 @@ class SQLiteStore:
             raise NotFound("experiment %r not found" % exp_id)
         return ExperimentRecord.from_dict(_loads(rows[0]["data"]))
 
-    def list_experiments(self, limit: int = 100) -> List[ExperimentRecord]:
-        rows = self._query("SELECT data FROM experiments ORDER BY created_at DESC, id DESC LIMIT ?",
-                           (int(limit),))
+    def list_experiments(self, limit: int = 100, *, status: Optional[str] = None,
+                         job_id: Optional[str] = None) -> List[ExperimentRecord]:
+        where = [(c, v) for c, v in (("status=?", status), ("job_id=?", job_id)) if v is not None]
+        rows = self._query("SELECT data FROM experiments%s ORDER BY created_at DESC, id DESC LIMIT ?"
+                           % (" WHERE " + " AND ".join(c for c, _ in where) if where else ""),
+                           [v for _, v in where] + [int(limit)])
         return [ExperimentRecord.from_dict(_loads(r["data"])) for r in rows]
 
     def add_trial(self, trial: TrialRecord) -> int:
@@ -291,10 +300,32 @@ class SQLiteStore:
 
     # ------------------------------------------------------------- artifacts
     def put_artifact(self, ref: ArtifactRef) -> None:
+        """Index ``ref`` (one row per content, the last one wins) and add it to the uses of that content."""
+        data = _dumps(ref.to_dict())
         with self._lock:
-            self._exec("INSERT OR REPLACE INTO artifacts(id, kind, mime, size, created_at, data) "
-                       "VALUES (?,?,?,?,?,?)",
-                       (ref.id, ref.kind, ref.mime, int(ref.size), float(ref.created_at), _dumps(ref.to_dict())))
+            self._exec("BEGIN IMMEDIATE")
+            try:
+                self._exec("INSERT OR REPLACE INTO artifacts(id, kind, mime, size, created_at, data) "
+                           "VALUES (?,?,?,?,?,?)",
+                           (ref.id, ref.kind, ref.mime, int(ref.size), float(ref.created_at), data))
+                self._exec("INSERT INTO artifact_uses(artifact_id, used_at, data) VALUES (?,?,?)",
+                           (ref.id, time.time(), data))
+                self._exec("COMMIT")
+            except BaseException:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+
+    def list_artifact_uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        """Every recorded use, oldest first: ``{"used_at", "kind", "mime", "meta"}``. ``used_at`` is None for the
+        one use that a database from before schema version 3 still knew about."""
+        out = []
+        for r in self._query("SELECT used_at, data FROM artifact_uses WHERE artifact_id=? ORDER BY id ASC", (artifact_id,)):
+            ref = ArtifactRef.from_dict(_loads(r["data"]))
+            out.append({"used_at": r["used_at"], "kind": ref.kind, "mime": ref.mime, "meta": ref.meta})
+        return out
 
     def get_artifact(self, artifact_id: str) -> ArtifactRef:
         rows = self._query("SELECT data FROM artifacts WHERE id=?", (artifact_id,))

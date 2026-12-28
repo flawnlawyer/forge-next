@@ -249,6 +249,9 @@ class Forge:
                                sink=self._broadcast, registry=self.registry)
         self.runtime.register_handler("pipeline.run", self._job_pipeline)
         self.runtime.register_handler("benchmark.run", self._job_benchmark)
+        from ._executions import Executions
+        self._executions = Executions(self.store, self.runtime)
+        self.runtime.add_recovery_hook(self._executions.mark_abandoned)
         self.runtime_error: Optional[ForgeError] = None   # set in client mode
         if start_runtime:
             from .runtime import RuntimeLocked
@@ -756,7 +759,7 @@ class Forge:
     def benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1, repetitions: int = 1,
                   model: Optional[str] = None, name: str = "", results_dir: Optional[str] = None,
                   cancel: Optional[Callable[[], bool]] = None, job_id: Optional[str] = None,
-                  replication: Optional[str] = None) -> ExperimentRecord:
+                  attempt: Optional[int] = None, replication: Optional[str] = None) -> ExperimentRecord:
         try:
             ev = importlib.import_module("forge.evaluation")
         except Exception as exc:
@@ -780,11 +783,13 @@ class Forge:
                "requested": {"suite": suite if suite in ev.list_suites() else "file", "strategy": strategy, "budget": budget,
                              "repetitions": repetitions, "model": orig_model}}
         out_dir = results_dir if results_dir is not None else str(self.home / "results")
-        return ev.run_suite(pipeline, suite_obj, store=self.store, budget=budget,
-                            repetitions=repetitions, name=name or suite_obj.name, config=cfg,
-                            hardware=self.hardware(), model_info=model_info,
-                            simulated=str(provider_name).startswith(_SIMULATED_PROVIDERS),
-                            results_dir=out_dir, sink=sink, cancel=cancel, replication=replication, **own)
+        with self._executions.running(job_id, attempt) as execution:
+            cfg["execution"] = execution
+            return ev.run_suite(pipeline, suite_obj, store=self.store, budget=budget,
+                                repetitions=repetitions, name=name or suite_obj.name, config=cfg,
+                                hardware=self.hardware(), model_info=model_info,
+                                simulated=str(provider_name).startswith(_SIMULATED_PROVIDERS),
+                                results_dir=out_dir, sink=sink, cancel=cancel, replication=replication, **own)
 
     def submit_benchmark(self, suite: str, *, strategy: Optional[str] = None, budget: int = 1,
                          repetitions: int = 1, model: Optional[str] = None, priority: int = 0,
@@ -797,9 +802,12 @@ class Forge:
 
     def _job_benchmark(self, ctx: Any, spec: JobSpec) -> Dict[str, Any]:
         p = spec.params
+        if ctx.attempt > 1:
+            self._executions.mark_abandoned()     # in case the store refused it during recovery
         exp = self.benchmark(p["suite"], strategy=p.get("strategy"), budget=int(p.get("budget") or 1),
                              repetitions=int(p.get("repetitions") or 1), model=p.get("model"),
-                             cancel=ctx.cancelled, job_id=ctx.job_id, replication=p.get("replication"))
+                             cancel=ctx.cancelled, job_id=ctx.job_id, replication=p.get("replication"),
+                             attempt=ctx.attempt)
         ctx.raise_if_cancelled()
         return {"experiment_id": exp.id, "status": exp.status, "summary": exp.summary}
 
@@ -868,6 +876,13 @@ class Forge:
         if self.artifacts is None:
             raise NotFound("artifact store unavailable")
         return self.artifacts.get(artifact_id)
+
+    def artifact_uses(self, artifact_id: str) -> List[Dict[str, Any]]:
+        """Every recorded use of an artifact, oldest first; ``artifact()`` describes only the last one."""
+        ref = self.artifact(artifact_id)
+        if hasattr(self.artifacts, "uses"):
+            return self.artifacts.uses(artifact_id)
+        return [{"used_at": None, "kind": ref.kind, "mime": ref.mime, "meta": dict(ref.meta)}]
 
     def artifact_bytes(self, artifact_id: str) -> bytes:
         self.artifact(artifact_id)

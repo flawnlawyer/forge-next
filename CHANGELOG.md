@@ -13,8 +13,44 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Linux process limits missed Chromium.** Playwright starts it in a session of its own, so its memory and CPU time were not counted and the kill did not
   reach it. The supervisor now follows descendants. It counts private and shared memory instead of RSS, which counts shared program files once per process.
   A worker stopped for its memory is reported as `resource_exhausted`.
+- **Runtime: a finished job is no longer lost or repeated when its last write fails** (audit F4). One "database is locked"
+  left the job `running` with no owner, `wait()` blocked for ever, and a restart ran the work again. The write is now retried,
+  the job stays owned until it is stored, and an outcome that cannot be stored before shutdown is kept in
+  `<home>/unsaved-jobs/` for the next start. Behaviour change: `wait()` raises `StorageError` when a result cannot be
+  stored for 30 s. Jobs still run at least once, not exactly once, after a hard kill; see `docs/modules/runtime.md`.
+  Also fixed: a refused write while indexing jobs ended a worker thread, and a failed recovery was not repeated.
+- **Benchmarks: a killed run no longer looks active for ever** (audit F5). The next runtime start sets its experiment to
+  `interrupted` and keeps its rows and journal. `config.execution` records job, attempt and the earlier experiments of the
+  same job, and a repeated run says so in its limitations. Benchmarks of other live processes are left alone. The database
+  moves to schema version 2, which older versions of FORGE cannot open.
+- **Artifacts: storing content again repairs a damaged file** (audit F8). Only the size was compared, so a file with a changed
+  byte stayed unreadable for ever. The hash is now compared, and a damaged file is replaced atomically. If Windows does not
+  allow that because the file is open, the put waits and then fails instead of reporting success.
+- **Artifacts: equal screenshots keep the seed of every use** (audit F9, first half). The latest seed replaced the earlier one
+  in the index. `Forge.artifact_uses(id)` now lists every use; `artifact(id)` still describes the last one. Schema version 3.
+  Uses that were overwritten before this change cannot be recovered.
 
 ### Changed
+- **Limits: the Linux memory cap is enforced by the kernel for each process** (`RLIMIT_DATA`). It was only polled every 100 ms, so
+  a fast child could allocate 300 MB under a 256 MB cap. The sum over all processes is still polled.
+- **Benchmarks: an outage no longer counts against the strategy** (audit F2). A trial that lost a candidate to the browser,
+  model server, admission control, storage or scoring code has the new outcome `infrastructure_failed`. It is kept, counted
+  and shown, but is in no average, and a comparison with such a run gives no interval, p-value or effect size. Failures of
+  the generated program count as before. This is a scoring-policy change: configuration fingerprints differ. Sandbox errors
+  now say in `details.program_started` if the worker failed before the program began. Older results are not recalculated.
+- **Benchmarks: wider intervals for few tasks** (audit F7). Reported 95% intervals are now Student's t over tasks instead of a
+  percentile bootstrap, which was too narrow. Below 12 tasks they carry a caution, and there is none (`null`) for a single task or if
+  all tasks are equal; two tasks could give 0.5 to 0.5 before. Chosen by simulation (`evidence/f7/`). `compare_experiments` gains
+  `interval_method`; its `seed` no longer has an effect. `bootstrap_seed` is no longer recorded. Published results are unchanged.
+- **Benchmarks: GPU memory of the model is recorded** (audit F6) from Ollama's `/api/ps` after each trial. A nonzero or unknown value
+  is listed as a limitation. New setting `models.cpu_only` (off by default) asks Ollama for zero GPU layers.
+- **Benchmarks: changed score components are noticed** (audit F9). `check_results` recomputes the reward from them for FORGE's own
+  rewards and compares them with the new `summary.mean_components`. A contradiction makes the record `invalid`.
+- **Scoring: a program can no longer hide its own crash.** `window.onerror = () => true` or `preventDefault()` in an error listener
+  kept an exception out of `page_errors`, so a crashed program could pass with score 1.0. Every exception that escapes the program
+  now counts. Caught exceptions still do not. *This changes what `executed`, `passed` and the reward mean:* the rule is recorded in
+  the evaluator settings of each experiment, a comparison with older records is `unpaired`, and old results are not recalculated.
+  One route remains, see `docs/modules/sandbox.md`.
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
 - **Tests:** network controls no longer depend on offline mode, and end-to-end browser tests skip where the sandbox is unsupported.

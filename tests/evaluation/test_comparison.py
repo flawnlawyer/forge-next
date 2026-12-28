@@ -96,7 +96,7 @@ def test_paired_statistics(base):
     assert r["sign_test_p"] == pytest.approx(2 / 16)
     assert r["diff_ci95"][0] <= 0.28 <= r["diff_ci95"][1]
     assert r["effect_size_dz"] > 0
-    assert codes(r) == {"simulated"}                               # a scripted model, which the result must keep saying
+    assert codes(r) == {"simulated", "few_tasks"}                               # a scripted model, which the result must keep saying
 
 
 def test_a_file_compares_like_the_run_that_wrote_it(tmp_path):
@@ -469,3 +469,14 @@ def test_files_that_are_no_results(text, match, tmp_path):
         load_results(path)
     with pytest.raises(ValidationError, match="cannot read"):
         load_results(os.path.join(str(tmp_path), "missing.json"))
+
+
+def test_a_record_with_the_older_crash_rule_is_not_paired_with_a_new_one(monkeypatch):
+    """F3 changed what ``executed`` means, so scores from before and after must not be compared as equals."""
+    from forge.evaluation import DefaultEvaluator
+    new = experiment(evaluator=DefaultEvaluator())
+    now = DefaultEvaluator.effective_config
+    monkeypatch.setattr(DefaultEvaluator, "effective_config", lambda self: {k: v for k, v in now(self).items() if k != "executed"})
+    old = experiment(evaluator=DefaultEvaluator(), optimizer=BestOfN(threshold=0.0))
+    r = compare(old, new)
+    assert r["classification"] == "unpaired" and "evaluator_differs" in codes(r)

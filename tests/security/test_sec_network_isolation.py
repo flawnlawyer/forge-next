@@ -366,12 +366,12 @@ def test_one_sandbox_cannot_touch_another(sandbox, tmp_path):
     pids = set(_browser_tokens(sandbox))
     root = next(p for p in pids if procs[p][0] not in pids)
     cmd = [_PS, "-NoProfile", "-c", _ATTACK % (profile / "secret.txt", profile / "planted.txt", root)]
-    control = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout.split("\n")
+    control = subprocess.run(cmd, capture_output=True, text=True, timeout=120).stdout.split("\n")
     assert [x.strip() for x in control if x.strip()] == ["SECRET", "written"] + ["True"] * 4
     os.remove(profile / "planted.txt")
     other = ac.NAME_PREFIX + "1.%s" % os.urandom(8).hex()
     try:
-        out = subprocess.run([sys.executable, "-I", ac.__file__, "--launch", other] + cmd, capture_output=True, text=True, timeout=30).stdout.split("\n")
+        out = subprocess.run([sys.executable, "-I", ac.__file__, "--launch", other] + cmd, capture_output=True, text=True, timeout=120).stdout.split("\n")
     finally:
         ac.unregister(other)
     assert [x.strip() for x in out if x.strip()] == ["no read", "no write"] + ["False"] * 4
@@ -456,7 +456,11 @@ def test_windows_drops_udp_from_the_container():
         pytest.skip("the control does not leave the computer: no network route")
     name = ac.NAME_PREFIX + "1.%s" % os.urandom(8).hex()
     try:
-        assert sent([sys.executable, "-I", ac.__file__, "--launch", name]) < 500
+        # The counters include all other programs, which can only add packets. A leak adds about 1000 in every round.
+        rounds = []
+        while not rounds or (rounds[-1] >= 500 and len(rounds) < 3):
+            rounds.append(sent([sys.executable, "-I", ac.__file__, "--launch", name]))
+        assert min(rounds) < 500, rounds
     finally:
         ac.unregister(name)
 

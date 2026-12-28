@@ -29,7 +29,7 @@ from forge.contracts.types import (Candidate, Event, ExperimentRecord, Generativ
 from forge.sandbox import check_timeout
 
 from . import _outcomes, stats
-from ._compare import _map, _rows, check_results, compare_experiments
+from ._compare import _map, _rows, check_results, component_means, compare_experiments
 from ._isolation import own_optimizer
 from ._manifest import RequestRecorder, build_manifest, plain
 from ._seeds import Journal, audit_trial, pending, verification
@@ -52,6 +52,8 @@ PASS_AT_K = (1, 3, 5, 10)
 # ----------------------------------------------------------------- helpers
 MISSING_NOT_RANDOM = ("Cancellation may not be random: slow or difficult tasks are more likely to be cut short, and leaving them "
                       "out can make performance look better than it is.")
+OUTAGE_NOT_A_RESULT = ("An infrastructure failure (browser, model server, admission, storage or scoring code) says nothing about the "
+                       "strategy. It may not be random either, so leaving the trial out can also change the averages.")
 
 
 def _emit(sink: Optional[EventSink], kind: str, data: Mapping[str, Any]) -> None:
@@ -75,6 +77,37 @@ def _finite(v: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return f if math.isfinite(f) else None
+
+
+def _model_memory(generator: Any, metrics: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """GPU memory of the benchmark's model right after a trial. None: not applicable, the answers were scripted."""
+    if metrics["provider"] == "scripted":
+        return None
+    provider = getattr(generator, "provider", None)
+    ask = getattr(provider, "model_memory", None)
+    if not callable(ask):
+        return None if getattr(provider, "name", None) == "scripted" else {"gpu_bytes": None, "reason": "the provider does not report it"}
+    try:
+        return plain(ask(metrics["model"] or getattr(generator, "model", "")))
+    except Exception as exc:             # a measurement beside the benchmark must not end it
+        return {"gpu_bytes": None, "reason": "model_memory() failed with %s" % type(exc).__name__}
+
+
+def _memory_summary(rows: Sequence[Mapping[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
+    """Was the model on the CPU only? ``status`` is ``zero`` only if every trial says so. Second: limitations."""
+    seen = [_map(r["metrics"]["model_memory"]) for r in rows if r["metrics"].get("model_memory") is not None]
+    known = [m["gpu_bytes"] for m in seen if isinstance(m.get("gpu_bytes"), int)]
+    used = sum(1 for v in known if v > 0)
+    missing = [str(m.get("reason", "not reported")) for m in seen if not isinstance(m.get("gpu_bytes"), int)]
+    status = "nonzero" if used else "unknown" if missing else "zero" if known else "not_applicable"
+    limits = []
+    if used:
+        limits.append("The model used GPU memory, up to %d bytes, in %d of %d trials: this is not a CPU-only run." % (max(known), used, len(seen)))
+    if missing:
+        limits.append("GPU memory of the model is unknown for %d of %d trials (%s), so CPU-only use is not shown for them."
+                      % (len(missing), len(seen), ", ".join(sorted(set(missing)))))
+    return {"status": status, "max_gpu_bytes": max(known, default=None), "trials_measured": len(known),
+            "trials_unknown": len(missing), "when": "asked once after each trial"}, limits
 
 
 def _best_candidate(run: PipelineRun) -> Optional[Candidate]:
@@ -140,10 +173,11 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     """Aggregate raw rows (dicts with task_id, repetition, metrics) into a summary.
 
     Unit of analysis is the task: rewards are averaged over repetitions per task, then
-    across tasks; bootstrap CIs resample tasks.
+    across tasks; the 95% intervals are Student's t over tasks (``intervals`` says so, with cautions).
 
-    Rows with ``outcome`` "cancelled" are left out of every number here; ``denominators`` says what each average
-    is over. Rows without an ``outcome`` (older results) all count, as before.
+    Rows with ``outcome`` "cancelled" or "infrastructure_failed" are left out of every number here; ``denominators`` says what each average
+    is over. Rows without an ``outcome`` (older results) all count, as before. Rows from before ``infrastructure_failures``
+    existed (up to 0.1.0rc2) get the bootstrap intervals of that time, so that published summaries stay reproducible.
     """
     all_rows, rows = rows, _outcomes.scored(rows)
     per_task: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
@@ -172,18 +206,23 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
         return summary
     task_means = [stats.mean(d["rewards"]) for d in per_task.values()]
     task_pass = [d["passes"] / d["n"] for d in per_task.values()]
-    ci = stats.bootstrap_ci(task_means, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
-    pci = stats.bootstrap_ci(task_pass, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
-    summary["mean_reward"] = ci.estimate
-    summary["reward_ci95"] = [ci.low, ci.high]
+    old = not any("infrastructure_failures" in r["metrics"] for r in all_rows)
+    ci, pci = (stats.bootstrap_ci(v, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed) if old else stats.mean_interval(v, 0.0, 1.0)
+               for v in (task_means, task_pass))
+    summary["mean_reward"] = stats.mean(task_means)
+    summary["reward_ci95"] = [ci.low, ci.high] if ci else None
     summary["reward_stdev_across_tasks"] = stats.stdev(task_means)
     summary["median_task_reward"] = stats.median(task_means)
+    summary["mean_components"] = component_means(rows)
     weights = {t.id: t.weight for t in (tasks or [])}
     wsum = math.fsum(weights.get(k, 1.0) for k in per_task)
     summary["weighted_mean_reward"] = math.fsum(
         weights.get(k, 1.0) * m for k, m in zip(per_task, task_means)) / wsum
-    summary["pass_rate"] = pci.estimate
-    summary["pass_rate_ci95"] = [pci.low, pci.high]
+    summary["pass_rate"] = stats.mean(task_pass)
+    summary["pass_rate_ci95"] = [pci.low, pci.high] if pci else None
+    if not old:
+        summary["intervals"] = {"method": stats.INTERVAL_METHOD, "tasks": len(per_task), "min_tasks": stats.MIN_TASKS, "cautions": {
+            k: note for k, given in (("mean_reward", ci), ("pass_rate", pci)) if (note := stats.interval_note(len(per_task), given is not None))}}
     n_min = min(d["n"] for d in per_task.values())
     summary["pass_at_k"] = {str(k): stats.mean([stats.pass_at_k(d["n"], d["passes"], k)
                                                 for d in per_task.values()])
@@ -407,8 +446,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     with one, ``optimizer.optimize(task, generator, budget=budget, ...)`` and the run's best
     candidate is scored. Generator/optimizer failures become failed rows (reward 0), never
     an aborted benchmark. ``cancel()`` is checked before each trial; a cancelled experiment
-    has status "cancelled". A trial that was cut short is marked ``cancelled`` and left out of every average;
-    failed and timed-out trials count. ``summary["trial_outcomes"]`` accounts for every planned trial.
+    has status "cancelled". A trial that was cut short is marked ``cancelled``, one hit by an outage of the browser, model
+    server or machine ``infrastructure_failed``; both are left out of every average. Failed and timed-out trials count. ``summary["trial_outcomes"]`` accounts for every planned trial.
 
     The benchmark never runs ``optimizer`` itself. It works on a new one from ``optimizer.fresh()`` or
     ``optimizer_factory()``, so runs that overlap in time cannot change each other's seeds or learning
@@ -459,15 +498,14 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         "repetition), so tasks do not share seeds and every strategy gets the same ones. Each "
         "candidate's JavaScript runs in the configured sandbox; the generator's evaluator scores "
         "components executed/checks/visual/safety/efficiency in [0,1] and its reward function combines them. Failures are kept as "
-        "rows with reward 0. Aggregation: mean over repetitions per task, then across tasks; "
-        "95%% CIs are percentile bootstrap over tasks (%d resamples, seed %d); pass@k uses the "
+        "rows with reward 0; trials hit by an infrastructure failure are kept but not averaged. Aggregation: mean over repetitions per task, then across tasks; "
+        "95%% CIs are Student's t over tasks (none if all tasks are equal); pass@k uses the "
         "unbiased estimator of Chen et al. (2021) over repetitions."
         % (repetitions, suite.name, suite.version, suite.sha256 or "unknown", len(suite.tasks),
            ("Candidates came from optimizer '%s' with budget %d; the run's best candidate was "
             "scored." % (opt_name, budget)) if optimizer else
            ("A single candidate per trial was generated (budget ignored)." if budget > 1 else
-            "A single candidate per trial was generated."),
-           BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED))
+            "A single candidate per trial was generated.")))
     if replication is not None:
         procedure += " Replication '%s': its seeds also depend on that identifier." % replication
     limitations = [
@@ -490,6 +528,12 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if replication is not None and seed_attr == "base_seed" and hasattr(optimizer, "seed"):
         limitations.append("Optimizer '%s' has a seed of its own (seed = %r) for its choices. The replication changes the "
                            "model seeds, not that one, so replications share it." % (opt_name, plain(optimizer.seed)))
+    earlier = (cfg.get("execution") or {}).get("earlier_experiments")
+    if earlier:
+        limitations.append("Attempt %s of job %s. It started again from the first trial, with the same seeds as the earlier "
+                           "experiment(s) %s, and uses none of their rows." % (
+                               cfg["execution"].get("attempt"), cfg["execution"].get("job_id"),
+                               ", ".join("%s (%s)" % (x["id"], x["status"]) for x in earlier)))
     if any("fallback hardware profile" in n for n in (hw.notes or [])):
         limitations.append("Hardware profile is a platform-module fallback (memory/tier not "
                            "measured).")
@@ -506,11 +550,11 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         replication=replication,
         arguments=cfg.pop("requested", None), software=software, hardware=hw,
         seed_rules={"scheme": scheme, "replication": replication, "derivation": derivation, "candidate": "base seed + candidate index",
-                    "sandbox": "the candidate's sampling seed", "bootstrap": BOOTSTRAP_SEED},
+                    "sandbox": "the candidate's sampling seed"},
         scoring={"scored_candidate": "highest reward, earliest on ties", "failed_trial_reward": 0,
-                 "aggregation": "mean over repetitions per task, then over tasks", "intervals": "percentile bootstrap over tasks",
-                 "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "pass_at_k": list(PASS_AT_K),
-                 "cancelled_trials": _outcomes.POLICY})
+                 "aggregation": "mean over repetitions per task, then over tasks", "intervals": stats.INTERVAL_METHOD, "pass_at_k": list(PASS_AT_K),
+                 "cancelled_trials": _outcomes.POLICY,
+                 "infrastructure_failures": "a trial with at least one is " + _outcomes.POLICY})
     longest = manifest["effective"]["sandbox"].get("max_task_timeout_s")
     if isinstance(longest, (int, float)):
         too_long = [t["id"] for t in manifest["effective"]["tasks"]
@@ -548,8 +592,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                            "compared_with": compared,   # plans searched for shared seeds; null without a replication
                            "applied": False,            # true only after every candidate of every trial was verified
                            "verification": pending(),
-                           "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed",
-                           "bootstrap_seed": BOOTSTRAP_SEED}})
+                           "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed"}})
     tracker = ExperimentTracker(store)
     exp = tracker.start(name, config=run_config, hardware=hw, software=software,
                         dataset=suite.name, dataset_version=suite.version, procedure=procedure,
@@ -650,6 +693,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                     cand_seeds = [c["recorded"] for c in audit["candidates"]]
                 metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds,
                                          index=done, requests=calls.requests, seed_audit=audit, replication=replication)
+                metrics["infrastructure_failures"] = _outcomes.infrastructure_failures(task, calls, error)
                 metrics["outcome"] = _outcomes.outcome_of(metrics, has_candidate=cand is not None, cut_short=audit["cut_short"])
                 if arms is not None:
                     metrics["arm_stats_after"] = plain(arms)
@@ -657,6 +701,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                         "model provider is 'scripted'" not in sim_reasons:
                     sim_reasons.append("model provider is 'scripted'")
                 observed.append((metrics["model"], metrics["provider"]))
+                metrics["model_memory"] = _model_memory(generator, metrics)
                 tracker.trial(task.id, rep, metrics,
                               candidate_id=cand.id if cand is not None else None, run_id=run_id)
                 done += 1
@@ -692,21 +737,31 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     outcomes = _outcomes.count(rows, total, bool(current))
     summary["trial_outcomes"] = outcomes
     lost = outcomes[_outcomes.CANCELLED]
-    summary["trials_completed"] = finished = done - (lost - bool(current))      # ran to an end, good or bad
+    outages = _outcomes.lost_trials(rows)
+    summary["trials_completed"] = finished = done - (lost - bool(current)) - len(outages)      # with a result, good or bad
     if finished < total:
         if lost:
             status = "cancelled"          # also when only the strategy was told to stop
         ids = [t.id for t in suite.tasks]
         have = {r["task_id"] for r in _outcomes.scored(rows)}
         summary["missing_results"] = {
-            "cancelled": _outcomes.cancelled_trials(rows, current), "tasks_without_result": [t for t in ids if t not in have],
+            "cancelled": _outcomes.cancelled_trials(rows, current), "infrastructure_failed": outages,
+            "tasks_without_result": [t for t in ids if t not in have],
             "pass_rate_if_all_missing_failed_or_passed": _outcomes.pass_rate_bounds(rows, ids, repetitions)}
     summary["is_simulated"] = bool(sim_reasons)
-    final_limits: List[str] = verify_seeds()
+    summary["model_memory"], memory_limits = _memory_summary(rows)
+    final_limits: List[str] = verify_seeds() + memory_limits
+    if outages:
+        text = "Infrastructure failures: %d of %d trials were hit (%s) and are in no average. %s" % (
+            len(outages), total, ", ".join(sorted({f["code"] for o in outages for f in o["failures"]})), OUTAGE_NOT_A_RESULT)
+        final_limits.append(text)
+        log.warning("%s: %s", exp.id, text)
     if status == "cancelled":
         final_limits.append("Cancelled: %d of %d trials finished, %d were cut short and %d never started. Averages cover the "
                             "finished trials only." % (finished, total, lost, outcomes[_outcomes.NOT_STARTED]))
         final_limits.append(MISSING_NOT_RANDOM)
+    for what, note in _map(_map(summary.get("intervals")).get("cautions")).items():
+        final_limits.append("%s: %s." % (what, note))
     if sim_reasons:
         final_limits.insert(0, SIMULATED_BANNER + " Reasons: " + "; ".join(sim_reasons) + ".")
     exp.is_simulated = bool(sim_reasons)
@@ -796,7 +851,8 @@ def _outcome_lines(s: Mapping[str, Any]) -> List[str]:
         return []
     over = _map(_map(s.get("denominators")).get("mean_reward"))
     return ["- Trials: " + ", ".join("%s %s" % (_f(n.get(k)), k.replace("_", " ")) for k in _outcomes.OUTCOMES + (_outcomes.NOT_STARTED,)),
-            "- Averages are over %s finished trial(s) of %s task(s). Failed and timed-out trials count; cancelled ones do not."
+            "- Averages are over %s finished trial(s) of %s task(s). Failed and timed-out trials count; cancelled ones and "
+            "those hit by an infrastructure failure do not."
             % (_f(over.get("trials", 0)), _f(over.get("tasks", 0)))]
 
 
@@ -804,7 +860,12 @@ def _missing_lines(s: Mapping[str, Any]) -> List[str]:
     missing = _map(s.get("missing_results"))
     if not missing:
         return []
-    out = ["## Trials without a full result", "", "> **%s**" % MISSING_NOT_RANDOM, ""]
+    out = ["## Trials without a full result", ""]
+    hit = [_map(o) for o in missing["infrastructure_failed"]] if isinstance(missing.get("infrastructure_failed"), list) else []
+    if not hit or missing.get("cancelled") or _map(s.get("trial_outcomes")).get(_outcomes.NOT_STARTED):
+        out += ["> **%s**" % MISSING_NOT_RANDOM, ""]
+    if hit:
+        out += ["> **%s**" % OUTAGE_NOT_A_RESULT, ""]
     limits = missing.get("pass_rate_if_all_missing_failed_or_passed")
     if isinstance(limits, list) and len(limits) == 2:
         out += ["Over all planned trials, the pass rate would be %s if every missing trial had failed and %s if every one had "
@@ -817,6 +878,14 @@ def _missing_lines(s: Mapping[str, Any]) -> List[str]:
         out += ["| Cancelled trial | Repetition | Candidates | Seconds | Partial reward (not counted) |", "|---|---|---|---|---|"]
         out += ["| %s | %s | %s | %s | %s |" % (c.get("task_id"), c.get("repetition"), c.get("candidates"), _f(c.get("wall_s")),
                                                  _f(c.get("partial_reward"))) for c in cut] + [""]
+    if hit:
+        out += ["| Trial hit by an infrastructure failure | Repetition | Candidates | Failures |", "|---|---|---|---|"]
+        for o in hit:
+            found = [_map(f) for f in o["failures"]] if isinstance(o.get("failures"), list) else []
+            why = "; ".join("%s: %s" % (f.get("code"), str(f.get("message"))[:100]) for f in found[:3])
+            out.append("| %s | %s | %s | %d (%s) |" % (o.get("task_id"), o.get("repetition"), o.get("candidates"), len(found),
+                                                      why.replace("|", "\\|").replace("\n", " ")))
+        out.append("")
     return out
 
 
@@ -861,6 +930,10 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     ]
     if "replication" in exp.config:          # reports of older results stay as they are
         fields.insert(7, ("Replication", exp.config["replication"] or "none (default seeds)"))
+    if _map(s.get("model_memory")):
+        gpu = s["model_memory"]
+        fields.append(("GPU memory of the model", "%s (largest value %s bytes, %s trial(s) measured, %s unknown)" % (
+            gpu.get("status"), _f(gpu.get("max_gpu_bytes")), gpu.get("trials_measured"), gpu.get("trials_unknown"))))
     for k, v in fields:
         out.append("| %s | %s |" % (k, str(_f(v)).replace("|", "\\|")))
     out.append("")
@@ -869,8 +942,10 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     ci = interval("reward_ci95")
     pci = interval("pass_rate_ci95")
     out.extend(_outcome_lines(s))
-    out.append("- Mean reward: %s (95%% CI %s to %s)" % (_f(s.get("mean_reward")), _f(ci[0]), _f(ci[1])))
-    out.append("- Pass rate: %s (95%% CI %s to %s)" % (_f(s.get("pass_rate")), _f(pci[0]), _f(pci[1])))
+    cautions = _map(_map(s.get("intervals")).get("cautions"))
+    for label, key, (low, high) in (("Mean reward", "mean_reward", ci), ("Pass rate", "pass_rate", pci)):
+        note = " **Caution:** %s." % cautions[key] if cautions.get(key) else ""
+        out.append("- %s: %s (95%% CI %s to %s)%s" % (label, _f(s.get(key)), _f(low), _f(high), note))
     for k, v in _map(s.get("pass_at_k")).items():
         out.append("- pass@%s: %s" % (k, _f(v)))
     out.append("- Errors: %s" % _f(s.get("n_errors")))

@@ -16,9 +16,11 @@ Windows (Job Object, design from M0 evidence, see ``docs/modules/resources.md``)
 POSIX: new session (``start_new_session``), ``RLIMIT_CPU`` per process as a backstop,
 ``RLIMIT_AS`` only when explicitly requested (``rlimit_as=True``; Chromium reserves huge
 virtual ranges and breaks under it), and a supervisor polling RSS/CPU of the session via
-``/proc`` that kills on violation. Memory enforcement on POSIX is therefore polled
-(100 ms scans) and can miss short spikes. Processes that call ``setsid`` are counted and killed as long as
-their parents live (Chromium does this); one whose parent has ended escapes.
+``/proc`` that kills on violation. On Linux ``RLIMIT_DATA`` also caps each process in the
+kernel (private writable memory, not address space that is only reserved). Without it a child
+could allocate past the cap between two polls. The sum over the tree is still polled (100 ms
+scans) and can miss short spikes. Processes that call ``setsid`` are counted and killed as long
+as their parents live (Chromium does this); one whose parent has ended escapes the polling.
 
 ``killed_by`` attribution: "wall_timeout", "cpu_time", "cancel" are exact (FORGE killed the
 tree, or the job CPU-time limit fired: exit code 0xC0000044 / END_OF_JOB_TIME). "memory" on
@@ -105,8 +107,8 @@ def limits_supported() -> dict:
         procfs = _procfs.available()
         notes.append("cpu_time: RLIMIT_CPU per process + supervisor on the session's summed CPU")
         if procfs:
-            notes.append("memory: supervisor sums the tree's memory every 100 ms via /proc (can miss short "
-                         "spikes); RLIMIT_AS only when rlimit_as=True (breaks Chromium)")
+            notes.append("memory: RLIMIT_DATA per process (Linux) + supervisor summing the tree's memory every 100 ms via "
+                         "/proc (can miss short spikes of the sum); RLIMIT_AS only when rlimit_as=True (breaks Chromium)")
         else:
             notes.append("memory: no /proc; enforceable only with rlimit_as=True")
         notes.append("cpu_rate and max_processes are not enforced on POSIX (would need cgroups)")
@@ -478,6 +480,7 @@ class _PosixBackend(_Backend):
         self.rlimit_as = bool(rlimit_as)
         self.pgid: Optional[int] = None
         self.polls_memory = limits.memory_bytes is not None and _procfs.available()
+        self.kernel_cap = limits.memory_bytes is not None and sys.platform.startswith("linux")
         self.last_rss: Optional[int] = None
         self._hwm = 0
         self._group_rss = 0
@@ -494,6 +497,7 @@ class _PosixBackend(_Backend):
                 raise LimitsUnavailable("memory limit requested but neither /proc nor rlimit_as is available")
             a["memory_bytes"] = int(limits.memory_bytes)
             a["memory_mode"] = ("RLIMIT_AS+" if self.rlimit_as else "") + \
+                ("RLIMIT_DATA(per-process)+" if self.kernel_cap else "") + \
                 ("supervisor-rss-poll-100ms" if self.polls_memory else "")
         if limits.cpu_rate_cores is not None:
             a["cpu_rate_cores_not_enforced"] = float(limits.cpu_rate_cores)
@@ -502,7 +506,8 @@ class _PosixBackend(_Backend):
 
     def preexec(self) -> Optional[Callable[[], None]]:
         lim, use_as = self.limits, self.rlimit_as
-        if lim.cpu_time_s is None and not (use_as and lim.memory_bytes is not None):
+        data = int(lim.memory_bytes) if (self.kernel_cap and lim.memory_bytes is not None) else None
+        if lim.cpu_time_s is None and data is None and not (use_as and lim.memory_bytes is not None):
             return None
         cpu_soft = int(math.ceil(lim.cpu_time_s)) if lim.cpu_time_s is not None else None
         mem = int(lim.memory_bytes) if (use_as and lim.memory_bytes is not None) else None
@@ -513,6 +518,10 @@ class _PosixBackend(_Backend):
                 resource.setrlimit(resource.RLIMIT_CPU, (max(1, cpu_soft), max(1, cpu_soft) + 1))
             if mem is not None:
                 resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
+            if data is not None:
+                hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
+                cap = data if hard == resource.RLIM_INFINITY else min(data, hard)
+                resource.setrlimit(resource.RLIMIT_DATA, (cap, cap))
         return _apply
 
     def usage(self, full: bool) -> dict:
@@ -563,7 +572,7 @@ class _PosixBackend(_Backend):
                 return "cpu_time"
             if rc == -_SIGKILL and cpu_s is not None and cpu_s >= limits.cpu_time_s * 0.99:
                 return "cpu_time"
-        if limits.memory_bytes is not None and rc != 0 and self.rlimit_as and peak is not None \
+        if limits.memory_bytes is not None and rc != 0 and (self.rlimit_as or self.kernel_cap) and peak is not None \
                 and peak >= 0.9 * limits.memory_bytes:
             return "memory"
         return None

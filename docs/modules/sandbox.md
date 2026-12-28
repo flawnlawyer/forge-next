@@ -167,6 +167,46 @@ Poisoning `getImageData`, `getContext`, `Reflect.apply` or `Array.prototype.slic
 
 The world is addressed by its unique context id, so a new document cannot take its place.
 
+### What "executed cleanly" means
+
+A program executed cleanly (`ok=True`) if it finished inside its time limit, the harness page was not replaced, and **no
+exception escaped the program's own code**.
+
+| Counts as a crash | Does not count |
+|---|---|
+| An exception nothing in the program catches: main code, timers, animation frames, event handlers, observers, `load` listeners, code run through `eval`/`Function`, frames the program creates | An exception caught with `try`/`catch` |
+| A syntax error in any script the program adds | A rejection with a handler by the end of the same task (`.catch()`, `await` in `try`, `Promise.allSettled`) |
+| A promise rejection that is still unhandled when the browser reports it, even if a handler is added later | An `error` event the program creates itself; an image that fails to load |
+| An exception passed to `reportError()` | "ResizeObserver loop" notices |
+
+Marking the error as handled changes nothing: `window.onerror` returning true and `preventDefault()` in an `error` or
+`unhandledrejection` listener do not catch an exception. Such errors are in `page_errors` with the suffix
+`(marked as handled by the page)` and are counted in `dom_stats.suppressed_errors`.
+
+**How it is detected.** Two sources; either one makes `ok` false.
+
+1. Playwright's `pageerror`. The browser does not raise it for errors marked as handled.
+2. The crash guard (`_CRASH_GUARD` in `_harness.py`): the first `error` and `unhandledrejection` listeners of every window,
+   added before any generated code. They report to the worker at once through the browser's own console function.
+
+The guard runs in the page's world, because Chromium delivers these events nowhere else. The page cannot get in front of it,
+remove it or change what it calls: listeners run in the order they were added, the page has no reference to the functions, and
+the guard uses only native functions saved beforehand. `document.open()` and `document.write()` remove all listeners of a
+window, so both are wrapped and put the guard back before any new script runs. The in-page list `dom_stats.inpage_errors` is
+still only diagnostic.
+
+**Alternatives tried** (Chromium 151):
+
+| Candidate | Result |
+|---|---|
+| CDP `Runtime.exceptionThrown` | suppressed exactly like `pageerror` |
+| Listeners in an isolated world | receive no page errors, only ResizeObserver notices |
+| `Debugger.setPauseOnExceptions`, state `uncaught` | misses syntax errors and a handler that throws inside `try { dispatchEvent() }`; reports caught ones (`.catch()` in the next statement, `Promise.allSettled`); stops the page at every exception until the worker answers |
+
+**Remaining route.** Code that runs inside a frame, removes that frame and then throws is not reported by the browser at all,
+with or without error handlers. Such a program can still count as clean. A bug in the browser's event dispatch would also
+defeat the guard.
+
 ### Two separate measurements
 
 | Channel | Measures | Used for |

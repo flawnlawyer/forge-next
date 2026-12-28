@@ -1,0 +1,2216 @@
+{
+ "kind": "SIMULATION, no model or browser was run",
+ "nominal_miss": 0.05,
+ "sims": 2000,
+ "resamples": 1000,
+ "seed": 7,
+ "monte_carlo_standard_error_at_nominal": 0.00487,
+ "python": "3.13.7",
+ "numpy": "2.3.4",
+ "seconds": 66.2,
+ "populations": {
+  "difference, normal": null,
+  "difference, mostly ties": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.5,
+   -0.5,
+   0.0
+  ],
+  "difference, one-sided": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.6,
+   0.6
+  ],
+  "difference, shape of best_of_n - single as published": [
+   0.0,
+   0.186111,
+   0.083333,
+   0.208333,
+   0.0,
+   0.40873,
+   0.208333,
+   0.05625,
+   0.212222,
+   0.231667,
+   0.0,
+   0.108333,
+   0.160347,
+   0.427778,
+   0.0,
+   0.116667,
+   0.0,
+   0.05,
+   -0.05,
+   0.088889,
+   0.0,
+   0.181746,
+   0.511111,
+   0.0
+  ],
+  "reward, shape of single as published": [
+   1.0,
+   0.588889,
+   0.916667,
+   0.791667,
+   1.0,
+   0.59127,
+   0.791667,
+   0.94375,
+   0.787778,
+   0.633333,
+   1.0,
+   0.891667,
+   0.471471,
+   0.572222,
+   1.0,
+   0.883333,
+   1.0,
+   0.95,
+   0.8,
+   0.761111,
+   1.0,
+   0.818254,
+   0.488889,
+   1.0
+  ],
+  "pass rate 0.6": [
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "pass rate 0.8": [
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   0.0,
+   0.0
+  ]
+ },
+ "cells": [
+  {
+   "population": "difference, normal",
+   "tasks": 2,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.4905,
+    "miss_with_spread": 0.4905,
+    "width": 0.28337
+   },
+   "student_t": {
+    "miss": 0.051,
+    "miss_with_spread": 0.051,
+    "width": 3.60061
+   },
+   "expanded": {
+    "miss": 0.4905,
+    "miss_with_spread": 0.4905,
+    "width": 0.28337
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 3,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.272,
+    "miss_with_spread": 0.272,
+    "width": 0.41618
+   },
+   "student_t": {
+    "miss": 0.0515,
+    "miss_with_spread": 0.0515,
+    "width": 1.08806
+   },
+   "expanded": {
+    "miss": 0.269,
+    "miss_with_spread": 0.269,
+    "width": 0.41894
+   },
+   "bootstrap_t": {
+    "miss": 0.206,
+    "miss_with_spread": 0.206,
+    "width": 2.15746
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 4,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.1875,
+    "miss_with_spread": 0.1875,
+    "width": 0.38641
+   },
+   "student_t": {
+    "miss": 0.0435,
+    "miss_with_spread": 0.0435,
+    "width": 0.73995
+   },
+   "expanded": {
+    "miss": 0.115,
+    "miss_with_spread": 0.115,
+    "width": 0.51624
+   },
+   "bootstrap_t": {
+    "miss": 0.0545,
+    "miss_with_spread": 0.0545,
+    "width": 10.76796
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 5,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.165,
+    "miss_with_spread": 0.165,
+    "width": 0.36037
+   },
+   "student_t": {
+    "miss": 0.0535,
+    "miss_with_spread": 0.0535,
+    "width": 0.58237
+   },
+   "expanded": {
+    "miss": 0.086,
+    "miss_with_spread": 0.086,
+    "width": 0.50376
+   },
+   "bootstrap_t": {
+    "miss": 0.0515,
+    "miss_with_spread": 0.0515,
+    "width": 0.90908
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 6,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.1405,
+    "miss_with_spread": 0.1405,
+    "width": 0.33602
+   },
+   "student_t": {
+    "miss": 0.0525,
+    "miss_with_spread": 0.0525,
+    "width": 0.49238
+   },
+   "expanded": {
+    "miss": 0.0685,
+    "miss_with_spread": 0.0685,
+    "width": 0.45513
+   },
+   "bootstrap_t": {
+    "miss": 0.059,
+    "miss_with_spread": 0.059,
+    "width": 0.60016
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 8,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.107,
+    "miss_with_spread": 0.107,
+    "width": 0.31442
+   },
+   "student_t": {
+    "miss": 0.0485,
+    "miss_with_spread": 0.0485,
+    "width": 0.41046
+   },
+   "expanded": {
+    "miss": 0.0575,
+    "miss_with_spread": 0.0575,
+    "width": 0.39651
+   },
+   "bootstrap_t": {
+    "miss": 0.05,
+    "miss_with_spread": 0.05,
+    "width": 0.4551
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 10,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.086,
+    "miss_with_spread": 0.086,
+    "width": 0.28137
+   },
+   "student_t": {
+    "miss": 0.042,
+    "miss_with_spread": 0.042,
+    "width": 0.34538
+   },
+   "expanded": {
+    "miss": 0.0475,
+    "miss_with_spread": 0.0475,
+    "width": 0.33774
+   },
+   "bootstrap_t": {
+    "miss": 0.0455,
+    "miss_with_spread": 0.0455,
+    "width": 0.37013
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 12,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0995,
+    "miss_with_spread": 0.0995,
+    "width": 0.26035
+   },
+   "student_t": {
+    "miss": 0.056,
+    "miss_with_spread": 0.056,
+    "width": 0.30818
+   },
+   "expanded": {
+    "miss": 0.0665,
+    "miss_with_spread": 0.0665,
+    "width": 0.30297
+   },
+   "bootstrap_t": {
+    "miss": 0.0595,
+    "miss_with_spread": 0.0595,
+    "width": 0.32088
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 15,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0855,
+    "miss_with_spread": 0.0855,
+    "width": 0.23891
+   },
+   "student_t": {
+    "miss": 0.052,
+    "miss_with_spread": 0.052,
+    "width": 0.27258
+   },
+   "expanded": {
+    "miss": 0.055,
+    "miss_with_spread": 0.055,
+    "width": 0.26932
+   },
+   "bootstrap_t": {
+    "miss": 0.0505,
+    "miss_with_spread": 0.0505,
+    "width": 0.27828
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 20,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0775,
+    "miss_with_spread": 0.0775,
+    "width": 0.20869
+   },
+   "student_t": {
+    "miss": 0.053,
+    "miss_with_spread": 0.053,
+    "width": 0.23
+   },
+   "expanded": {
+    "miss": 0.0545,
+    "miss_with_spread": 0.0545,
+    "width": 0.22805
+   },
+   "bootstrap_t": {
+    "miss": 0.0535,
+    "miss_with_spread": 0.0535,
+    "width": 0.23256
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 24,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.064,
+    "miss_with_spread": 0.064,
+    "width": 0.19327
+   },
+   "student_t": {
+    "miss": 0.0435,
+    "miss_with_spread": 0.0435,
+    "width": 0.20975
+   },
+   "expanded": {
+    "miss": 0.045,
+    "miss_with_spread": 0.045,
+    "width": 0.20803
+   },
+   "bootstrap_t": {
+    "miss": 0.0475,
+    "miss_with_spread": 0.0475,
+    "width": 0.21077
+   }
+  },
+  {
+   "population": "difference, normal",
+   "tasks": 30,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.068,
+    "miss_with_spread": 0.068,
+    "width": 0.17368
+   },
+   "student_t": {
+    "miss": 0.051,
+    "miss_with_spread": 0.051,
+    "width": 0.1855
+   },
+   "expanded": {
+    "miss": 0.055,
+    "miss_with_spread": 0.055,
+    "width": 0.18418
+   },
+   "bootstrap_t": {
+    "miss": 0.0535,
+    "miss_with_spread": 0.0535,
+    "width": 0.18572
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 2,
+   "no_spread": 0.6665,
+   "percentile": {
+    "miss": 0.015,
+    "miss_with_spread": 0.0,
+    "width": 0.52774
+   },
+   "student_t": {
+    "miss": 0.015,
+    "miss_with_spread": 0.0,
+    "width": 6.70552
+   },
+   "expanded": {
+    "miss": 0.015,
+    "miss_with_spread": 0.0,
+    "width": 0.52774
+   },
+   "bootstrap_t": {
+    "miss": 0.33,
+    "miss_with_spread": 0.94453,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 3,
+   "no_spread": 0.499,
+   "percentile": {
+    "miss": 0.005,
+    "miss_with_spread": 0.00299,
+    "width": 0.5453
+   },
+   "student_t": {
+    "miss": 0.0035,
+    "miss_with_spread": 0.0,
+    "width": 1.5436
+   },
+   "expanded": {
+    "miss": 0.0035,
+    "miss_with_spread": 0.0,
+    "width": 0.5499
+   },
+   "bootstrap_t": {
+    "miss": 0.061,
+    "miss_with_spread": 0.11477,
+    "width": 0.25544
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 4,
+   "no_spread": 0.4055,
+   "percentile": {
+    "miss": 0.007,
+    "miss_with_spread": 0.01177,
+    "width": 0.45291
+   },
+   "student_t": {
+    "miss": 0.0,
+    "miss_with_spread": 0.0,
+    "width": 0.90342
+   },
+   "expanded": {
+    "miss": 0.001,
+    "miss_with_spread": 0.00168,
+    "width": 0.57954
+   },
+   "bootstrap_t": {
+    "miss": 0.0855,
+    "miss_with_spread": 0.14382,
+    "width": 0.40838
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 5,
+   "no_spread": 0.3285,
+   "percentile": {
+    "miss": 0.0185,
+    "miss_with_spread": 0.02755,
+    "width": 0.38527
+   },
+   "student_t": {
+    "miss": 0.0005,
+    "miss_with_spread": 0.00074,
+    "width": 0.66118
+   },
+   "expanded": {
+    "miss": 0.0005,
+    "miss_with_spread": 0.00074,
+    "width": 0.51799
+   },
+   "bootstrap_t": {
+    "miss": 0.0185,
+    "miss_with_spread": 0.02755,
+    "width": 0.35065
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 6,
+   "no_spread": 0.279,
+   "percentile": {
+    "miss": 0.0285,
+    "miss_with_spread": 0.03953,
+    "width": 0.33763
+   },
+   "student_t": {
+    "miss": 0.003,
+    "miss_with_spread": 0.00416,
+    "width": 0.5319
+   },
+   "expanded": {
+    "miss": 0.003,
+    "miss_with_spread": 0.00416,
+    "width": 0.45122
+   },
+   "bootstrap_t": {
+    "miss": 0.0285,
+    "miss_with_spread": 0.03953,
+    "width": 0.30467
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 8,
+   "no_spread": 0.166,
+   "percentile": {
+    "miss": 0.031,
+    "miss_with_spread": 0.03717,
+    "width": 0.28804
+   },
+   "student_t": {
+    "miss": 0.006,
+    "miss_with_spread": 0.00719,
+    "width": 0.39503
+   },
+   "expanded": {
+    "miss": 0.005,
+    "miss_with_spread": 0.006,
+    "width": 0.3564
+   },
+   "bootstrap_t": {
+    "miss": 0.026,
+    "miss_with_spread": 0.03118,
+    "width": 0.26487
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 10,
+   "no_spread": 0.102,
+   "percentile": {
+    "miss": 0.032,
+    "miss_with_spread": 0.03563,
+    "width": 0.25568
+   },
+   "student_t": {
+    "miss": 0.0115,
+    "miss_with_spread": 0.01281,
+    "width": 0.32587
+   },
+   "expanded": {
+    "miss": 0.011,
+    "miss_with_spread": 0.01225,
+    "width": 0.30275
+   },
+   "bootstrap_t": {
+    "miss": 0.0795,
+    "miss_with_spread": 0.08853,
+    "width": 0.24156
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 12,
+   "no_spread": 0.061,
+   "percentile": {
+    "miss": 0.0275,
+    "miss_with_spread": 0.02929,
+    "width": 0.23601
+   },
+   "student_t": {
+    "miss": 0.0225,
+    "miss_with_spread": 0.02396,
+    "width": 0.28756
+   },
+   "expanded": {
+    "miss": 0.022,
+    "miss_with_spread": 0.02343,
+    "width": 0.27267
+   },
+   "bootstrap_t": {
+    "miss": 0.0735,
+    "miss_with_spread": 0.07827,
+    "width": 0.23159
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 15,
+   "no_spread": 0.041,
+   "percentile": {
+    "miss": 0.031,
+    "miss_with_spread": 0.03233,
+    "width": 0.20973
+   },
+   "student_t": {
+    "miss": 0.0275,
+    "miss_with_spread": 0.02868,
+    "width": 0.24454
+   },
+   "expanded": {
+    "miss": 0.027,
+    "miss_with_spread": 0.02815,
+    "width": 0.23603
+   },
+   "bootstrap_t": {
+    "miss": 0.0955,
+    "miss_with_spread": 0.09958,
+    "width": 0.21289
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 20,
+   "no_spread": 0.0085,
+   "percentile": {
+    "miss": 0.05,
+    "miss_with_spread": 0.05043,
+    "width": 0.18388
+   },
+   "student_t": {
+    "miss": 0.0455,
+    "miss_with_spread": 0.04589,
+    "width": 0.20524
+   },
+   "expanded": {
+    "miss": 0.0445,
+    "miss_with_spread": 0.04488,
+    "width": 0.20032
+   },
+   "bootstrap_t": {
+    "miss": 0.102,
+    "miss_with_spread": 0.10287,
+    "width": 0.19258
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 24,
+   "no_spread": 0.0055,
+   "percentile": {
+    "miss": 0.047,
+    "miss_with_spread": 0.04726,
+    "width": 0.1695
+   },
+   "student_t": {
+    "miss": 0.0445,
+    "miss_with_spread": 0.04475,
+    "width": 0.18522
+   },
+   "expanded": {
+    "miss": 0.043,
+    "miss_with_spread": 0.04324,
+    "width": 0.18243
+   },
+   "bootstrap_t": {
+    "miss": 0.0835,
+    "miss_with_spread": 0.08396,
+    "width": 0.17995
+   }
+  },
+  {
+   "population": "difference, mostly ties",
+   "tasks": 30,
+   "no_spread": 0.0015,
+   "percentile": {
+    "miss": 0.046,
+    "miss_with_spread": 0.04607,
+    "width": 0.15362
+   },
+   "student_t": {
+    "miss": 0.0435,
+    "miss_with_spread": 0.04357,
+    "width": 0.16495
+   },
+   "expanded": {
+    "miss": 0.0415,
+    "miss_with_spread": 0.04156,
+    "width": 0.16315
+   },
+   "bootstrap_t": {
+    "miss": 0.083,
+    "miss_with_spread": 0.08312,
+    "width": 0.16362
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 2,
+   "no_spread": 0.698,
+   "percentile": {
+    "miss": 0.698,
+    "miss_with_spread": 0.0,
+    "width": 0.6
+   },
+   "student_t": {
+    "miss": 0.698,
+    "miss_with_spread": 0.0,
+    "width": 7.62372
+   },
+   "expanded": {
+    "miss": 0.698,
+    "miss_with_spread": 0.0,
+    "width": 0.6
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 3,
+   "no_spread": 0.5185,
+   "percentile": {
+    "miss": 0.5205,
+    "miss_with_spread": 0.00415,
+    "width": 0.59527
+   },
+   "student_t": {
+    "miss": 0.5185,
+    "miss_with_spread": 0.0,
+    "width": 1.72106
+   },
+   "expanded": {
+    "miss": 0.5185,
+    "miss_with_spread": 0.0,
+    "width": 0.6
+   },
+   "bootstrap_t": {
+    "miss": 0.599,
+    "miss_with_spread": 0.16719,
+    "width": 0.2
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 4,
+   "no_spread": 0.424,
+   "percentile": {
+    "miss": 0.452,
+    "miss_with_spread": 0.04861,
+    "width": 0.48698
+   },
+   "student_t": {
+    "miss": 0.424,
+    "miss_with_spread": 0.0,
+    "width": 0.99115
+   },
+   "expanded": {
+    "miss": 0.4255,
+    "miss_with_spread": 0.0026,
+    "width": 0.59694
+   },
+   "bootstrap_t": {
+    "miss": 0.594,
+    "miss_with_spread": 0.29514,
+    "width": 0.31144
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 5,
+   "no_spread": 0.3245,
+   "percentile": {
+    "miss": 0.331,
+    "miss_with_spread": 0.00962,
+    "width": 0.40672
+   },
+   "student_t": {
+    "miss": 0.331,
+    "miss_with_spread": 0.00962,
+    "width": 0.72465
+   },
+   "expanded": {
+    "miss": 0.3245,
+    "miss_with_spread": 0.0,
+    "width": 0.53
+   },
+   "bootstrap_t": {
+    "miss": 0.3765,
+    "miss_with_spread": 0.07698,
+    "width": 0.29133
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 6,
+   "no_spread": 0.269,
+   "percentile": {
+    "miss": 0.285,
+    "miss_with_spread": 0.02189,
+    "width": 0.3475
+   },
+   "student_t": {
+    "miss": 0.2715,
+    "miss_with_spread": 0.00342,
+    "width": 0.58161
+   },
+   "expanded": {
+    "miss": 0.2715,
+    "miss_with_spread": 0.00342,
+    "width": 0.46194
+   },
+   "bootstrap_t": {
+    "miss": 0.677,
+    "miss_with_spread": 0.55814,
+    "width": 0.25887
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 8,
+   "no_spread": 0.1665,
+   "percentile": {
+    "miss": 0.1765,
+    "miss_with_spread": 0.012,
+    "width": 0.31224
+   },
+   "student_t": {
+    "miss": 0.1665,
+    "miss_with_spread": 0.0,
+    "width": 0.43518
+   },
+   "expanded": {
+    "miss": 0.1715,
+    "miss_with_spread": 0.006,
+    "width": 0.37295
+   },
+   "bootstrap_t": {
+    "miss": 0.5145,
+    "miss_with_spread": 0.41752,
+    "width": 0.26635
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 10,
+   "no_spread": 0.0985,
+   "percentile": {
+    "miss": 0.1045,
+    "miss_with_spread": 0.00666,
+    "width": 0.27721
+   },
+   "student_t": {
+    "miss": 0.1045,
+    "miss_with_spread": 0.00666,
+    "width": 0.35667
+   },
+   "expanded": {
+    "miss": 0.1005,
+    "miss_with_spread": 0.00222,
+    "width": 0.32082
+   },
+   "bootstrap_t": {
+    "miss": 0.381,
+    "miss_with_spread": 0.31337,
+    "width": 0.24221
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 12,
+   "no_spread": 0.063,
+   "percentile": {
+    "miss": 0.083,
+    "miss_with_spread": 0.02134,
+    "width": 0.25235
+   },
+   "student_t": {
+    "miss": 0.069,
+    "miss_with_spread": 0.0064,
+    "width": 0.31219
+   },
+   "expanded": {
+    "miss": 0.0695,
+    "miss_with_spread": 0.00694,
+    "width": 0.28886
+   },
+   "bootstrap_t": {
+    "miss": 0.2785,
+    "miss_with_spread": 0.22999,
+    "width": 0.23132
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 15,
+   "no_spread": 0.036,
+   "percentile": {
+    "miss": 0.041,
+    "miss_with_spread": 0.00519,
+    "width": 0.22497
+   },
+   "student_t": {
+    "miss": 0.039,
+    "miss_with_spread": 0.00311,
+    "width": 0.2647
+   },
+   "expanded": {
+    "miss": 0.039,
+    "miss_with_spread": 0.00311,
+    "width": 0.24736
+   },
+   "bootstrap_t": {
+    "miss": 0.172,
+    "miss_with_spread": 0.14108,
+    "width": 0.22051
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 20,
+   "no_spread": 0.0115,
+   "percentile": {
+    "miss": 0.0675,
+    "miss_with_spread": 0.05665,
+    "width": 0.19824
+   },
+   "student_t": {
+    "miss": 0.068,
+    "miss_with_spread": 0.05716,
+    "width": 0.22338
+   },
+   "expanded": {
+    "miss": 0.043,
+    "miss_with_spread": 0.03187,
+    "width": 0.21344
+   },
+   "bootstrap_t": {
+    "miss": 0.2065,
+    "miss_with_spread": 0.19727,
+    "width": 0.21296
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 24,
+   "no_spread": 0.004,
+   "percentile": {
+    "miss": 0.0505,
+    "miss_with_spread": 0.04669,
+    "width": 0.18222
+   },
+   "student_t": {
+    "miss": 0.038,
+    "miss_with_spread": 0.03414,
+    "width": 0.20135
+   },
+   "expanded": {
+    "miss": 0.039,
+    "miss_with_spread": 0.03514,
+    "width": 0.19498
+   },
+   "bootstrap_t": {
+    "miss": 0.1275,
+    "miss_with_spread": 0.124,
+    "width": 0.20392
+   }
+  },
+  {
+   "population": "difference, one-sided",
+   "tasks": 30,
+   "no_spread": 0.0005,
+   "percentile": {
+    "miss": 0.0535,
+    "miss_with_spread": 0.05303,
+    "width": 0.16441
+   },
+   "student_t": {
+    "miss": 0.0535,
+    "miss_with_spread": 0.05303,
+    "width": 0.17755
+   },
+   "expanded": {
+    "miss": 0.0485,
+    "miss_with_spread": 0.04802,
+    "width": 0.17308
+   },
+   "bootstrap_t": {
+    "miss": 0.0675,
+    "miss_with_spread": 0.06703,
+    "width": 0.18732
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 2,
+   "no_spread": 0.1105,
+   "percentile": {
+    "miss": 0.5145,
+    "miss_with_spread": 0.45419,
+    "width": 0.17595
+   },
+   "student_t": {
+    "miss": 0.1315,
+    "miss_with_spread": 0.02361,
+    "width": 2.23568
+   },
+   "expanded": {
+    "miss": 0.5145,
+    "miss_with_spread": 0.45419,
+    "width": 0.17595
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 3,
+   "no_spread": 0.027,
+   "percentile": {
+    "miss": 0.2715,
+    "miss_with_spread": 0.25128,
+    "width": 0.23568
+   },
+   "student_t": {
+    "miss": 0.089,
+    "miss_with_spread": 0.06372,
+    "width": 0.6303
+   },
+   "expanded": {
+    "miss": 0.2695,
+    "miss_with_spread": 0.24923,
+    "width": 0.23759
+   },
+   "bootstrap_t": {
+    "miss": 0.3615,
+    "miss_with_spread": 0.34378,
+    "width": 0.4651
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 4,
+   "no_spread": 0.0035,
+   "percentile": {
+    "miss": 0.1785,
+    "miss_with_spread": 0.17561,
+    "width": 0.21936
+   },
+   "student_t": {
+    "miss": 0.0865,
+    "miss_with_spread": 0.08329,
+    "width": 0.42389
+   },
+   "expanded": {
+    "miss": 0.136,
+    "miss_with_spread": 0.13297,
+    "width": 0.28634
+   },
+   "bootstrap_t": {
+    "miss": 0.173,
+    "miss_with_spread": 0.1701,
+    "width": 0.87444
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 5,
+   "no_spread": 0.002,
+   "percentile": {
+    "miss": 0.1735,
+    "miss_with_spread": 0.17184,
+    "width": 0.20561
+   },
+   "student_t": {
+    "miss": 0.08,
+    "miss_with_spread": 0.07816,
+    "width": 0.33508
+   },
+   "expanded": {
+    "miss": 0.0935,
+    "miss_with_spread": 0.09168,
+    "width": 0.27943
+   },
+   "bootstrap_t": {
+    "miss": 0.109,
+    "miss_with_spread": 0.10721,
+    "width": 0.53771
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 6,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.155,
+    "miss_with_spread": 0.155,
+    "width": 0.19642
+   },
+   "student_t": {
+    "miss": 0.072,
+    "miss_with_spread": 0.072,
+    "width": 0.29147
+   },
+   "expanded": {
+    "miss": 0.073,
+    "miss_with_spread": 0.073,
+    "width": 0.2629
+   },
+   "bootstrap_t": {
+    "miss": 0.075,
+    "miss_with_spread": 0.075,
+    "width": 0.39139
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 8,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.1575,
+    "miss_with_spread": 0.1575,
+    "width": 0.17721
+   },
+   "student_t": {
+    "miss": 0.0915,
+    "miss_with_spread": 0.0915,
+    "width": 0.23251
+   },
+   "expanded": {
+    "miss": 0.0885,
+    "miss_with_spread": 0.0885,
+    "width": 0.2216
+   },
+   "bootstrap_t": {
+    "miss": 0.0545,
+    "miss_with_spread": 0.0545,
+    "width": 0.29244
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 10,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.1245,
+    "miss_with_spread": 0.1245,
+    "width": 0.16453
+   },
+   "student_t": {
+    "miss": 0.079,
+    "miss_with_spread": 0.079,
+    "width": 0.20277
+   },
+   "expanded": {
+    "miss": 0.0785,
+    "miss_with_spread": 0.0785,
+    "width": 0.19675
+   },
+   "bootstrap_t": {
+    "miss": 0.043,
+    "miss_with_spread": 0.043,
+    "width": 0.24382
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 12,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.1075,
+    "miss_with_spread": 0.1075,
+    "width": 0.15211
+   },
+   "student_t": {
+    "miss": 0.072,
+    "miss_with_spread": 0.072,
+    "width": 0.18053
+   },
+   "expanded": {
+    "miss": 0.0735,
+    "miss_with_spread": 0.0735,
+    "width": 0.17654
+   },
+   "bootstrap_t": {
+    "miss": 0.0425,
+    "miss_with_spread": 0.0425,
+    "width": 0.20936
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 15,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.099,
+    "miss_with_spread": 0.099,
+    "width": 0.13919
+   },
+   "student_t": {
+    "miss": 0.0745,
+    "miss_with_spread": 0.0745,
+    "width": 0.15932
+   },
+   "expanded": {
+    "miss": 0.078,
+    "miss_with_spread": 0.078,
+    "width": 0.15666
+   },
+   "bootstrap_t": {
+    "miss": 0.0625,
+    "miss_with_spread": 0.0625,
+    "width": 0.17651
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 20,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.092,
+    "miss_with_spread": 0.092,
+    "width": 0.12129
+   },
+   "student_t": {
+    "miss": 0.0675,
+    "miss_with_spread": 0.0675,
+    "width": 0.13398
+   },
+   "expanded": {
+    "miss": 0.066,
+    "miss_with_spread": 0.066,
+    "width": 0.13233
+   },
+   "bootstrap_t": {
+    "miss": 0.0595,
+    "miss_with_spread": 0.0595,
+    "width": 0.14356
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 24,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.077,
+    "miss_with_spread": 0.077,
+    "width": 0.11187
+   },
+   "student_t": {
+    "miss": 0.061,
+    "miss_with_spread": 0.061,
+    "width": 0.12155
+   },
+   "expanded": {
+    "miss": 0.0595,
+    "miss_with_spread": 0.0595,
+    "width": 0.12038
+   },
+   "bootstrap_t": {
+    "miss": 0.0475,
+    "miss_with_spread": 0.0475,
+    "width": 0.1285
+   }
+  },
+  {
+   "population": "difference, shape of best_of_n - single as published",
+   "tasks": 30,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.064,
+    "miss_with_spread": 0.064,
+    "width": 0.10112
+   },
+   "student_t": {
+    "miss": 0.053,
+    "miss_with_spread": 0.053,
+    "width": 0.10812
+   },
+   "expanded": {
+    "miss": 0.05,
+    "miss_with_spread": 0.05,
+    "width": 0.10712
+   },
+   "bootstrap_t": {
+    "miss": 0.0445,
+    "miss_with_spread": 0.0445,
+    "width": 0.11252
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 2,
+   "no_spread": 0.117,
+   "percentile": {
+    "miss": 0.511,
+    "miss_with_spread": 0.44621,
+    "width": 0.21328
+   },
+   "student_t": {
+    "miss": 0.142,
+    "miss_with_spread": 0.02831,
+    "width": 2.71002
+   },
+   "expanded": {
+    "miss": 0.511,
+    "miss_with_spread": 0.44621,
+    "width": 0.21328
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 3,
+   "no_spread": 0.0305,
+   "percentile": {
+    "miss": 0.256,
+    "miss_with_spread": 0.23259,
+    "width": 0.29118
+   },
+   "student_t": {
+    "miss": 0.1035,
+    "miss_with_spread": 0.0753,
+    "width": 0.78177
+   },
+   "expanded": {
+    "miss": 0.252,
+    "miss_with_spread": 0.22847,
+    "width": 0.29318
+   },
+   "bootstrap_t": {
+    "miss": 0.3755,
+    "miss_with_spread": 0.35585,
+    "width": 0.64606
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 4,
+   "no_spread": 0.007,
+   "percentile": {
+    "miss": 0.25,
+    "miss_with_spread": 0.24471,
+    "width": 0.2656
+   },
+   "student_t": {
+    "miss": 0.0835,
+    "miss_with_spread": 0.07704,
+    "width": 0.51351
+   },
+   "expanded": {
+    "miss": 0.138,
+    "miss_with_spread": 0.13192,
+    "width": 0.34374
+   },
+   "bootstrap_t": {
+    "miss": 0.1695,
+    "miss_with_spread": 0.16365,
+    "width": 1.71098
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 5,
+   "no_spread": 0.0035,
+   "percentile": {
+    "miss": 0.19,
+    "miss_with_spread": 0.18716,
+    "width": 0.25098
+   },
+   "student_t": {
+    "miss": 0.091,
+    "miss_with_spread": 0.08781,
+    "width": 0.40884
+   },
+   "expanded": {
+    "miss": 0.1055,
+    "miss_with_spread": 0.10236,
+    "width": 0.33992
+   },
+   "bootstrap_t": {
+    "miss": 0.1,
+    "miss_with_spread": 0.09684,
+    "width": 0.70447
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 6,
+   "no_spread": 0.0005,
+   "percentile": {
+    "miss": 0.1525,
+    "miss_with_spread": 0.15208,
+    "width": 0.23477
+   },
+   "student_t": {
+    "miss": 0.0785,
+    "miss_with_spread": 0.07804,
+    "width": 0.34788
+   },
+   "expanded": {
+    "miss": 0.087,
+    "miss_with_spread": 0.08654,
+    "width": 0.31356
+   },
+   "bootstrap_t": {
+    "miss": 0.062,
+    "miss_with_spread": 0.06153,
+    "width": 0.47977
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 8,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.1215,
+    "miss_with_spread": 0.1215,
+    "width": 0.2147
+   },
+   "student_t": {
+    "miss": 0.069,
+    "miss_with_spread": 0.069,
+    "width": 0.28105
+   },
+   "expanded": {
+    "miss": 0.074,
+    "miss_with_spread": 0.074,
+    "width": 0.26797
+   },
+   "bootstrap_t": {
+    "miss": 0.047,
+    "miss_with_spread": 0.047,
+    "width": 0.3497
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 10,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.098,
+    "miss_with_spread": 0.098,
+    "width": 0.1964
+   },
+   "student_t": {
+    "miss": 0.0635,
+    "miss_with_spread": 0.0635,
+    "width": 0.24196
+   },
+   "expanded": {
+    "miss": 0.0595,
+    "miss_with_spread": 0.0595,
+    "width": 0.23457
+   },
+   "bootstrap_t": {
+    "miss": 0.037,
+    "miss_with_spread": 0.037,
+    "width": 0.28065
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 12,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.098,
+    "miss_with_spread": 0.098,
+    "width": 0.18198
+   },
+   "student_t": {
+    "miss": 0.0665,
+    "miss_with_spread": 0.0665,
+    "width": 0.21579
+   },
+   "expanded": {
+    "miss": 0.058,
+    "miss_with_spread": 0.058,
+    "width": 0.21104
+   },
+   "bootstrap_t": {
+    "miss": 0.042,
+    "miss_with_spread": 0.042,
+    "width": 0.24027
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 15,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.082,
+    "miss_with_spread": 0.082,
+    "width": 0.16555
+   },
+   "student_t": {
+    "miss": 0.0625,
+    "miss_with_spread": 0.0625,
+    "width": 0.18921
+   },
+   "expanded": {
+    "miss": 0.054,
+    "miss_with_spread": 0.054,
+    "width": 0.18634
+   },
+   "bootstrap_t": {
+    "miss": 0.0205,
+    "miss_with_spread": 0.0205,
+    "width": 0.20271
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 20,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.088,
+    "miss_with_spread": 0.088,
+    "width": 0.14486
+   },
+   "student_t": {
+    "miss": 0.0685,
+    "miss_with_spread": 0.0685,
+    "width": 0.1597
+   },
+   "expanded": {
+    "miss": 0.055,
+    "miss_with_spread": 0.055,
+    "width": 0.15806
+   },
+   "bootstrap_t": {
+    "miss": 0.0325,
+    "miss_with_spread": 0.0325,
+    "width": 0.1665
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 24,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0665,
+    "miss_with_spread": 0.0665,
+    "width": 0.13323
+   },
+   "student_t": {
+    "miss": 0.0555,
+    "miss_with_spread": 0.0555,
+    "width": 0.14485
+   },
+   "expanded": {
+    "miss": 0.0515,
+    "miss_with_spread": 0.0515,
+    "width": 0.14337
+   },
+   "bootstrap_t": {
+    "miss": 0.036,
+    "miss_with_spread": 0.036,
+    "width": 0.14868
+   }
+  },
+  {
+   "population": "reward, shape of single as published",
+   "tasks": 30,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0615,
+    "miss_with_spread": 0.0615,
+    "width": 0.12029
+   },
+   "student_t": {
+    "miss": 0.0535,
+    "miss_with_spread": 0.0535,
+    "width": 0.12853
+   },
+   "expanded": {
+    "miss": 0.0505,
+    "miss_with_spread": 0.0505,
+    "width": 0.12744
+   },
+   "bootstrap_t": {
+    "miss": 0.038,
+    "miss_with_spread": 0.038,
+    "width": 0.13079
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 2,
+   "no_spread": 0.5075,
+   "percentile": {
+    "miss": 0.5075,
+    "miss_with_spread": 0.0,
+    "width": 1.0
+   },
+   "student_t": {
+    "miss": 0.5075,
+    "miss_with_spread": 0.0,
+    "width": 12.7062
+   },
+   "expanded": {
+    "miss": 0.5075,
+    "miss_with_spread": 0.0,
+    "width": 1.0
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 3,
+   "no_spread": 0.2765,
+   "percentile": {
+    "miss": 0.2765,
+    "miss_with_spread": 0.0,
+    "width": 0.98996
+   },
+   "student_t": {
+    "miss": 0.2765,
+    "miss_with_spread": 0.0,
+    "width": 2.86844
+   },
+   "expanded": {
+    "miss": 0.2765,
+    "miss_with_spread": 0.0,
+    "width": 1.0
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.33333
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 4,
+   "no_spread": 0.1685,
+   "percentile": {
+    "miss": 0.1685,
+    "miss_with_spread": 0.0,
+    "width": 0.85298
+   },
+   "student_t": {
+    "miss": 0.1685,
+    "miss_with_spread": 0.0,
+    "width": 1.69277
+   },
+   "expanded": {
+    "miss": 0.1685,
+    "miss_with_spread": 0.0,
+    "width": 0.99545
+   },
+   "bootstrap_t": {
+    "miss": 0.657,
+    "miss_with_spread": 0.58749,
+    "width": 0.53191
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 5,
+   "no_spread": 0.086,
+   "percentile": {
+    "miss": 0.086,
+    "miss_with_spread": 0.0,
+    "width": 0.72713
+   },
+   "student_t": {
+    "miss": 0.086,
+    "miss_with_spread": 0.0,
+    "width": 1.26924
+   },
+   "expanded": {
+    "miss": 0.086,
+    "miss_with_spread": 0.0,
+    "width": 0.9297
+   },
+   "bootstrap_t": {
+    "miss": 0.419,
+    "miss_with_spread": 0.36433,
+    "width": 0.58611
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 6,
+   "no_spread": 0.0475,
+   "percentile": {
+    "miss": 0.0815,
+    "miss_with_spread": 0.0357,
+    "width": 0.63095
+   },
+   "student_t": {
+    "miss": 0.0815,
+    "miss_with_spread": 0.0357,
+    "width": 1.04749
+   },
+   "expanded": {
+    "miss": 0.0475,
+    "miss_with_spread": 0.0,
+    "width": 0.84906
+   },
+   "bootstrap_t": {
+    "miss": 0.416,
+    "miss_with_spread": 0.38688,
+    "width": 0.57839
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 8,
+   "no_spread": 0.0165,
+   "percentile": {
+    "miss": 0.1315,
+    "miss_with_spread": 0.11693,
+    "width": 0.62778
+   },
+   "student_t": {
+    "miss": 0.0245,
+    "miss_with_spread": 0.00813,
+    "width": 0.81911
+   },
+   "expanded": {
+    "miss": 0.026,
+    "miss_with_spread": 0.00966,
+    "width": 0.72185
+   },
+   "bootstrap_t": {
+    "miss": 0.159,
+    "miss_with_spread": 0.14489,
+    "width": 0.69634
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 10,
+   "no_spread": 0.004,
+   "percentile": {
+    "miss": 0.06,
+    "miss_with_spread": 0.05622,
+    "width": 0.56295
+   },
+   "student_t": {
+    "miss": 0.06,
+    "miss_with_spread": 0.05622,
+    "width": 0.69751
+   },
+   "expanded": {
+    "miss": 0.022,
+    "miss_with_spread": 0.01807,
+    "width": 0.6558
+   },
+   "bootstrap_t": {
+    "miss": 0.193,
+    "miss_with_spread": 0.18976,
+    "width": 0.64911
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 12,
+   "no_spread": 0.0035,
+   "percentile": {
+    "miss": 0.0735,
+    "miss_with_spread": 0.07025,
+    "width": 0.49713
+   },
+   "student_t": {
+    "miss": 0.0315,
+    "miss_with_spread": 0.0281,
+    "width": 0.62201
+   },
+   "expanded": {
+    "miss": 0.0345,
+    "miss_with_spread": 0.03111,
+    "width": 0.60309
+   },
+   "bootstrap_t": {
+    "miss": 0.097,
+    "miss_with_spread": 0.09383,
+    "width": 0.57984
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 15,
+   "no_spread": 0.0005,
+   "percentile": {
+    "miss": 0.039,
+    "miss_with_spread": 0.03852,
+    "width": 0.47794
+   },
+   "student_t": {
+    "miss": 0.037,
+    "miss_with_spread": 0.03652,
+    "width": 0.54089
+   },
+   "expanded": {
+    "miss": 0.0365,
+    "miss_with_spread": 0.03602,
+    "width": 0.51608
+   },
+   "bootstrap_t": {
+    "miss": 0.0295,
+    "miss_with_spread": 0.02901,
+    "width": 0.55935
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 20,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0395,
+    "miss_with_spread": 0.0395,
+    "width": 0.40171
+   },
+   "student_t": {
+    "miss": 0.0685,
+    "miss_with_spread": 0.0685,
+    "width": 0.4574
+   },
+   "expanded": {
+    "miss": 0.0265,
+    "miss_with_spread": 0.0265,
+    "width": 0.45187
+   },
+   "bootstrap_t": {
+    "miss": 0.017,
+    "miss_with_spread": 0.017,
+    "width": 0.45516
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 24,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.0705,
+    "miss_with_spread": 0.0705,
+    "width": 0.38182
+   },
+   "student_t": {
+    "miss": 0.066,
+    "miss_with_spread": 0.066,
+    "width": 0.41311
+   },
+   "expanded": {
+    "miss": 0.055,
+    "miss_with_spread": 0.055,
+    "width": 0.40509
+   },
+   "bootstrap_t": {
+    "miss": 0.054,
+    "miss_with_spread": 0.054,
+    "width": 0.42391
+   }
+  },
+  {
+   "population": "pass rate 0.6",
+   "tasks": 30,
+   "no_spread": 0.0,
+   "percentile": {
+    "miss": 0.044,
+    "miss_with_spread": 0.044,
+    "width": 0.33549
+   },
+   "student_t": {
+    "miss": 0.0715,
+    "miss_with_spread": 0.0715,
+    "width": 0.36536
+   },
+   "expanded": {
+    "miss": 0.0325,
+    "miss_with_spread": 0.0325,
+    "width": 0.36017
+   },
+   "bootstrap_t": {
+    "miss": 0.025,
+    "miss_with_spread": 0.025,
+    "width": 0.36382
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 2,
+   "no_spread": 0.695,
+   "percentile": {
+    "miss": 0.695,
+    "miss_with_spread": 0.0,
+    "width": 1.0
+   },
+   "student_t": {
+    "miss": 0.695,
+    "miss_with_spread": 0.0,
+    "width": 12.7062
+   },
+   "expanded": {
+    "miss": 0.695,
+    "miss_with_spread": 0.0,
+    "width": 1.0
+   },
+   "bootstrap_t": {
+    "miss": 1.0,
+    "miss_with_spread": 1.0,
+    "width": 0.0
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 3,
+   "no_spread": 0.527,
+   "percentile": {
+    "miss": 0.528,
+    "miss_with_spread": 0.00211,
+    "width": 0.99127
+   },
+   "student_t": {
+    "miss": 0.527,
+    "miss_with_spread": 0.0,
+    "width": 2.86844
+   },
+   "expanded": {
+    "miss": 0.527,
+    "miss_with_spread": 0.0,
+    "width": 1.0
+   },
+   "bootstrap_t": {
+    "miss": 0.6175,
+    "miss_with_spread": 0.19133,
+    "width": 0.33333
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 4,
+   "no_spread": 0.4115,
+   "percentile": {
+    "miss": 0.4395,
+    "miss_with_spread": 0.04758,
+    "width": 0.80841
+   },
+   "student_t": {
+    "miss": 0.4115,
+    "miss_with_spread": 0.0,
+    "width": 1.64874
+   },
+   "expanded": {
+    "miss": 0.412,
+    "miss_with_spread": 0.00085,
+    "width": 0.995
+   },
+   "bootstrap_t": {
+    "miss": 0.577,
+    "miss_with_spread": 0.28122,
+    "width": 0.51807
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 5,
+   "no_spread": 0.323,
+   "percentile": {
+    "miss": 0.3295,
+    "miss_with_spread": 0.0096,
+    "width": 0.67518
+   },
+   "student_t": {
+    "miss": 0.3295,
+    "miss_with_spread": 0.0096,
+    "width": 1.20441
+   },
+   "expanded": {
+    "miss": 0.323,
+    "miss_with_spread": 0.0,
+    "width": 0.88019
+   },
+   "bootstrap_t": {
+    "miss": 0.38,
+    "miss_with_spread": 0.08419,
+    "width": 0.48047
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 6,
+   "no_spread": 0.258,
+   "percentile": {
+    "miss": 0.2765,
+    "miss_with_spread": 0.02493,
+    "width": 0.57699
+   },
+   "student_t": {
+    "miss": 0.2595,
+    "miss_with_spread": 0.00202,
+    "width": 0.96558
+   },
+   "expanded": {
+    "miss": 0.2595,
+    "miss_with_spread": 0.00202,
+    "width": 0.76628
+   },
+   "bootstrap_t": {
+    "miss": 0.6845,
+    "miss_with_spread": 0.5748,
+    "width": 0.42332
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 8,
+   "no_spread": 0.162,
+   "percentile": {
+    "miss": 0.173,
+    "miss_with_spread": 0.01313,
+    "width": 0.52154
+   },
+   "student_t": {
+    "miss": 0.1645,
+    "miss_with_spread": 0.00298,
+    "width": 0.72257
+   },
+   "expanded": {
+    "miss": 0.1705,
+    "miss_with_spread": 0.01014,
+    "width": 0.6175
+   },
+   "bootstrap_t": {
+    "miss": 0.512,
+    "miss_with_spread": 0.41766,
+    "width": 0.43985
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 10,
+   "no_spread": 0.102,
+   "percentile": {
+    "miss": 0.1085,
+    "miss_with_spread": 0.00724,
+    "width": 0.46961
+   },
+   "student_t": {
+    "miss": 0.1085,
+    "miss_with_spread": 0.00724,
+    "width": 0.60019
+   },
+   "expanded": {
+    "miss": 0.103,
+    "miss_with_spread": 0.00111,
+    "width": 0.54081
+   },
+   "bootstrap_t": {
+    "miss": 0.36,
+    "miss_with_spread": 0.28731,
+    "width": 0.41401
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 12,
+   "no_spread": 0.0665,
+   "percentile": {
+    "miss": 0.09,
+    "miss_with_spread": 0.02517,
+    "width": 0.41934
+   },
+   "student_t": {
+    "miss": 0.07,
+    "miss_with_spread": 0.00375,
+    "width": 0.51933
+   },
+   "expanded": {
+    "miss": 0.0695,
+    "miss_with_spread": 0.00321,
+    "width": 0.48009
+   },
+   "bootstrap_t": {
+    "miss": 0.283,
+    "miss_with_spread": 0.23192,
+    "width": 0.38186
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 15,
+   "no_spread": 0.0305,
+   "percentile": {
+    "miss": 0.035,
+    "miss_with_spread": 0.00464,
+    "width": 0.37938
+   },
+   "student_t": {
+    "miss": 0.0345,
+    "miss_with_spread": 0.00413,
+    "width": 0.44663
+   },
+   "expanded": {
+    "miss": 0.0345,
+    "miss_with_spread": 0.00413,
+    "width": 0.41863
+   },
+   "bootstrap_t": {
+    "miss": 0.1605,
+    "miss_with_spread": 0.13409,
+    "width": 0.37857
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 20,
+   "no_spread": 0.011,
+   "percentile": {
+    "miss": 0.072,
+    "miss_with_spread": 0.06168,
+    "width": 0.33165
+   },
+   "student_t": {
+    "miss": 0.073,
+    "miss_with_spread": 0.06269,
+    "width": 0.37336
+   },
+   "expanded": {
+    "miss": 0.0515,
+    "miss_with_spread": 0.04095,
+    "width": 0.35714
+   },
+   "bootstrap_t": {
+    "miss": 0.198,
+    "miss_with_spread": 0.18908,
+    "width": 0.35842
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 24,
+   "no_spread": 0.0075,
+   "percentile": {
+    "miss": 0.069,
+    "miss_with_spread": 0.06196,
+    "width": 0.30545
+   },
+   "student_t": {
+    "miss": 0.0495,
+    "miss_with_spread": 0.04232,
+    "width": 0.33727
+   },
+   "expanded": {
+    "miss": 0.053,
+    "miss_with_spread": 0.04584,
+    "width": 0.32695
+   },
+   "bootstrap_t": {
+    "miss": 0.1205,
+    "miss_with_spread": 0.11385,
+    "width": 0.34034
+   }
+  },
+  {
+   "population": "pass rate 0.8",
+   "tasks": 30,
+   "no_spread": 0.0015,
+   "percentile": {
+    "miss": 0.0615,
+    "miss_with_spread": 0.06009,
+    "width": 0.2745
+   },
+   "student_t": {
+    "miss": 0.062,
+    "miss_with_spread": 0.06059,
+    "width": 0.29719
+   },
+   "expanded": {
+    "miss": 0.059,
+    "miss_with_spread": 0.05759,
+    "width": 0.28948
+   },
+   "bootstrap_t": {
+    "miss": 0.08,
+    "miss_with_spread": 0.07862,
+    "width": 0.3109
+   }
+  }
+ ]
+}

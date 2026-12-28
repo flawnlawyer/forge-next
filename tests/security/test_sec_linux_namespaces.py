@@ -324,8 +324,11 @@ def test_every_new_process_is_contained_when_browser_processes_die(sandbox):
     assert {k for _, k in seen} >= {"browser", "renderer", "gpu-process", "utility", "zygote"} and len(seen) > 12
     for info, container in seen.values():
         assert info["net_owners"][-1] == host["user"]
-        # first process already gone at that moment: its user namespace is still the one directly below the host's
-        _netns.require_contained(info, host, container or {"user": info["net_owners"][-2]})
+        # While one browser ends and the next starts, the snapshot has no first process or two. The container's user namespace is then
+        # still known: the one directly below the host's. Chromium's zygote holds a capability, but over a namespace inside that one.
+        user = info["net_owners"][-2]
+        assert container is None or container["user"] == user
+        _netns.require_contained(info, host, container or {"user": user})
 
 
 @on_linux

@@ -57,6 +57,7 @@ RECYCLE_FRACTION = 0.7             # restart before the job-wide CPU limit is re
 MAX_REQUESTS_PER_WORKER = 500
 MAX_LINE_BYTES = 64 * 1024 * 1024
 MAX_LIST = 200
+NOT_STARTED = {"program_started": False}     # in the details of an error: the generated program cannot have caused it
 MIN_PROCESSES = 32                 # Chromium spawns ~6-10 processes; a low active-process cap breaks launch
 DEFAULT_MAX_PROCESSES = 64
 _SECRET_ENV = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|AUTH)", re.I)
@@ -529,7 +530,7 @@ class PlaywrightSandbox:
         with self._state:
             if self._closed:
                 h.kill("cancel")
-                raise SandboxError("sandbox is closed")
+                raise SandboxError("sandbox is closed", details=dict(NOT_STARTED))
             self._holder[0] = h
         startup_s = min(STARTUP_TIMEOUT_S, float(limits.wall_timeout_s) - needed_s)
         deadline = t0 + startup_s
@@ -538,7 +539,7 @@ class PlaywrightSandbox:
             if remaining <= 0:
                 self._drop_worker(h, kill=True, reason="wall_timeout")
                 raise SandboxError("sandbox worker did not start within %.0fs" % startup_s,
-                                   details={"stderr": h.tail()})
+                                   details={"stderr": h.tail(), **NOT_STARTED})
             try:
                 msg = h.q.get(timeout=remaining)
             except queue.Empty:
@@ -546,7 +547,7 @@ class PlaywrightSandbox:
             if msg is _EOF:
                 self._drop_worker(h, kill=True)
                 raise SandboxError("sandbox worker exited during startup",
-                                   details={"exit_code": h.proc.poll(), "stderr": h.tail()})
+                                   details={"exit_code": h.proc.poll(), "stderr": h.tail(), **NOT_STARTED})
             if msg.get("event") == "fatal":
                 self._drop_worker(h, kill=True)
                 err = msg.get("error") if isinstance(msg.get("error"), dict) else {}
@@ -605,7 +606,7 @@ class PlaywrightSandbox:
         request = dataclasses.replace(request, timeout_s=timeouts["effective_s"])
         with self._lock:
             if self._closed:
-                raise SandboxError("sandbox is closed")
+                raise SandboxError("sandbox is closed", details=dict(NOT_STARTED))
             base_limits = request.limits or self.config.worker_limits
             if self._use_one_shot():
                 return self._execute_one_shot(request, base_limits, timeouts)
@@ -643,7 +644,7 @@ class PlaywrightSandbox:
         try:
             h.send(self._payload(rid, request))
         except (OSError, ValueError):
-            return self._crash_result(h, t0, blocked, applied, "sandbox worker is not accepting requests")
+            return self._crash_result(h, t0, blocked, applied, "sandbox worker is not accepting requests", **NOT_STARTED)
         deadline = t0 + float(request.timeout_s) + GRACE_S
         while True:
             remaining = deadline - time.monotonic()
@@ -712,7 +713,7 @@ class PlaywrightSandbox:
         return SandboxResult(ok=False, timed_out=True, duration_s=usage.wall_s, error=err.to_dict(),
                              blocked_requests=blocked, resource_usage=usage)
 
-    def _crash_result(self, h, t0, blocked, applied, message) -> SandboxResult:
+    def _crash_result(self, h, t0, blocked, applied, message, **details: Any) -> SandboxResult:
         if h.alive():
             try:
                 h.proc.wait(timeout=2)
@@ -722,11 +723,11 @@ class PlaywrightSandbox:
         applied["network"] = _isolation.describe(h.ready.get("network"), len(blocked))
         code = h.proc.poll()
         usage = LimitedRunResult(exit_code=code, wall_s=round(time.monotonic() - t0, 4), limits_applied=applied)
-        err = SandboxError(message, details={"exit_code": code, "stderr": h.tail()})
+        err = SandboxError(message, details={"exit_code": code, "stderr": h.tail(), **details})
         # On Windows an allocation fails at the limit and the page crashes. On Linux the supervisor ends the whole worker.
         if sys.platform != "win32" and h.stats().get("killed_by") == "memory":
             usage.killed_by = "memory"
-            err = ResourceExhausted("the sandbox worker exceeded its memory limit and was stopped", details={"exit_code": code})
+            err = ResourceExhausted("the sandbox worker exceeded its memory limit and was stopped", details={"exit_code": code, **details})
         return SandboxResult(ok=False, duration_s=usage.wall_s, error=err.to_dict(), blocked_requests=blocked,
                              resource_usage=usage)
 
@@ -817,7 +818,7 @@ class PlaywrightSandbox:
             run = self.limiter.run(self._argv(once=True) + ["--started-file", str(marker)], limits, stdin=line,
                                    env=_child_env(), cancel=overdue)
         except ForgeError as exc:
-            return SandboxResult(ok=False, error=SandboxError("limiter failed: %s" % exc.message).to_dict())
+            return SandboxResult(ok=False, error=SandboxError("limiter failed: %s" % exc.message, details=dict(NOT_STARTED)).to_dict())
         usage = LimitedRunResult(exit_code=run.exit_code, wall_s=round(time.monotonic() - t0, 4), cpu_s=run.cpu_s,
                                  peak_memory_bytes=run.peak_memory_bytes, killed_by=run.killed_by,
                                  limits_applied=dict(run.limits_applied or {}, mode="limiter_one_shot",
@@ -847,12 +848,13 @@ class PlaywrightSandbox:
         usage.limits_applied["network"] = _isolation.describe(ready.get("network"), len(blocked))
         if reply is None:
             timed_out = run.killed_by == "wall_timeout" or "killed" in clock
+            begun = {} if marker.exists() else NOT_STARTED
             if "killed" in clock:
                 usage.killed_by = "wall_timeout"        # the limiter only knows that the host asked for it
             err = (SandboxTimeout("sandbox request exceeded %.1fs; worker killed" % request.timeout_s,
-                                  details={"timeout_s": float(request.timeout_s)}) if timed_out else
+                                  details={"timeout_s": float(request.timeout_s), **begun}) if timed_out else
                    SandboxError("sandbox worker produced no reply",
-                                details={"exit_code": run.exit_code, "killed_by": run.killed_by}))
+                                details={"exit_code": run.exit_code, "killed_by": run.killed_by, **begun}))
             return SandboxResult(ok=False, timed_out=timed_out, duration_s=usage.wall_s, error=err.to_dict(),
                                  blocked_requests=blocked[:MAX_LIST], resource_usage=usage)
         if "result" not in reply:
@@ -868,7 +870,7 @@ class PlaywrightSandbox:
             raise SandboxUnavailable(self._unavailable_reason)
         with self._lock:
             if self._closed:
-                raise SandboxError("sandbox is closed")
+                raise SandboxError("sandbox is closed", details=dict(NOT_STARTED))
             self._ensure_worker(self.config.worker_limits)
             return self.last_start_s or 0.0
 

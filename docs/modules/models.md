@@ -8,7 +8,7 @@ admission-aware model manager and an inference measurement helper. Standard libr
 
 | Name | Purpose |
 |---|---|
-| `OllamaProvider(base_url="http://127.0.0.1:11434", *, timeout_s=300.0, keep_alive_s=300.0, allow_remote=False)` | `ModelProvider` over the Ollama REST API |
+| `OllamaProvider(base_url="http://127.0.0.1:11434", *, timeout_s=300.0, keep_alive_s=300.0, allow_remote=False, cpu_only=False)` | `ModelProvider` over the Ollama REST API |
 | `ScriptedProvider(responses=None, *, latency_s=0.0, name="scripted")` | deterministic fake provider; `None` = built-in demo canvas JS generator |
 | `ModelManager(provider, *, admission=None, store=None, max_loaded=1)` | `ensure_loaded`, `unload_all` (+ extras `unload`, `loaded`) |
 | `estimate_memory(info, context_tokens=4096) -> int` | heuristic RAM to load a model |
@@ -21,7 +21,7 @@ Extras exported: `RECOMMENDED_CODE_MODEL` (= `"qwen2.5-coder:1.5b"`, matching
 `ModelConfig.default_model`), `catalog_entry`, `infer_capabilities`, `demo_program`.
 
 Registry: `provider/ollama` → `OllamaProvider(config.models.ollama_url,
-timeout_s=config.models.request_timeout_s, keep_alive_s=config.models.keep_alive_s)`;
+timeout_s=config.models.request_timeout_s, keep_alive_s=config.models.keep_alive_s, cpu_only=config.models.cpu_only)`;
 `provider/scripted` → `ScriptedProvider()`. Registered with `replace=True` so a module reload
 is idempotent.
 
@@ -42,6 +42,7 @@ other machines must install it themselves (`ollama pull qwen2.5-coder:1.5b`), an
 | `list_models()` | `GET /api/tags` (+ `/api/ps`) | name, size, digest, family, parameter_size, quantization_level, loaded, estimated memory |
 | `describe(model)` | `POST /api/show` (+ tags, ps) | `capabilities` as reported by Ollama, plus `"code"` for coder families and `"vision"` when a CLIP projector is present; `context_length` from `model_info["<arch>.context_length"]`; architecture (block_count, head_count, head_count_kv, embedding_length, parameter_count) kept in `details` for KV-cache estimates. Reads metadata only; does not load the model. |
 | `generate(request, on_token)` | `POST /api/generate`, `stream: true` | NDJSON; `on_token` per chunk; options `num_predict=max_tokens`, `temperature`, `top_p`, `seed`, `stop`, `num_thread=num_threads`, then `request.options` (wins on conflict); `keep_alive` = request override or provider default; images → base64 |
+| `model_memory(model)` | `GET /api/ps` | `gpu_bytes` (`size_vram`) and `total_bytes` of a loaded model; `None` with a `reason` if not reported, never 0; does not raise |
 | `load(model)` | `POST /api/generate`, empty prompt, `keep_alive` | |
 | `unload(model, wait_s=None)` | `POST /api/generate`, empty prompt, `keep_alive: 0`; then polls `/api/ps` | waits up to `unload_wait_s` (10 s) for the model to leave `/api/ps` — see "Findings" |
 | `loaded_models()` | `GET /api/ps` | extra `running()` returns raw rows (size, size_vram, context_length, expires_at) |
@@ -74,6 +75,10 @@ Design decisions:
   after `request.options` was merged, and updates the state when the server answers or the request fails.
   Custom providers should do the same once per attempt; benchmarks cannot verify their seeds otherwise.
 - Images given as artifact ids are not resolved here (no ArtifactStore dependency).
+
+**GPU use.** FORGE does not control it by default: Ollama decides how many layers go to a GPU. `models.cpu_only = true`
+(`FORGE_MODELS_CPU_ONLY=1`, off by default) sends `num_gpu: 0`, the number of layers on the GPU, with every generation and load.
+It applies to the Ollama provider only. It is a request; `model_memory` shows what the server reports. Not tried on a live server.
 
 ## ScriptedProvider
 
