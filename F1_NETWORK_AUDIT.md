@@ -1,6 +1,6 @@
 # F1 — Sandbox network isolation
 
-2026-12-28 · worktree `f1`, based on `823cf8e`, committed locally on `fix/f1-network-isolation`, merged into local `main` · evidence in `evidence/f1/`
+2026-12-28 · worktree `f1`, based on `823cf8e`, developed on `fix/f1-network-isolation`, merged into `main`, released in 0.1.0rc2 · evidence in `evidence/f1/`
 
 ## 1. Verdict
 

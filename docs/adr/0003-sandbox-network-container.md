@@ -1,6 +1,6 @@
 # ADR 0003 — Run Chromium in a network-less AppContainer, with its native sandbox, in a private logon session
 
-Status: **proposed** (2026-12-28), awaiting the owner. Implemented on branch `fix/f1-network-isolation` and merged into local `main`, not pushed. Windows only.
+Status: **proposed** (2026-12-28), awaiting the owner. Implemented on branch `fix/f1-network-isolation` and merged into `main`; released in 0.1.0rc2. Windows only.
 Evidence: `evidence/f1/`. Finding and measurements: `F1_NETWORK_AUDIT.md`.
 
 ## Context

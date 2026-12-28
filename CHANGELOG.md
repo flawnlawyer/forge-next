@@ -2,7 +2,7 @@
 
 All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions follow SemVer.
 
-## [Unreleased] — 0.1.0rc2
+## [0.1.0rc2] — 2026-12-28
 
 ### Security
 - **`v0.1.0rc1` does not block all network access by generated code.** See the notice in `SECURITY.md`.
