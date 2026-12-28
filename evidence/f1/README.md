@@ -1,8 +1,11 @@
 # F1 evidence
 
-Produced on 2026-12-28 by `scripts/` in this folder. Corrected source: branch `fix/f1-network-isolation`, measured before it was committed, based on `3247f6e`. Old source: `3247f6e`.
+Produced on 2026-12-28 by `scripts/` in this folder. Corrected source: branch `fix/f1-network-isolation`, measured before it was committed, based on `823cf8e`. Old source: `823cf8e`.
 Ryzen 5 8640HS, 16 GB, Windows 11 26H2 (26300.10253), standard user, on mains power (`first-version/`: on battery). Python 3.13.7, Playwright 1.62.0, Chromium 151.0.7922.34.
 The user name in paths was replaced with `<user>`, and the name server in `dns_forwarding.json` with `<resolver>`.
+
+**Commit number.** The baseline commit was `3247f6e` when the measurements were made. On 2026-12-28 the messages of unpushed commits were edited, which
+changed its number to `823cf8e`; its files are identical. The raw records `regression_proof.txt` and `first-version/test_totals.txt` keep the old number.
 
 | File | Question |
 |---|---|

@@ -1,10 +1,10 @@
 # F1 — Sandbox network isolation
 
-2026-12-28 · worktree `f1`, based on `3247f6e`, committed locally on `fix/f1-network-isolation`, not merged · evidence in `evidence/f1/`
+2026-12-28 · worktree `f1`, based on `823cf8e`, committed locally on `fix/f1-network-isolation`, merged into local `main` · evidence in `evidence/f1/`
 
 ## 1. Verdict
 
-**CONFIRMED and corrected on Windows for the bundled headless Chromium.** At `3247f6e`, 6 of 37 tested page vectors opened
+**CONFIRMED and corrected on Windows for the bundled headless Chromium.** At `823cf8e`, 6 of 37 tested page vectors opened
 connections, and FORGE reported none of them. With the correction 0 of 37 did, and Windows itself refuses the connections.
 
 This is the third version. The first ran Chromium with its native sandbox off and said that nothing else was possible. **That was wrong.**

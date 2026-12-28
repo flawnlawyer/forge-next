@@ -5,7 +5,7 @@ Evidence: `evidence/f1/`. Finding and measurements: `F1_NETWORK_AUDIT.md`.
 
 ## Context
 
-Generated code could reach the network at `3247f6e` (F1). Windows refuses connections from a process in an AppContainer without network
+Generated code could reach the network at `823cf8e` (F1). Windows refuses connections from a process in an AppContainer without network
 capabilities, needing no administrator. The first correction used one but turned Chromium's native sandbox off, because Chromium aborted in the container.
 
 **Why it aborted.** Chromium's sandbox puts its restricted processes on a desktop in an extra window station.
@@ -43,7 +43,7 @@ If any step fails, the sandbox is unavailable. There is no weaker mode and no sw
 
 ## Protection by configuration
 
-| | `3247f6e` | Container only (first correction) | **This decision** |
+| | `823cf8e` | Container only (first correction) | **This decision** |
 |---|---|---|---|
 | Page vectors reaching a listener | 6 of 37 | 0 of 37 | **0 of 37** |
 | Renderer token | restricted, untrusted | **not restricted, low** | restricted, untrusted, in container |

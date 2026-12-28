@@ -25,7 +25,7 @@ from net_vectors import DRAW, VECTORS, Listeners  # noqa: E402
 
 pytestmark = [pytest.mark.browser, pytest.mark.windows,
               pytest.mark.skipif(sys.platform != "win32", reason="AppContainer isolation is Windows-only")]
-# Reached a listener, unreported and with ok=True, at commit 3247f6e.
+# Reached a listener, unreported and with ok=True, at commit 823cf8e.
 _PROBE = ac.NAME_PREFIX + "1.test"                     # no process has id 1: removed by the next worker as a leftover
 ESCAPED = ["speculation_prerender", "speculation_prefetch", "webrtc_frame_turn_tcp", "webrtc_frame_turns_tls",
            "webrtc_frame_turn_tcp_ipv6", "webrtc_srcdoc_turn_tcp"]
