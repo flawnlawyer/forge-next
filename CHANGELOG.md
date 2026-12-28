@@ -4,6 +4,14 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+### Fixed
+- **Runtime: a finished job is no longer lost or repeated when its last write fails** (audit F4). One "database is locked"
+  left the job `running` with no owner, `wait()` blocked for ever, and a restart ran the work again. The write is now retried,
+  the job stays owned until it is stored, and an outcome that cannot be stored before shutdown is kept in
+  `<home>/unsaved-jobs/` for the next start. Behaviour change: `wait()` raises `StorageError` when a result cannot be
+  stored for 30 s. Jobs still run at least once, not exactly once, after a hard kill; see `docs/modules/runtime.md`.
+  Also fixed: a refused write while indexing jobs ended a worker thread, and a failed recovery was not repeated.
+
 ### Changed
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
