@@ -5,6 +5,11 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ## [Unreleased]
 
 ### Changed
+- **Scoring: a program can no longer hide its own crash.** `window.onerror = () => true` or `preventDefault()` in an error listener
+  kept an exception out of `page_errors`, so a crashed program could pass with score 1.0. Every exception that escapes the program
+  now counts. Caught exceptions still do not. *This changes what `executed`, `passed` and the reward mean:* the rule is recorded in
+  the evaluator settings of each experiment, a comparison with older records is `unpaired`, and old results are not recalculated.
+  One route remains, see `docs/modules/sandbox.md`.
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
 - **Tests:** network controls no longer depend on offline mode, and end-to-end browser tests skip where the sandbox is unsupported.

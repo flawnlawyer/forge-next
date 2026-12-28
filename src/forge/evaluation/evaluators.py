@@ -3,7 +3,8 @@
 Component definitions (all in [0, 1]) for :class:`DefaultEvaluator`:
 
 ``executed``
-    1.0 if the sandbox reported ``ok`` with no page errors and no timeout; 0.5 if ``ok`` but
+    1.0 if the sandbox reported ``ok`` with no page errors and no timeout. The browser sandbox reports not ``ok``
+    for every exception that escapes the program, also one that the page marks as handled (:data:`EXECUTED_RULE`); 0.5 if ``ok`` but
     the page logged uncaught errors (partial execution); 0.0 if not ``ok``, timed out, or
     there is no sandbox result at all.
 ``checks``
@@ -44,6 +45,8 @@ from .rewards import WeightedReward, clamp01
 
 MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
 COLOR_TOLERANCE = 24
+# Recorded with every experiment. Records without it counted only exceptions the page had not marked as handled.
+EXECUTED_RULE = "no exception escaped the program, whether or not the page marked it as handled"
 
 __all__ = ["DefaultEvaluator", "CompositeEvaluator", "visual_score"]
 
@@ -110,7 +113,7 @@ class DefaultEvaluator:
 
     def effective_config(self) -> Dict[str, Any]:
         """``reward`` here sets ``EvalResult.score``; ``GenerationPipeline`` then replaces it with its own reward."""
-        return {"name": self.name, "color_tolerance": COLOR_TOLERANCE, "max_screenshot_bytes": MAX_SCREENSHOT_BYTES,
+        return {"name": self.name, "executed": EXECUTED_RULE, "color_tolerance": COLOR_TOLERANCE, "max_screenshot_bytes": MAX_SCREENSHOT_BYTES,
                 "png_decoder": "pillow" if _image._pil() is not None else "python",
                 "pixel_math": "numpy" if _image._np() is not None else "python", "reward": describe(self.reward)}
 
