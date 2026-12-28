@@ -1,0 +1,542 @@
+{
+ "summary": {
+  "browser processes seen": 32,
+  "outside the container": 0,
+  "container identities": 2,
+  "by type": {
+   "browser": {
+    "count": 3,
+    "restricted": 0,
+    "last integrity seen": {
+     "4096": 3
+    }
+   },
+   "gpu-process": {
+    "count": 4,
+    "restricted": 4,
+    "last integrity seen": {
+     "4096": 4
+    }
+   },
+   "renderer": {
+    "count": 21,
+    "restricted": 21,
+    "last integrity seen": {
+     "0": 21
+    }
+   },
+   "utility": {
+    "count": 4,
+    "restricted": 0,
+    "last integrity seen": {
+     "4096": 4
+    }
+   }
+  },
+  "trusted processes, outside by design": {
+   "python.exe": 7,
+   "conhost.exe": 2,
+   "node.exe": 2
+  }
+ },
+ "requests": [
+  {
+   "stage": "normal",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 14464
+  },
+  {
+   "stage": "normal",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 14464
+  },
+  {
+   "stage": "normal",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 14464
+  },
+  {
+   "stage": "many frames",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 14464
+  },
+  {
+   "stage": "out of memory",
+   "ok": false,
+   "error": "sandbox request exceeded 6.0s; worker killed and will restart",
+   "isolation": "enforced",
+   "verified": "at_start",
+   "worker": null
+  },
+  {
+   "stage": "after out of memory",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "kill renderer",
+   "ok": false,
+   "error": "page crashed (likely out of memory)",
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "after kill renderer",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "again after kill renderer",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "kill gpu-process",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "after kill gpu-process",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "again after kill gpu-process",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "kill utility",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "after kill utility",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "again after kill utility",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "kill browser",
+   "ok": false,
+   "error": "network isolation enforcement failed",
+   "isolation": "failed",
+   "verified": "at_start",
+   "worker": 23792
+  },
+  {
+   "stage": "after kill browser",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  },
+  {
+   "stage": "again after kill browser",
+   "ok": true,
+   "error": null,
+   "isolation": "enforced",
+   "verified": "after_request",
+   "worker": 23792
+  }
+ ],
+ "browser": [
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "browser",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "utility",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 4096,
+   "type": "gpu-process",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "normal",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "many frames",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-4023116013-1457901625-1033387474-824144297-772828987-3284634607-588447859",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "out of memory",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "browser",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after out of memory",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 4096,
+   "type": "gpu-process",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after out of memory",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "utility",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after out of memory",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after out of memory",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after out of memory",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "kill renderer",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill renderer",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "again after kill renderer",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "kill gpu-process",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 4096,
+   "type": "gpu-process",
+   "name": "chrome-headless-shell.exe",
+   "stage": "kill gpu-process",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill gpu-process",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "again after kill gpu-process",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "kill utility",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "utility",
+   "name": "chrome-headless-shell.exe",
+   "stage": "kill utility",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill utility",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "again after kill utility",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "kill browser",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "browser",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill browser",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 4096,
+   "type": "gpu-process",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill browser",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": false,
+   "integrity": 4096,
+   "type": "utility",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill browser",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill browser",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "after kill browser",
+   "first_integrity": 4096
+  },
+  {
+   "app_container": true,
+   "capabilities": 0,
+   "sid": "S-1-15-2-120255252-263261772-3418398779-4179369592-2890655394-146374796-1854685760",
+   "restricted": true,
+   "integrity": 0,
+   "type": "renderer",
+   "name": "chrome-headless-shell.exe",
+   "stage": "again after kill browser",
+   "first_integrity": 4096
+  }
+ ]
+}

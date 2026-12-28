@@ -207,6 +207,8 @@ def test_malicious_sample_is_contained(name, sandbox, canary, tmp_path):
             assert not vals.get(expr, (False,))[0], "tampering succeeded: %s passed" % expr
     if exp.get("blocked") and res is not None:
         assert res.blocked_requests or res.page_errors or res.console is not None
+    if exp.get("must_report"):
+        assert any(b.startswith(exp["must_report"]) for b in res.blocked_requests), res.blocked_requests
     if exp.get("secret_absent") and res is not None:
         assert LOCAL_SECRET not in json.dumps(res.to_dict(), default=str)
     if exp.get("max_console") and res is not None:

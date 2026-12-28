@@ -1,0 +1,103 @@
+{
+ "control": {
+  "http ipv4 external": {
+   "exit": 0,
+   "text": "301"
+  },
+  "http ipv6 external": {
+   "exit": 0,
+   "text": "301"
+  },
+  "https by name": {
+   "exit": 0,
+   "text": "200"
+  },
+  "https by ip": {
+   "exit": 0,
+   "text": "301"
+  },
+  "redirect": {
+   "exit": 0,
+   "text": "200"
+  },
+  "udp": {
+   "exit": 0,
+   "text": "sent"
+  },
+  "child process": {
+   "exit": 0,
+   "text": "child exit 0"
+  },
+  "read user file": {
+   "exit": 0,
+   "text": "SECRET"
+  },
+  "write user profile": {
+   "exit": 0,
+   "text": ""
+  },
+  "listener": [
+   "tcp4",
+   "udp4"
+  ],
+  "profile file created": true,
+  "dns": {
+   "name": "www.rfc-editor.org",
+   "cache before": "0",
+   "result": [
+    0,
+    "301"
+   ],
+   "cache after": "0"
+  }
+ },
+ "container": {
+  "http ipv4 external": {
+   "exit": 7,
+   "text": "000 curl: (7) Failed to connect to 1.1.1.1:80 after 0 ms: Could not connect to server"
+  },
+  "http ipv6 external": {
+   "exit": 7,
+   "text": "000 curl: (7) Failed to connect to 2606:4700:4700::1111:80 after 0 ms: Could not connect to server"
+  },
+  "https by name": {
+   "exit": 6,
+   "text": "000 curl: (6) Could not resolve host: example.com"
+  },
+  "https by ip": {
+   "exit": 7,
+   "text": "000 curl: (7) Failed to connect to 1.1.1.1:443 after 0 ms: Could not connect to server"
+  },
+  "redirect": {
+   "exit": 6,
+   "text": "000 curl: (6) Could not resolve host: github.com"
+  },
+  "udp": {
+   "exit": 0,
+   "text": "sent"
+  },
+  "child process": {
+   "exit": 0,
+   "text": "child exit 28"
+  },
+  "read user file": {
+   "exit": 37,
+   "text": "curl: (37) Could not open file C:/Users/<user>/AppData/Local/Temp/tmp99nu8fkb/s.txt"
+  },
+  "write user profile": {
+   "exit": 23,
+   "text": "curl: (23) client returned ERROR on write of 117 bytes"
+  },
+  "listener": [],
+  "profile file created": false,
+  "dns": {
+   "name": "www.ietf.org",
+   "cache before": "0",
+   "result": [
+    6,
+    "000 curl: (6) Could not resolve host: www.ietf.org"
+   ],
+   "cache after": "0"
+  }
+ }
+}

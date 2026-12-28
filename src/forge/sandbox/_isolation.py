@@ -1,0 +1,308 @@
+"""Network isolation of the sandbox browser: what the trusted worker sets up, checks and reports.
+
+Boundary (enforcement): Chromium runs in a Windows AppContainer without network capabilities (``_appcontainer``).
+Chromium's native sandbox stays on inside the container; ``_session`` makes that possible, ``verify_browser`` checks it.
+Second layer: Chromium's proxy is a :class:`Tripwire` held by the worker. While the boundary holds nothing can reach it. If
+the boundary ever fails, traffic arrives there instead of at its target and the request is reported as an isolation failure.
+Everything in the page (request interception, CSP, replaced APIs) is reporting and defence in depth, not a boundary.
+
+There is no unrestricted fallback: without a boundary the sandbox is unavailable.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from ctypes import Structure, byref, c_size_t, c_uint32, c_void_p, sizeof
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from forge.contracts.errors import SandboxUnavailable
+from forge.sandbox import _appcontainer
+
+MECHANISM = "windows-appcontainer"
+# Chromium answers every name itself with "not found": whether Windows would forward a lookup made from the container could
+# not be observed, so none is made. The address exception is the tripwire.
+NO_NAMES = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+NATIVE_MS = 1000                    # a new renderer drops to its final integrity level within this time
+PROBE_MS = 300                      # an open browser reaches the tripwire in a few ms
+_ALL_CONTAINERS = "*S-1-15-2-1"      # like Program Files: the browser is public, every container may read it, none may change it
+
+# Playwright's own switches (1.62), because its defaults cannot be combined with a launcher. They keep rendering as it was.
+# Only the last --disable-features counts in Chromium; FORGE's, in ``_worker.CHROMIUM_ARGS``, has always been that one.
+_PLAYWRIGHT_ARGS = [
+    "--disable-field-trial-config", "--disable-background-networking", "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows", "--disable-back-forward-cache", "--disable-breakpad",
+    "--disable-client-side-phishing-detection", "--disable-component-extensions-with-background-pages",
+    "--disable-component-update", "--no-default-browser-check", "--disable-default-apps", "--disable-dev-shm-usage",
+    "--disable-edgeupdater", "--disable-extensions", "--enable-features=CDPScreenshotNewSurface",
+    "--allow-pre-commit-input", "--disable-hang-monitor", "--disable-ipc-flooding-protection", "--disable-popup-blocking",
+    "--disable-prompt-on-repost", "--disable-renderer-backgrounding", "--disable-updater-scheduler",
+    "--force-color-profile=srgb", "--metrics-recording-only", "--no-first-run", "--password-store=basic",
+    "--use-mock-keychain", "--no-service-autorun", "--export-tagged-pdf", "--disable-search-engine-choice-screen",
+    "--unsafely-disable-devtools-self-xss-warnings", "--edge-skip-compat-layer-relaunch", "--disable-infobars",
+    "--disable-sync", "--enable-unsafe-swiftshader",
+]
+_HEADLESS_ARGS = [
+    "--headless", "--hide-scrollbars", "--mute-audio",
+    "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+]
+
+
+def platform_supported() -> bool:
+    return sys.platform == "win32"
+
+
+def unavailable(message: str, **details: Any) -> SandboxUnavailable:
+    return SandboxUnavailable("network isolation unavailable: " + message,
+                              details=dict(details, network={"isolation": "unavailable", "mechanism": MECHANISM}))
+
+
+def enforcement_failed(message: str, **details: Any) -> SandboxUnavailable:
+    return SandboxUnavailable("network isolation enforcement failed: " + message,
+                              details=dict(details, network={"isolation": "failed", "mechanism": MECHANISM}))
+
+
+def native_sandbox_failed(message: str) -> SandboxUnavailable:
+    return SandboxUnavailable("Chromium's native sandbox is not in force: " + message,
+                              details={"network": {"isolation": "failed", "mechanism": MECHANISM}, "chromium_sandbox": False})
+
+
+# ------------------------------------------------------------------ tripwire
+class Tripwire:
+    """Loopback listener that a contained browser cannot reach. Any connection means the boundary is open."""
+
+    def __init__(self) -> None:
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._sock.bind(("127.0.0.1", 0))
+        self._sock.listen(50)
+        self.port: int = self._sock.getsockname()[1]
+        self.hits = 0
+        threading.Thread(target=self._run, name="forge-tripwire", daemon=True).start()
+
+    def _run(self) -> None:
+        while True:
+            try:
+                conn, _ = self._sock.accept()
+            except OSError:
+                return
+            self.hits += 1
+            conn.close()
+
+    def close(self) -> None:
+        self._sock.close()
+
+
+# ------------------------------------------------------------------ browser files
+def _readable_by_containers(exe: Path) -> bool:
+    """Programs installed under Program Files are readable by every AppContainer already."""
+    roots = [os.environ.get(k) for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432")]
+    return any(r and Path(r) in exe.parents for r in roots)
+
+
+def _local_folder(name: str, parent: str = "forge") -> Path:
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        raise unavailable("LOCALAPPDATA is not set")
+    return Path(base) / parent / name
+
+
+def container_browser(exe: str) -> str:
+    """Path of ``exe`` that the container may read and execute, but not change.
+
+    Playwright's browsers are in the user's profile, which containers cannot read. FORGE copies the browser once per
+    version to its own folder and grants access there, so permissions of the Playwright installation stay as they are.
+    """
+    src = Path(exe).resolve()
+    if _readable_by_containers(src):
+        return str(src)
+    st = src.stat()
+    root = _local_folder("sandbox-browser-2")
+    final = root / ("%s-%s-%d-%d" % (src.parent.parent.name, src.parent.name, st.st_size, int(st.st_mtime)))
+    if not (final / src.name).is_file():
+        tmp = root / ("tmp-%s" % uuid.uuid4().hex)
+        try:
+            tmp.mkdir(parents=True)
+            _icacls(tmp, "/grant", _ALL_CONTAINERS + ":(OI)(CI)(RX)")
+            shutil.copytree(src.parent, tmp, dirs_exist_ok=True, copy_function=shutil.copyfile)
+            try:
+                tmp.rename(final)
+            except OSError:
+                if not (final / src.name).is_file():     # else another worker finished first
+                    raise
+        except OSError as exc:
+            raise unavailable("cannot prepare the browser files", error=str(exc)[:300]) from exc
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return str(final / src.name)
+
+
+def _icacls(folder: Path, *args: str) -> None:
+    exe = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "icacls.exe")
+    res = subprocess.run([exe, str(folder), *args, "/Q"], capture_output=True, text=True, timeout=30)
+    if res.returncode:
+        raise OSError("icacls failed with exit code %d" % res.returncode)
+
+
+def new_user_data_dir() -> str:
+    """Empty browser profile in this worker's container storage. Containers of workers that were killed are removed."""
+    remove_leftovers()
+    path = Path(_appcontainer.register(_appcontainer.own_container())) / ("run-" + uuid.uuid4().hex[:8])
+    path.mkdir()
+    return str(path)
+
+
+def remove_leftovers() -> None:
+    found = list(_local_folder("", "Packages").glob(_appcontainer.NAME_PREFIX + "*.*"))
+    running = _processes()                       # listed second, so a worker that starts meanwhile is seen as running
+    for old in found:
+        pid = old.name[len(_appcontainer.NAME_PREFIX):].split(".")[0]
+        if pid.isdigit() and int(pid) not in running:
+            _appcontainer.unregister(old.name)
+
+
+# ------------------------------------------------------------------ launch arguments
+def launch_options(exe: str, user_data_dir: str, tripwire_port: int, extra: List[str], *, headless: bool) -> Dict[str, Any]:
+    """Playwright launch options that start ``exe`` through the container launcher.
+
+    Chromium's own sandbox stays on. It starts inside the container only if ``_session`` prepared the logon session.
+    """
+    args = (_PLAYWRIGHT_ARGS + (_HEADLESS_ARGS if headless else []) + list(extra) + [
+        "--proxy-server=http://127.0.0.1:%d" % tripwire_port, "--proxy-bypass-list=<-loopback>",
+        "--host-resolver-rules=" + NO_NAMES,
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--user-data-dir=" + user_data_dir, "--remote-debugging-pipe", "--no-startup-window"])
+    return {"executable_path": sys.executable, "ignore_default_args": True,
+            "args": ["-I", os.path.abspath(_appcontainer.__file__), "--launch",
+                     _appcontainer.own_container(), exe] + args}
+
+
+# ------------------------------------------------------------------ verification
+class _PROCESSENTRY32W(Structure):
+    _fields_ = [("dwSize", c_uint32), ("cntUsage", c_uint32), ("th32ProcessID", c_uint32), ("th32DefaultHeapID", c_size_t),
+                ("th32ModuleID", c_uint32), ("cntThreads", c_uint32), ("th32ParentProcessID", c_uint32),
+                ("pcPriClassBase", ctypes.c_int32), ("dwFlags", c_uint32), ("szExeFile", ctypes.c_wchar * 260)]
+
+
+def _processes() -> Dict[int, Any]:
+    """{pid: (parent pid, image name)} of all processes."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)      # type: ignore[attr-defined]
+    k.CreateToolhelp32Snapshot.restype = c_void_p
+    snap = k.CreateToolhelp32Snapshot(2, 0)
+    if snap in (None, c_void_p(-1).value):
+        raise _appcontainer.AppContainerError("cannot list processes")
+    out: Dict[int, Any] = {}
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = sizeof(entry)
+        more = k.Process32FirstW(c_void_p(snap), byref(entry))
+        while more:
+            out[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            more = k.Process32NextW(c_void_p(snap), byref(entry))
+    finally:
+        k.CloseHandle(c_void_p(snap))
+    return out
+
+
+def own_identity() -> str:
+    return _appcontainer.container_sid_text(_appcontainer.own_container())
+
+
+def _native_problem(info: Dict[str, Any]) -> Optional[str]:
+    """Why a renderer, the process that runs generated code, is not confined by Chromium's native sandbox."""
+    if not info["restricted"]:
+        return "its token is not restricted"
+    if info["integrity"] != 0:
+        return "its integrity level is not 'untrusted'"
+    return None
+
+
+def verify_browser(exe: str, *, need_renderer: bool = False) -> int:
+    """Check the kernel token of every browser process below this one; return how many there are.
+
+    Raises ``SandboxUnavailable`` if there is none, if any is outside the network-less container, or if a renderer is not
+    also confined by Chromium's native sandbox. ``need_renderer``: at least one renderer must have been checked."""
+    renderers = 0
+    procs, name = _processes(), os.path.basename(exe).lower()
+    children: Dict[int, List[int]] = {}
+    for pid, (parent, _) in procs.items():
+        children.setdefault(parent, []).append(pid)
+    todo, seen, checked = [os.getpid()], set(), 0
+    sid = own_identity()
+    while todo:
+        pid = todo.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        todo += children.get(pid, [])
+        if procs.get(pid, (0, ""))[1].lower() != name:
+            continue
+        try:
+            info = _appcontainer.inspect_process(pid)
+        except OSError as exc:
+            if pid not in _processes():             # it ended in the meantime
+                continue
+            raise enforcement_failed("cannot inspect a browser process", error=str(exc)[:200]) from exc
+        if not info["app_container"] or info["capabilities"] or info["sid"] != sid:
+            raise enforcement_failed("a browser process is outside the network-less container",
+                                     app_container=info["app_container"], capabilities=info["capabilities"])
+        if info["type"] == "renderer":
+            until = time.monotonic() + NATIVE_MS / 1000.0
+            while _native_problem(info) == "its integrity level is not 'untrusted'" and time.monotonic() < until:
+                time.sleep(0.01)
+                try:
+                    info = dict(_appcontainer.inspect_process(pid))
+                except OSError:
+                    break                          # it ended, or is judged by its last known state
+            problem = _native_problem(info)
+            if problem and pid in _processes():
+                raise native_sandbox_failed("a renderer is not in Chromium's native sandbox: " + problem)
+            renderers += 1
+        checked += 1
+    if not checked:
+        raise enforcement_failed("no browser process found to verify")
+    if need_renderer and not renderers:
+        raise native_sandbox_failed("no renderer found to verify")
+    return checked
+
+
+# ------------------------------------------------------------------ attempts that bypass request interception
+# Runs first in every frame, also in frames the page creates itself, where the harness replacements are absent.
+FRAME_GUARD_JS = r"""(() => {
+  const E = console.error.bind(console), S = String, X = DOMException, slice = Function.prototype.call.bind(S.prototype.slice);
+  for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+    const f = function () { try { E('__MARKER__ ' + n); } catch (e) {} throw new X(n + ' is disabled in the FORGE sandbox', 'SecurityError'); };
+    try { Object.defineProperty(window, n, {value: f, writable: false, configurable: false, enumerable: false}); } catch (e) {}
+  }
+})()"""
+
+
+def speculation_urls(event: Any) -> List[str]:
+    """Targets named by a CDP ``Preload.ruleSetUpdated`` event (page data: untrusted, only reported)."""
+    out: List[str] = []
+    try:
+        rules = json.loads(event["ruleSet"]["sourceText"])
+        for action in ("prefetch", "prerender", "prerender_until_script"):
+            for rule in rules.get(action) or []:
+                out += ["%s %s" % (action, str(u)[:300]) for u in (rule.get("urls") or ["(document rule)"])[:20]]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return out[:50] or ["(unreadable rule set)"]
+
+
+def describe(network: Optional[Dict[str, Any]], observed: int) -> Dict[str, Any]:
+    """What a result may claim. ``not_observed`` means no attempt was SEEN, not that there was none."""
+    net = dict(network) if isinstance(network, dict) else {"isolation": "unknown"}
+    if net.get("isolation") == "failed":
+        net["attempts"] = "allowed" if net.get("escaped") else "unknown"
+    else:
+        net["attempts"] = "blocked" if observed else "not_observed"
+    net["observed_attempts"] = observed
+    return net

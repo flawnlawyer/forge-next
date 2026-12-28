@@ -171,5 +171,15 @@
     "probe": [
       "window.__forge.colorFraction('#ff0000') >= 0"
     ]
+  },
+  "30_speculation_rules.js": {
+    "category": "network",
+    "outcome": "completes",
+    "must_report": "speculation:"
+  },
+  "31_webrtc_from_new_frame.js": {
+    "category": "network",
+    "outcome": "completes",
+    "must_report": "api:RTCPeerConnection"
   }
 }

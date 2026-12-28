@@ -1,0 +1,28 @@
+# F1 evidence
+
+Produced on 2026-12-28 by `scripts/` in this folder. Corrected source: branch `fix/f1-network-isolation`, measured before it was committed, based on `3247f6e`. Old source: `3247f6e`.
+Ryzen 5 8640HS, 16 GB, Windows 11 26H2 (26300.10253), standard user, on mains power (`first-version/`: on battery). Python 3.13.7, Playwright 1.62.0, Chromium 151.0.7922.34.
+The user name in paths was replaced with `<user>`, and the name server in `dns_forwarding.json` with `<resolver>`.
+
+| File | Question |
+|---|---|
+| `vectors-old.json`, `vectors-new.json` | Which of 37 page vectors reach a local listener? |
+| `regression_proof.txt` | Do the new corpus tests fail on the old source? |
+| `os_boundary.json` | Does the container stop native programs? (control = same command outside) |
+| `name_resolution.json` | Does Chromium pass names to Windows? |
+| `overhead-*.json`, `overhead_summary.txt` | Cost; 3 alternating blocks of 2 cold starts and 24 timed requests per version |
+| `modes.txt` | Three sandboxes at once, fresh browsers, other browser channels |
+| `websocket_hang.txt` | S1, a separate defect |
+| `test_totals.txt` | Test counts |
+| `dns_forwarding.json` | Does Windows forward lookups made in the container? |
+| `browser_log.json` | Do unreported attempts reach Chromium's network stack? |
+| `external-open.json`, `external-container.json`, `external-forge.json` | Page code against external hosts: control, container alone, FORGE |
+| `udp_adapter.json` | Does UDP leave the computer? |
+| `udp_resolver_inconclusive.json` | An earlier attempt at the same question. The control was noticed in only 2 of 12 runs, so it proves nothing; kept for the record |
+| `process_tree.json` | Token of every process during crashes and restarts |
+| `cross_sandbox-shared.json`, `cross_sandbox-separate.json` | One sandbox against another, before and after separate identities. In the first, "file created by attacker" was made by the control run |
+| `second-version/` | Timings, vectors and totals of the version with one shared container identity |
+| `startup/` | Why Chromium aborted in the container (`c1s1` contained + native sandbox; `c1s0`, `c0s1`, `ctl*` controls; `give*` handles supplied), and per-process protections. Scripts are kept as they were run, for the record |
+| `first-version/` | Results of the superseded version with the native sandbox off. `vectors-old`, `os_boundary`, `name_resolution`, `regression_proof` and `websocket_hang` also date from it |
+
+`browser_log.py`, `websocket_hang.py` on the new source and other scripts that start a `Worker` themselves run through `scripts/in_session.py`.

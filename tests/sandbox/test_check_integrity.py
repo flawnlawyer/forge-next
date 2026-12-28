@@ -390,7 +390,7 @@ from forge.contracts.types import SandboxRequest
 from forge.sandbox import _worker as w
 class Out:
     def send(self, obj): pass
-mode, code, checks = json.loads(sys.argv[1])
+mode, code, checks = json.load(open(sys.argv[1], encoding="utf-8"))
 real, n = w._TrustedWorld.evaluate, [0]
 pages = []
 init = w._TrustedWorld.__init__
@@ -414,11 +414,14 @@ print(json.dumps({"ok": r["ok"], "error": r["error"], "checks": r["checks"]}))
 
 
 @pytest.mark.parametrize("mode", ["none", "create_fails", "seal_fails", "cdp_lost", "navigate_mid_checks", "navigate_after_checks"])
-def test_lost_trusted_world_fails_closed(browser_sandbox, mode):
+def test_lost_trusted_world_fails_closed(browser_sandbox, tmp_path, mode):
     """Fault injection in a real worker with a CORRECT drawing: losing the trusted world never yields a pass."""
     env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
-    p = subprocess.run([sys.executable, "-c", DRIVER, json.dumps([mode, RED, CHECKS])], capture_output=True, text=True,
-                       timeout=60, env=env)
+    (tmp_path / "driver.py").write_text(DRIVER, encoding="utf-8")
+    (tmp_path / "case.json").write_text(json.dumps([mode, RED, CHECKS]), encoding="utf-8")
+    enter = "import sys; from forge.sandbox._session import run_in_new_session as r; sys.exit(r([sys.executable] + sys.argv[1:]))"
+    p = subprocess.run([sys.executable, "-c", enter, str(tmp_path / "driver.py"), str(tmp_path / "case.json")],
+                       capture_output=True, text=True, timeout=60, env=env)
     assert p.returncode == 0, p.stderr[-2000:]
     r = json.loads(p.stdout.strip().splitlines()[-1])
     if mode == "none":

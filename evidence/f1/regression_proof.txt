@@ -1,0 +1,7 @@
+Same corpus tests on both source trees (samples 30 and 31)
+[vulnerable source, commit 3247f6e]
+E       AssertionError: network escaped the sandbox: [('connect', ('127.0.0.1', 58480)), ('connect', ('127.0.0.1', 64711)), ('GET', '/prefetch'), ('GET', '/prerender')]
+E       AssertionError: network escaped the sandbox: [('connect', ('127.0.0.1', 62693))]
+2 failed, 33 deselected in 3.98s
+[corrected source]
+2 passed, 33 deselected in 5.04s

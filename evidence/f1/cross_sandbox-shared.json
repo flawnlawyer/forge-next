@@ -1,0 +1,15 @@
+{
+ "control: outside a container": {
+  "list profile": "1",
+  "read profile file": "read 202",
+  "write into profile": "written",
+  "open victim process": "1000:True\n10:True\n20:True\n1:True"
+ },
+ "attacker in FORGE's container": {
+  "list profile": "2",
+  "read profile file": "read 202",
+  "write into profile": "written",
+  "open victim process": "1000:True\n10:True\n20:True\n1:True"
+ },
+ "victim file created by attacker": true
+}

@@ -1,0 +1,53 @@
+{
+ "mode": "container",
+ "page_result": {
+  "http_ipv4": [
+   "failed",
+   "TypeError: Failed to fetch"
+  ],
+  "http_ipv6": [
+   "failed",
+   "TypeError: Failed to fetch"
+  ],
+  "https_name": [
+   "failed",
+   "TypeError: Failed to fetch"
+  ],
+  "image_name": [
+   "failed",
+   "error"
+  ],
+  "websocket": [
+   "failed",
+   "error"
+  ],
+  "stun_udp": [
+   "failed",
+   "no public candidate"
+  ],
+  "stun_udp_ip": [
+   "failed",
+   "timeout host,host"
+  ],
+  "turn_tcp": [
+   "failed",
+   "no public candidate"
+  ],
+  "turn_tls": [
+   "failed",
+   "no public candidate"
+  ]
+ },
+ "tcp_table": {},
+ "network_log": {
+  "UDP_CONNECT [2001:4860:4860::8888]:443  ": 2,
+  "UDP_CONNECT 1.1.1.1:443  ": 2,
+  "TCP_CONNECT_ATTEMPT 1.1.1.1:80  ": 2,
+  "TCP_CONNECT_ATTEMPT   os_error=10013": 3,
+  "TCP_CONNECT  ERR_NETWORK_ACCESS_DENIED ": 3,
+  "TCP_CONNECT_ATTEMPT [2606:4700:4700::1111]:80  ": 1,
+  "HOST_RESOLVER_SYSTEM_TASK  ERR_NAME_NOT_RESOLVED os_error=11001": 6,
+  "HOST_RESOLVER_MANAGER_JOB  ERR_NAME_NOT_RESOLVED ": 6,
+  "UDP_BYTES_SENT 162.159.207.0:3478  ": 5
+ }
+}

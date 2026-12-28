@@ -1,0 +1,36 @@
+[1228/125122.154:WARNING:net\dns\dns_config_service_win.cc:609] Failed to read DnsConfig.
+Received fatal exception EXCEPTION_BREAKPOINT
+	chrome-headless-shell!GetHandleVerifier [0x7ff68695f7e8+471a58]
+	chrome-headless-shell!(No symbol) [0x7ff68472a75d]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c16e7+3d3957]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c1621+3d3891]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c23c1+3d4631]
+	chrome-headless-shell!IsSandboxedProcess [0x7ff688c2f6f8+227fa58]
+	KERNEL32!BaseThreadInitThunk [0x7ff8daa1dda7+17]
+	ntdll!RtlUserThreadStart [0x7ff8db8e9c6c+2c]
+
+DevTools listening on ws://127.0.0.1:61367/devtools/browser/041c60e0-e0ae-4d9f-abc4-3f9deddcf618
+[1228/125126.176:ERROR:content\browser\network_service_instance_impl.cc:618] Network service crashed or was terminated, restarting service.
+Received fatal exception EXCEPTION_BREAKPOINT
+	chrome-headless-shell!GetHandleVerifier [0x7ff68695f7e8+471a58]
+	chrome-headless-shell!(No symbol) [0x7ff68472a75d]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c16e7+3d3957]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c1621+3d3891]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c23c1+3d4631]
+	chrome-headless-shell!IsSandboxedProcess [0x7ff688c2f6f8+227fa58]
+	KERNEL32!BaseThreadInitThunk [0x7ff8daa1dda7+17]
+	ntdll!RtlUserThreadStart [0x7ff8db8e9c6c+2c]
+[1228/125127.076:ERROR:content\browser\network_service_instance_impl.cc:618] Network service crashed or was terminated, restarting service.
+Received fatal exception EXCEPTION_BREAKPOINT
+	chrome-headless-shell!GetHandleVerifier [0x7ff68695f7e8+471a58]
+	chrome-headless-shell!(No symbol) [0x7ff68472a75d]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c16e7+3d3957]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c1621+3d3891]
+	chrome-headless-shell!GetHandleVerifier [0x7ff6868c23c1+3d4631]
+	chrome-headless-shell!IsSandboxedProcess [0x7ff688c2f6f8+227fa58]
+	KERNEL32!BaseThreadInitThunk [0x7ff8daa1dda7+17]
+	ntdll!RtlUserThreadStart [0x7ff8db8e9c6c+2c]
+[1228/125129.280:WARNING:net\dns\dns_config_service_win.cc:609] Failed to read DnsConfig.
+stations given 1 children {"17284": {"integrity": "0x1000", "restricted": true, "app_container": true}}
+ran for the whole window contained True sandbox True failing calls 1604
+null
