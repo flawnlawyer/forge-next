@@ -182,6 +182,49 @@ def test_token_helper_leaves_out_only_processes_that_ended(monkeypatch, ends):
             _browser_tokens(Job())
 
 
+def test_a_reused_parent_number_does_not_make_other_programs_our_children():
+    sec = 10_000_000
+    table = {4: (0, "System", 0), 700: (500, "wininit.exe", 10 * sec), 900: (700, "chrome.exe", 90 * sec),   # 500 ended long ago
+             100: (4, "python.exe", 50 * sec), 500: (100, "node.exe", 60 * sec), 501: (500, "chrome.exe", 61 * sec),
+             502: (500, "chrome.exe", 60 * sec - sec // 2), 503: (77, "x.exe", sec)}
+    parents = {pid: p for pid, (p, _) in _isolation._true_parents(table).items()}
+    assert parents == {4: 0, 700: 0, 900: 700, 100: 4, 500: 100, 501: 500, 502: 500, 503: 77}
+
+
+def test_the_process_table_agrees_with_an_independent_reader():
+    psutil = pytest.importorskip("psutil")
+    child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        table, start = _isolation._process_table(), psutil.Process(child.pid).create_time()
+        parent, name, created = table[child.pid]
+        assert (parent, name.lower()) == (os.getpid(), os.path.basename(psutil.Process(child.pid).name()).lower())
+        assert abs(created / 1e7 - 11644473600 - start) < 0.01 and _isolation._processes()[child.pid][0] == os.getpid()
+        assert len(set(table) & set(psutil.pids())) > 0.9 * len(table)
+    finally:
+        child.communicate()
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_verification_forgives_only_a_process_that_is_ending(monkeypatch, ends):
+    me, sid = os.getpid(), _isolation.own_identity()
+    fine = {"app_container": True, "capabilities": 0, "sid": sid, "type": "browser"}
+    both, left = {11: (me, "chrome.exe"), 12: (me, "chrome.exe")}, {12: (me, "chrome.exe")}
+    lists = [both, both, both, left]                    # unreadable, still listed twice, then gone
+
+    def inspect(pid):
+        if pid == 11:
+            raise ac.AppContainerError("cannot read a process's command line")
+        return fine
+    monkeypatch.setattr(_isolation, "_processes", lambda: (lists.pop(0) if len(lists) > 1 else left) if ends else both)
+    monkeypatch.setattr(ac, "inspect_process", inspect)
+    monkeypatch.setattr(_isolation, "ENDING_MS", 300)
+    if ends:
+        assert _isolation.verify_browser("chrome.exe") == 1
+    else:
+        with pytest.raises(SandboxUnavailable, match="cannot inspect"):
+            _isolation.verify_browser("chrome.exe")
+
+
 def test_every_browser_process_has_a_token_without_network_rights(sandbox):
     assert sandbox.execute(_request("")).ok
     tokens = _browser_tokens(sandbox)
