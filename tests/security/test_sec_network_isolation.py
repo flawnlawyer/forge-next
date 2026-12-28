@@ -140,8 +140,42 @@ def test_quiet_program_is_not_observed_rather_than_clean(sandbox):
 
 
 def _browser_tokens(sandbox):
-    procs = _isolation._processes()
-    return {p: ac.inspect_process(p) for p in sandbox.worker_job_pids() if "chrome" in procs.get(p, (0, ""))[1].lower()}
+    """Tokens of the browser processes in the job. One that ends while it is read is left out; a live one never is."""
+    procs, tokens = _isolation._processes(), {}
+    for pid in sandbox.worker_job_pids():
+        if "chrome" not in procs.get(pid, (0, ""))[1].lower():
+            continue
+        try:
+            tokens[pid] = ac.inspect_process(pid)
+        except ac.AppContainerError:
+            until = time.monotonic() + 2                # an ending process stays in the list for a moment
+            while pid in _isolation._processes():
+                if time.monotonic() > until:
+                    raise
+                time.sleep(0.02)
+    return tokens
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_token_helper_leaves_out_only_processes_that_ended(monkeypatch, ends):
+    class Job:
+        def worker_job_pids(self):
+            return [11, 12]
+
+    def inspect(pid):
+        if pid == 11:
+            raise ac.AppContainerError("cannot read a process's command line")
+        return {"pid": pid}
+
+    both, left = {11: (1, "chrome.exe"), 12: (1, "chrome.exe")}, {12: (1, "chrome.exe")}
+    lists = [both, both, left]                          # still listed once after the failed read, then gone
+    monkeypatch.setattr(_isolation, "_processes", lambda: lists.pop(0) if ends else both)
+    monkeypatch.setattr(ac, "inspect_process", inspect)
+    if ends:
+        assert _browser_tokens(Job()) == {12: {"pid": 12}}
+    else:
+        with pytest.raises(ac.AppContainerError):
+            _browser_tokens(Job())
 
 
 def test_every_browser_process_has_a_token_without_network_rights(sandbox):
