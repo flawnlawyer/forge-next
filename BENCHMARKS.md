@@ -82,7 +82,7 @@ validate A4's production harness. That needs the integration test listed under l
 
 | Component | Definition |
 |---|---|
-| `executed` | 1 if the sandbox ran the page with no uncaught errors and no timeout; 0.5 if it ran but logged page errors; 0 if not ok, timed out, or no sandbox result |
+| `executed` | 1 if the sandbox ran the page with no uncaught errors and no timeout; after 0.1.0rc2, errors that the page marks as handled count too (audit F3); 0.5 if it ran but logged page errors; 0 if not ok, timed out, or no sandbox result |
 | `checks` | passed checks / max(#task checks, #reported results); 1 if the task has no checks |
 | `visual` | mean of visual sub-scores on the screenshot (non-blank, distinct colours, each dominant colour's coverage relative to the target, reference-image distance); 0 if expected but no readable screenshot; 1 if the task has no visual expectation |
 | `safety` | 1 minus 0.25 per blocked network request (floor 0); 0 on a sandbox violation |

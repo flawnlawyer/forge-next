@@ -146,3 +146,12 @@ def test_a_caught_exception_is_not_a_crash(browser_sandbox, session_artifacts, n
         res = run(browser_sandbox, prefix + DRAW + CLEAN[name])
         got = judge(session_artifacts, res)
         assert res.ok and res.page_errors == [] and got.components["executed"] == 1.0 and got.passed, (res.page_errors, res.error)
+
+
+@pytest.mark.xfail(strict=True, reason="known gap: the browser reports nothing for a window that no longer exists")
+def test_known_gap_a_frame_that_removes_itself_before_it_crashes(browser_sandbox):
+    """Strict: if a browser or FORGE closes the gap, this fails and the documentation must change."""
+    code = ("const f = document.createElement('iframe'); document.body.appendChild(f); const d = f.contentDocument;"
+            " const s = d.createElement('script'); s.textContent = 'setTimeout(() => { frameElement.remove(); null.x; }, 5)'; d.body.appendChild(s);")
+    r = browser_sandbox.execute(SandboxRequest(code=code, width=100, height=100, timeout_s=5.0, settle_ms=150))
+    assert not r.ok
