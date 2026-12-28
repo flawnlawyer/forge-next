@@ -2,15 +2,19 @@ name: diag
 on: {push: {branches: ["diag/**"]}}
 permissions: {contents: read}
 jobs:
-  loop:
+  mem:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4, 5, 6, 7, 8]}}
+    strategy: {fail-fast: false, matrix: {ref: [1ae4d91, 7fb25a9], n: [1, 2, 3, 4, 5, 6]}}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          copy diag/mem.py ../mem.py
+          git checkout -q ${{ matrix.ref }}
       - uses: actions/setup-python@v5
         with: {python-version: "3.13"}
-      - run: python -m pip install -e ".[all]"
+      - run: python -m pip install -e ".[all,dev]"
       - run: python -m playwright install chromium
-      - run: python diag/run.py 120 3
-        env: {PYTHONPATH: src}
+      - run: python ../mem.py 200
+        env: {PYTHONIOENCODING: utf-8}
