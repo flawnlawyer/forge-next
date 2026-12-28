@@ -41,7 +41,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import forge
 from forge.contracts.config import SandboxConfig
-from forge.contracts.errors import (ForgeError, LimitsUnavailable, SandboxError, SandboxTimeout,
+from forge.contracts.errors import (ForgeError, LimitsUnavailable, ResourceExhausted, SandboxError, SandboxTimeout,
                                     SandboxUnavailable, ValidationError)
 from forge.contracts.types import (ArtifactRef, CheckResult, LimitedRunResult, ProcessLimits, SandboxRequest,
                                    SandboxResult)
@@ -723,6 +723,10 @@ class PlaywrightSandbox:
         code = h.proc.poll()
         usage = LimitedRunResult(exit_code=code, wall_s=round(time.monotonic() - t0, 4), limits_applied=applied)
         err = SandboxError(message, details={"exit_code": code, "stderr": h.tail()})
+        # On Windows an allocation fails at the limit and the page crashes. On Linux the supervisor ends the whole worker.
+        if sys.platform != "win32" and h.stats().get("killed_by") == "memory":
+            usage.killed_by = "memory"
+            err = ResourceExhausted("the sandbox worker exceeded its memory limit and was stopped", details={"exit_code": code})
         return SandboxResult(ok=False, duration_s=usage.wall_s, error=err.to_dict(), blocked_requests=blocked,
                              resource_usage=usage)
 

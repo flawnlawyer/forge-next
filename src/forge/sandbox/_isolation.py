@@ -311,12 +311,12 @@ def _verify_linux(exe: str) -> Tuple[int, int]:
                     time.sleep(0.01)
                     info = _netns.inspect_process(pid)
                 problem = _netns.native_problem(info, container)
-                if problem and _netns.running(pid):
+                if problem and not _netns.ends(pid):
                     raise native_sandbox_failed("a renderer is not in Chromium's native sandbox: " + problem)
                 renderers += 1
             checked += 1
         except (OSError, KeyError) as exc:
-            if not _netns.running(pid):             # it ended in the meantime
+            if _netns.ends(pid):                    # it ended in the meantime
                 continue
             raise enforcement_failed("cannot inspect a browser process", error=str(exc)[:200]) from exc
     return checked, renderers

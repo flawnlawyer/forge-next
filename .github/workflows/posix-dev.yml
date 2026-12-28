@@ -32,6 +32,14 @@ jobs:
           uname -a; id; which python; readlink -f "$(which python)"
           sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
           python -I src/forge/sandbox/_netns.py --check && echo "check: ok" || echo "check: refused"
+      - name: AppArmor profile for a copied interpreter only
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python -m venv --copies "$HOME/forge-venv"
+          printf 'abi <abi/4.0>,\nprofile forge-venv %s flags=(unconfined) {\n  userns,\n}\n' "$HOME/forge-venv/bin/python*" | sudo tee /etc/apparmor.d/forge-venv
+          sudo apparmor_parser -r /etc/apparmor.d/forge-venv
+          "$HOME/forge-venv/bin/python" -I src/forge/sandbox/_netns.py --check && echo "copy: ok"
+          python -I src/forge/sandbox/_netns.py --check || echo "system python: still refused"
       - name: AppArmor profile for this Python only
         run: |
           if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
@@ -47,6 +55,8 @@ jobs:
           python -I src/forge/sandbox/_netns.py --check
       - run: python evidence/posix/scripts/process_state.py state.json
         if: always()
+      - run: python evidence/f1/scripts/vector_matrix.py src vectors.json 0/1
+        if: always()
       - run: python -m pytest tests/security/test_sec_linux_namespaces.py tests/security/test_sec_network_isolation.py -q -s --durations=10
         if: always()
       - run: python -m pytest tests/sandbox tests/integration tests/resources tests/security/test_sec_sandbox_corpus.py -q -m "not live" --durations=10
@@ -55,7 +65,9 @@ jobs:
         if: always()
         with:
           name: posix-${{ matrix.os }}
-          path: state.json
+          path: |
+            state.json
+            vectors.json
   macos:
     runs-on: macos-latest
     timeout-minutes: 15

@@ -25,6 +25,7 @@ import socket
 import stat
 import subprocess
 import sys
+import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 LAUNCH_FAILED_EXIT = 97
@@ -344,6 +345,17 @@ def running(pid: int) -> bool:
         return _read(pid, "stat").rsplit(")", 1)[1].split()[0] not in ("Z", "X")
     except (OSError, IndexError):
         return False
+
+
+def ends(pid: int, within_s: float = 0.5) -> bool:
+    """True if the process is gone, or goes within that time. While it exits, the kernel removes its namespaces before it marks it
+    as ended, so for a moment it looks alive and cannot be inspected."""
+    until = time.monotonic() + within_s
+    while running(pid):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.005)
+    return True
 
 
 def processes() -> Dict[int, Tuple[int, str]]:

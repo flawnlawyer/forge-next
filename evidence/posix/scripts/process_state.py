@@ -1,5 +1,5 @@
 """State of every process of a running sandbox, read from the kernel: process_state.py <out.json>"""
-import json, pathlib, platform, sys, tempfile, threading, time
+import json, os, pathlib, platform, sys, tempfile, threading, time
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests/security")]
 from test_sec_linux_namespaces import contained
@@ -11,6 +11,35 @@ from forge.sandbox import PlaywrightSandbox, _isolation, _netns
 REQ = dict(code="document.querySelector('canvas').getContext('2d').fillRect(0,0,9,9)", width=512, height=512, timeout_s=8)
 res = {"system": platform.platform(), "distribution": platform.freedesktop_os_release().get("PRETTY_NAME"), "machine": platform.machine(),
        "python": platform.python_version(), "mechanism": _isolation.MECHANISM, "problem": _netns.problem()}
+
+
+def without_container():
+    """The same browser with the same switches and its native sandbox, started without FORGE's container: what Chromium does by itself."""
+    from playwright.sync_api import sync_playwright
+    from forge.sandbox._playwright import find_browser
+    from forge.sandbox._worker import CHROMIUM_ARGS
+    exe, out = find_browser(), []
+    with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        opts = _isolation.launch_options(exe, "", 9, CHROMIUM_ARGS, headless=True)
+        args = [x for x in opts["args"][5:] if not x.startswith("--user-data-dir")] + ["--user-data-dir=" + profile]
+        browser = pw.chromium.launch(executable_path=exe, args=args, ignore_default_args=True)
+        page = browser.new_page()
+        page.set_content("<canvas></canvas>")
+        time.sleep(0.5)
+        host = _netns.inspect_process(os.getpid())
+        for pid, (_, name) in sorted(_netns.processes().items()):
+            try:
+                if os.path.samefile("/proc/%d/exe" % pid, exe):
+                    i = _netns.inspect_process(pid)
+                    out.append({"type": i["type"], "own_user_namespace": i["user"] != host["user"], "own_network": i["net"] != host["net"],
+                                "capabilities": i["capabilities"], "seccomp_filters": i["seccomp_filters"] - host["seccomp_filters"]})
+            except OSError:
+                pass
+        browser.close()
+    return sorted(out, key=lambda i: i["type"])
+
+
+res["chromium_without_container"] = without_container()
 with tempfile.TemporaryDirectory() as d, PlaywrightSandbox(SandboxConfig(), artifacts=FileArtifactStore(d)) as sb:
     r = sb.execute(SandboxRequest(**REQ))
     if not r.ok:

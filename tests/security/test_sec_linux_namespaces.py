@@ -218,7 +218,7 @@ def contained(pids):
         try:
             state = _netns.inspect_process(pid)
         except OSError:
-            assert not _netns.running(pid)
+            assert _netns.ends(pid)
             continue
         if state["pid"] != host:
             info[pid] = state

@@ -72,6 +72,23 @@ jobs:
       - name: Install Chromium (Windows)
         if: runner.os == 'Windows'
         run: python -m playwright install chromium
+      # Ubuntu 23.10 and later let only programs with an AppArmor profile use user namespaces, which the sandbox and Chromium's own
+      # sandbox need. FORGE must refuse to run there and say why. Only then is the setting changed, on this temporary computer, and
+      # only for this Python: not with the system-wide switch (kernel.apparmor_restrict_unprivileged_userns=0).
+      - name: The sandbox refuses while user namespaces are restricted (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          if python -I src/forge/sandbox/_netns.py --check 2> refusal.txt; then echo "it did not refuse"; exit 1; fi
+          cat refusal.txt
+          grep -q "AppArmor profile" refusal.txt
+      - name: Allow user namespaces for this Python (Linux, AppArmor profile)
+        if: runner.os == 'Linux'
+        run: |
+          printf 'abi <abi/4.0>,\nprofile forge-ci-python %s flags=(unconfined) {\n  userns,\n}\n' "$(readlink -f "$(which python)")" \
+            | sudo tee /etc/apparmor.d/forge-ci-python
+          sudo apparmor_parser -r /etc/apparmor.d/forge-ci-python
+          python -I src/forge/sandbox/_netns.py --check    # fails the job if the sandbox could not run: its tests must not skip here
       - name: Policy scan
         run: python tools/policy_scan.py src/forge
       - name: Tests (everything except live Ollama)
