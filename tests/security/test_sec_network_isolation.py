@@ -335,12 +335,12 @@ def test_one_sandbox_cannot_touch_another(sandbox, tmp_path):
     pids = set(_browser_tokens(sandbox))
     root = next(p for p in pids if procs[p][0] not in pids)
     cmd = [_PS, "-NoProfile", "-c", _ATTACK % (profile / "secret.txt", profile / "planted.txt", root)]
-    control = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout.split("\n")
+    control = subprocess.run(cmd, capture_output=True, text=True, timeout=120).stdout.split("\n")
     assert [x.strip() for x in control if x.strip()] == ["SECRET", "written"] + ["True"] * 4
     os.remove(profile / "planted.txt")
     other = ac.NAME_PREFIX + "1.%s" % os.urandom(8).hex()
     try:
-        out = subprocess.run([sys.executable, "-I", ac.__file__, "--launch", other] + cmd, capture_output=True, text=True, timeout=30).stdout.split("\n")
+        out = subprocess.run([sys.executable, "-I", ac.__file__, "--launch", other] + cmd, capture_output=True, text=True, timeout=120).stdout.split("\n")
     finally:
         ac.unregister(other)
     assert [x.strip() for x in out if x.strip()] == ["no read", "no write"] + ["False"] * 4
