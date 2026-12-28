@@ -1,7 +1,8 @@
 """Network isolation of the sandbox browser: what the trusted worker sets up, checks and reports.
 
-Boundary (enforcement): Chromium runs in a Windows AppContainer without network capabilities (``_appcontainer``).
-Chromium's native sandbox stays on inside the container; ``_session`` makes that possible, ``verify_browser`` checks it.
+Boundary (enforcement): Chromium runs in a container that the operating system keeps off the network. On Windows: an AppContainer
+without network capabilities (``_appcontainer``). On Linux: namespaces of its own (``_netns``). Other systems have none.
+Chromium's native sandbox stays on inside the container (on Windows ``_session`` makes that possible); ``verify_browser`` checks it.
 Second layer: Chromium's proxy is a :class:`Tripwire` held by the worker. While the boundary holds nothing can reach it. If
 the boundary ever fails, traffic arrives there instead of at its target and the request is reported as an isolation failure.
 Everything in the page (request interception, CSP, replaced APIs) is reporting and defence in depth, not a boundary.
@@ -22,12 +23,14 @@ import time
 import uuid
 from ctypes import Structure, byref, c_size_t, c_uint32, c_void_p, sizeof
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from forge.contracts.errors import SandboxUnavailable
-from forge.sandbox import _appcontainer
+from forge.sandbox import _appcontainer, _netns
 
-MECHANISM = "windows-appcontainer"
+LINUX = sys.platform.startswith("linux")
+MECHANISM = "windows-appcontainer" if sys.platform == "win32" else "linux-namespaces" if LINUX else "none"
+NEEDS_SESSION = sys.platform == "win32"     # the worker must run in a logon session of its own (``_session``)
 # Chromium answers every name itself with "not found": whether Windows would forward a lookup made from the container could
 # not be observed, so none is made. The address exception is the tripwire.
 NO_NAMES = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
@@ -56,8 +59,25 @@ _HEADLESS_ARGS = [
 ]
 
 
+def platform_problem() -> str:
+    """Why there is no boundary on this computer, or "". On Linux this tries the namespaces once, without a browser."""
+    if sys.platform == "win32":
+        return ""
+    return _netns.problem() if LINUX else "implemented only for Windows and Linux"
+
+
 def platform_supported() -> bool:
-    return sys.platform == "win32"
+    return not platform_problem()
+
+
+def refused() -> SandboxUnavailable:
+    return unavailable(platform_problem() or "implemented only for Windows and Linux")
+
+
+def require_tested_browser(channel: str, headless: bool) -> None:
+    """On Linux only the bundled headless Chromium is supported. (On Windows the others fail to start in the container.)"""
+    if LINUX and (channel or not headless):
+        raise unavailable("only the bundled headless Chromium is supported on Linux")
 
 
 def unavailable(message: str, **details: Any) -> SandboxUnavailable:
@@ -121,7 +141,7 @@ def container_browser(exe: str) -> str:
     version to its own folder and grants access there, so permissions of the Playwright installation stay as they are.
     """
     src = Path(exe).resolve()
-    if _readable_by_containers(src):
+    if LINUX or _readable_by_containers(src):    # Linux: the launcher shows the browser's folder in the container, read-only
         return str(src)
     st = src.stat()
     root = _local_folder("sandbox-browser-2")
@@ -152,11 +172,21 @@ def _icacls(folder: Path, *args: str) -> None:
 
 
 def new_user_data_dir() -> str:
-    """Empty browser profile in this worker's container storage. Containers of workers that were killed are removed."""
+    """Empty browser profile in this worker's container storage. Containers of workers that were killed are removed.
+
+    "" on Linux: the profile is in the container's own memory (``_netns.PROFILE``) and ends with it."""
+    if LINUX:
+        return ""
     remove_leftovers()
     path = Path(_appcontainer.register(_appcontainer.own_container())) / ("run-" + uuid.uuid4().hex[:8])
     path.mkdir()
     return str(path)
+
+
+def remove_container() -> None:
+    """Remove this worker's container at shutdown. On Linux it ended with the browser."""
+    if sys.platform == "win32":
+        _appcontainer.unregister(_appcontainer.own_container())
 
 
 def remove_leftovers() -> None:
@@ -174,14 +204,17 @@ def launch_options(exe: str, user_data_dir: str, tripwire_port: int, extra: List
 
     Chromium's own sandbox stays on. It starts inside the container only if ``_session`` prepared the logon session.
     """
+    if LINUX:
+        launcher, user_data_dir = [os.path.abspath(_netns.__file__), "--launch", str(os.getpid())], _netns.PROFILE
+    else:
+        launcher = [os.path.abspath(_appcontainer.__file__), "--launch", _appcontainer.own_container()]
     args = (_PLAYWRIGHT_ARGS + (_HEADLESS_ARGS if headless else []) + list(extra) + [
         "--proxy-server=http://127.0.0.1:%d" % tripwire_port, "--proxy-bypass-list=<-loopback>",
         "--host-resolver-rules=" + NO_NAMES,
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         "--user-data-dir=" + user_data_dir, "--remote-debugging-pipe", "--no-startup-window"])
     return {"executable_path": sys.executable, "ignore_default_args": True,
-            "args": ["-I", os.path.abspath(_appcontainer.__file__), "--launch",
-                     _appcontainer.own_container(), exe] + args}
+            "args": ["-I"] + launcher + [exe] + args}
 
 
 # ------------------------------------------------------------------ verification
@@ -193,6 +226,8 @@ class _PROCESSENTRY32W(Structure):
 
 def _processes() -> Dict[int, Any]:
     """{pid: (parent pid, image name)} of all processes."""
+    if LINUX:
+        return dict(_netns.processes())
     k = ctypes.WinDLL("kernel32", use_last_error=True)      # type: ignore[attr-defined]
     k.CreateToolhelp32Snapshot.restype = c_void_p
     snap = k.CreateToolhelp32Snapshot(2, 0)
@@ -211,7 +246,12 @@ def _processes() -> Dict[int, Any]:
     return out
 
 
+_linux_container = ""                       # network namespace of the browser that was verified last
+
+
 def own_identity() -> str:
+    if LINUX:
+        return _linux_container
     return _appcontainer.container_sid_text(_appcontainer.own_container())
 
 
@@ -229,6 +269,60 @@ def verify_browser(exe: str, *, need_renderer: bool = False) -> int:
 
     Raises ``SandboxUnavailable`` if there is none, if any is outside the network-less container, or if a renderer is not
     also confined by Chromium's native sandbox. ``need_renderer``: at least one renderer must have been checked."""
+    checked, renderers = _verify_linux(exe) if LINUX else _verify_windows(exe)
+    if not checked:
+        raise enforcement_failed("no browser process found to verify")
+    if need_renderer and not renderers:
+        raise native_sandbox_failed("no renderer found to verify")
+    return checked
+
+
+def _verify_linux(exe: str) -> Tuple[int, int]:
+    """(browser processes, renderers) checked. Every process below this one is either trusted and not the browser, or is in a
+    container: its first process is the one whose parent is outside, and all others are compared with it."""
+    global _linux_container
+    host = {k: os.readlink("/proc/self/ns/" + k) for k in ("net", "user", "pid", "mnt")}
+    procs, browser = _processes(), os.stat(exe)
+    children: Dict[int, List[int]] = {}
+    for pid, (parent, _) in procs.items():
+        children.setdefault(parent, []).append(pid)
+    todo: List[Tuple[int, Optional[Dict[str, Any]]]] = [(c, None) for c in children.get(os.getpid(), [])]
+    checked = renderers = 0
+    while todo:
+        pid, container = todo.pop()
+        try:
+            info = _netns.inspect_process(pid)
+            if container is None and info["pid"] == host["pid"]:        # driver or launcher, unless it is the browser itself
+                if os.path.samestat(os.stat("/proc/%d/exe" % pid), browser):
+                    raise enforcement_failed("a browser process is outside the network-less container")
+                todo += [(c, None) for c in children.get(pid, [])]
+                continue
+            try:
+                _netns.require_contained(info, host, container)
+            except _netns.NamespaceError as exc:
+                raise enforcement_failed("a browser process is outside the network-less container", reason=str(exc)) from exc
+            todo += [(c, container or info) for c in children.get(pid, [])]
+            if container is None:
+                _linux_container = info["net"]
+                continue
+            if info["type"] == "renderer":
+                until = time.monotonic() + NATIVE_MS / 1000.0
+                while _netns.native_problem(info, container) and time.monotonic() < until:
+                    time.sleep(0.01)
+                    info = _netns.inspect_process(pid)
+                problem = _netns.native_problem(info, container)
+                if problem and _netns.running(pid):
+                    raise native_sandbox_failed("a renderer is not in Chromium's native sandbox: " + problem)
+                renderers += 1
+            checked += 1
+        except (OSError, KeyError) as exc:
+            if not _netns.running(pid):             # it ended in the meantime
+                continue
+            raise enforcement_failed("cannot inspect a browser process", error=str(exc)[:200]) from exc
+    return checked, renderers
+
+
+def _verify_windows(exe: str) -> Tuple[int, int]:
     renderers = 0
     procs, name = _processes(), os.path.basename(exe).lower()
     children: Dict[int, List[int]] = {}
@@ -266,11 +360,7 @@ def verify_browser(exe: str, *, need_renderer: bool = False) -> int:
                 raise native_sandbox_failed("a renderer is not in Chromium's native sandbox: " + problem)
             renderers += 1
         checked += 1
-    if not checked:
-        raise enforcement_failed("no browser process found to verify")
-    if need_renderer and not renderers:
-        raise native_sandbox_failed("no renderer found to verify")
-    return checked
+    return checked, renderers
 
 
 # ------------------------------------------------------------------ attempts that bypass request interception

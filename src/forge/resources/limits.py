@@ -16,8 +16,9 @@ Windows (Job Object, design from M0 evidence, see ``docs/modules/resources.md``)
 POSIX: new session (``start_new_session``), ``RLIMIT_CPU`` per process as a backstop,
 ``RLIMIT_AS`` only when explicitly requested (``rlimit_as=True``; Chromium reserves huge
 virtual ranges and breaks under it), and a supervisor polling RSS/CPU of the session via
-``/proc`` that ``killpg``s on violation. Memory enforcement on POSIX is therefore polled
-(100 ms group scans) and can miss short spikes; processes that call ``setsid`` escape it.
+``/proc`` that kills on violation. Memory enforcement on POSIX is therefore polled
+(100 ms scans) and can miss short spikes. Processes that call ``setsid`` are counted and killed as long as
+their parents live (Chromium does this); one whose parent has ended escapes.
 
 ``killed_by`` attribution: "wall_timeout", "cpu_time", "cancel" are exact (FORGE killed the
 tree, or the job CPU-time limit fired: exit code 0xC0000044 / END_OF_JOB_TIME). "memory" on
@@ -541,10 +542,16 @@ class _PosixBackend(_Backend):
     def kill_tree(self) -> None:
         if self.pgid is None:
             return
+        moved = [p for p in self.pids() if (_procfs.proc_stat(p) or {}).get("pgrp", self.pgid) != self.pgid]
         try:
             os.killpg(self.pgid, _SIGKILL)  # type: ignore[attr-defined]
         except (ProcessLookupError, PermissionError, OSError):
             pass
+        for pid in moved:                   # descendants in a session or group of their own
+            try:
+                os.kill(pid, _SIGKILL)
+            except OSError:
+                pass
 
     def attribute(self, rc: Optional[int], limits: ProcessLimits, *, cpu_s: Optional[float],
                   peak: Optional[int], memory_hits: int) -> Optional[str]:

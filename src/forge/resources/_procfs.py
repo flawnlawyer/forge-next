@@ -199,7 +199,8 @@ def iter_pids(root: Path = PROC) -> Iterable[str]:
 
 
 def group_usage(pgid: int, root: Path = PROC) -> Dict[str, float]:
-    """Sum RSS and CPU over all live processes whose process group (or session) is ``pgid``.
+    """Sum RSS and CPU over all live processes whose process group (or session) is ``pgid``, and their descendants:
+    Playwright starts Chromium in a session of its own.
 
     Zombies (state 'Z') are skipped for RSS. CPU of reaped descendants is included through
     the cutime/cstime of their (live) parents. Returns rss_bytes, cpu_s, processes, pids.
@@ -208,11 +209,20 @@ def group_usage(pgid: int, root: Path = PROC) -> Dict[str, float]:
     rss = 0
     ticks = 0
     pids: List[int] = []
-    for name in iter_pids(root):
-        st = proc_stat(name, root)
-        if not st or (st["pgrp"] != pgid and st["session"] != pgid):
+    procs = {st["pid"]: st for st in (proc_stat(name, root) for name in iter_pids(root)) if st}
+    children: Dict[int, List[int]] = {}
+    for st in procs.values():
+        children.setdefault(st["ppid"], []).append(st["pid"])
+    todo = [p for p, st in procs.items() if pgid in (st["pgrp"], st["session"])]
+    seen = set()
+    while todo:
+        pid = todo.pop()
+        if pid in seen:
             continue
-        pids.append(st["pid"])
+        seen.add(pid)
+        todo += children.get(pid, [])
+        st = procs[pid]
+        pids.append(pid)
         ticks += st["utime"] + st["stime"] + st["cutime"] + st["cstime"]
         if st["state"] != ord("Z"):
             rss += st["rss_pages"] * pg

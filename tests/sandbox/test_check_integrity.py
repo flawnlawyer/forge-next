@@ -420,7 +420,7 @@ def test_lost_trusted_world_fails_closed(browser_sandbox, tmp_path, mode):
     (tmp_path / "driver.py").write_text(DRIVER, encoding="utf-8")
     (tmp_path / "case.json").write_text(json.dumps([mode, RED, CHECKS]), encoding="utf-8")
     enter = "import sys; from forge.sandbox._session import run_in_new_session as r; sys.exit(r([sys.executable] + sys.argv[1:]))"
-    p = subprocess.run([sys.executable, "-c", enter, str(tmp_path / "driver.py"), str(tmp_path / "case.json")],
+    p = subprocess.run([sys.executable] + (["-c", enter] if sys.platform == "win32" else []) + [str(tmp_path / "driver.py"), str(tmp_path / "case.json")],
                        capture_output=True, text=True, timeout=60, env=env)
     assert p.returncode == 0, p.stderr[-2000:]
     r = json.loads(p.stdout.strip().splitlines()[-1])

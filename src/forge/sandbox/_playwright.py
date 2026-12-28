@@ -9,11 +9,12 @@ Layers of defence (see docs/modules/sandbox.md):
      timeout is the request's, capped by ``SandboxConfig.timeout_s``, in every execution mode.
      The worker itself lives at most ``worker_limits.wall_timeout_s``, idle or not; it is replaced
      between requests, and a request that cannot fit in that time is refused.
-  3. Network boundary: Chromium runs in a Windows AppContainer without network capabilities (``_isolation``).
+  3. Network boundary: Chromium runs in a Windows AppContainer without network capabilities, or in Linux namespaces without a
+     network (``_isolation``).
      A worker that does not report verified isolation is refused; there is no unrestricted fallback.
   4. Inside Chromium: fresh offline BrowserContext per request, every request aborted by interception,
      CSP ``default-src 'none'``, API stubs, V8 heap cap. Chromium's native sandbox is on
-     and verified on the renderer's token (``_session`` makes it work inside the container).
+     and verified on the renderer from outside (on Windows ``_session`` makes it work inside the container).
 """
 from __future__ import annotations
 
@@ -106,9 +107,10 @@ def find_browser(channel: str = "", *, headless: bool = True) -> Optional[str]:
     if root is None or not root.is_dir():
         return None
     patterns = ["chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell*",
+                "chromium_headless_shell-*/chrome-linux/headless_shell",
                 "chromium-*/chrome-*/chrome.exe", "chromium-*/chrome-*/chrome",
                 "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"]
-    for pat in patterns if headless else patterns[1:]:
+    for pat in patterns if headless else patterns[2:]:
         for hit in sorted(glob.glob(str(root / pat))):
             if os.path.isfile(hit):
                 return hit
@@ -428,7 +430,7 @@ class PlaywrightSandbox:
         if self._available is None:
             ok, info = probe_available(self.config.browser_channel)
             if ok and not _isolation.platform_supported():
-                ok, info = False, _isolation.unavailable("implemented only for Windows so far").message
+                ok, info = False, _isolation.refused().message
             self._available = ok
             self._unavailable_reason = "" if ok else info
         return self._available

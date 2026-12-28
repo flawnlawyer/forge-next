@@ -1,0 +1,73 @@
+# Temporary, for developing feat/posix-isolation only.
+name: posix-dev
+on:
+  push:
+    branches: [feat/posix-isolation]
+permissions:
+  contents: read
+concurrency:
+  group: posix-dev
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: ubuntu-22.04, python: "3.11"}
+          - {os: ubuntu-24.04-arm, python: "3.13"}
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -q -e ".[all,dev]" && python -m playwright install --with-deps chromium 2>&1 | tail -3
+      - name: Before any setting is changed
+        run: |
+          uname -a; id; which python; readlink -f "$(which python)"
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          python -I src/forge/sandbox/_netns.py --check; echo "check: $?"
+      - name: AppArmor profile for this Python only
+        run: |
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            exe=$(readlink -f "$(which python)")
+            printf 'abi <abi/4.0>,\nprofile forge-python %s flags=(unconfined) {\n  userns,\n}\n' "$exe" | sudo tee /etc/apparmor.d/forge-python
+            sudo apparmor_parser -r /etc/apparmor.d/forge-python
+          fi
+          python -I src/forge/sandbox/_netns.py --check; echo "check: $?"
+      - name: Is that enough
+        id: enough
+        run: |
+          python -I src/forge/sandbox/_netns.py --check || { echo "falling back to the sysctl"; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; }
+          python -I src/forge/sandbox/_netns.py --check
+      - run: python evidence/posix/scripts/process_state.py state.json
+        if: always()
+      - run: python -m pytest tests/security/test_sec_linux_namespaces.py tests/security/test_sec_network_isolation.py -q -s --durations=10
+        if: always()
+      - run: python -m pytest tests/sandbox tests/integration tests/resources tests/security/test_sec_sandbox_corpus.py -q -m "not live" --durations=10
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: posix-${{ matrix.os }}
+          path: state.json
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -q playwright && python -m playwright install chromium 2>&1 | tail -2
+      - run: python evidence/posix/scripts/macos_seatbelt.py macos.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: posix-macos
+          path: macos.json
