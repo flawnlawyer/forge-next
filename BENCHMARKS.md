@@ -107,7 +107,7 @@ gate component (default `executed`) is 0.
   were compared and agree for every candidate; see `verification` beside it and `seed_audit` in each row. It does not
   prove that the model server used the seed.
   Results recorded before this scheme have no `seed_scheme`: all their tasks shared seeds, so tasks were
-  less independent than the bootstrap and sign test assume. New runs do not repeat those seeds; use tag
+  less independent than the intervals and the sign test assume. New runs do not repeat those seeds; use tag
   `v0.1.0rc1` to rerun them.
 - **Repetition, repeat, replication** are three different things:
 
@@ -165,8 +165,17 @@ gate component (default `executed`) is 0.
       The same holds for a model that is too slow and for unexpected exceptions raised by a strategy or custom generator.
   - Older results have no `outcome` and are not recalculated. In a comparison, an outage that an older row shows by its
     error code is named too, and prevents inference.
-- **Confidence intervals:** 95% percentile bootstrap over tasks (2000 resamples, seed 0).
-  These intervals are reproducible.
+- **Confidence intervals** (runs recorded after 0.1.0rc2): 95% Student's t over tasks, cut at the possible range (0 to 1; -1 to 1
+  for differences). Up to 0.1.0rc2 it was a percentile bootstrap (2000 resamples, seed 0), which is too narrow with few tasks. The
+  published results and their intervals were made with it and are not recalculated.
+  - *Evidence:* a simulation with seven populations and 2 to 30 tasks, not counting samples without any spread (`tools/interval_coverage.py`, raw output and table in
+    [evidence/f7](evidence/f7/README.md)). An interval called 95% should miss the true mean in 5% of samples. In the worst population
+    the bootstrap missed it in 18.7% (5 tasks), 12.4% (10) and 7.7% (24), Student's t in 8.8%, 7.9% and 6.6%.
+  - *Fewer than 12 tasks:* the interval is given with a caution (`summary.intervals.cautions`, `few_tasks` in a comparison). From 12
+    tasks on, Student's t missed at most 7.4% in every simulated population. It is still not exactly 95%.
+  - *No interval* is given for one task, or if all tasks have the same value or difference: that says nothing about the spread.
+  - The simulation draws tasks independently from one population. Real tasks are chosen, not drawn, so the interval is a
+    description of the uncertainty under that assumption.
 - **pass@k:** the unbiased estimator of Chen et al. (2021), `1 - C(n-c, k)/C(n, k)`, computed
   per task over its `n` repetitions and averaged. It is reported only for
   k <= min repetitions (k in {1, 3, 5, 10}). With an optimizer, each repetition is already the
@@ -175,7 +184,7 @@ gate component (default `executed`) is 0.
 
   | Classification | Meaning | Numbers given |
   |---|---|---|
-  | `paired` | same task definitions, repetitions and verified seeds, complete runs, and every condition except the one under study recorded and equal | mean of per-task differences (B - A), paired bootstrap 95% CI, exact two-sided sign test (ties dropped), paired effect size d_z |
+  | `paired` | same task definitions, repetitions and verified seeds, complete runs, and every condition except the one under study recorded and equal | mean of per-task differences (B - A), 95% CI (Student's t over tasks), exact two-sided sign test (ties dropped), paired effect size d_z |
   | `unpaired` | both records are sound, but pairing is not justified or cannot be shown | differences and means as a description; no interval, p-value or effect size |
   | `invalid` | a record contradicts itself: duplicate or missing rows, a summary or seeds that do not fit the rows, an altered manifest | none |
 

@@ -386,7 +386,7 @@ def test_seed_metadata_is_complete_and_stable(tmp_path):
     (a, sa), (b, _) = once(), once()
     assert a.config == b.config
     plan = a.config["seed_schedule"]
-    assert plan["applied"] is True and plan["bootstrap_seed"] == 0
+    assert plan["applied"] is True and "bootstrap_seed" not in plan      # intervals use no random numbers
     assert all(t.metrics["repetition_seed"] == plan["base_seeds"][t.task_id][t.repetition] for t in sa.trials)
     saved = json.loads(open(a.summary["results_file"], encoding="utf-8").read())
     assert json.dumps(plan) in json.dumps(saved)                                 # on disk too

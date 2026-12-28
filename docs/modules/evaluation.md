@@ -34,7 +34,7 @@ from forge.evaluation import (
   `reasons` lists `code`, `severity` (`invalid`, `unpaired`, `caution`), `experiment`, `message`, `details`.
 - `check_results(exp, rows) -> list` (contradictions in one record) and `load_results(path) -> (exp, rows)`
 - `forge.evaluation.stats`: `mean, stdev, median, percentile, bootstrap_ci, pass_at_k,
-  paired_bootstrap, sign_test, sign_test_counts, cohen_d, paired_effect_size`
+  paired_bootstrap, mean_interval, t_quantile, sign_test, sign_test_counts, cohen_d, paired_effect_size`
 - `forge.evaluation.image`: `decode_png, decode_png_pure, encode_png, is_flat, is_blank,
   distinct_colors, color_coverage, mean_abs_diff, resize_nearest, edge_density`
 
@@ -54,8 +54,11 @@ named by `config.pipeline.reward`.
 - **Canonical suite hash.** The sha256 is computed over sorted-key compact JSON, so CRLF
   checkouts do not change it. Hashes are pinned per version in
   `tests/evaluation/suite_hashes.json`.
-- **Unit of analysis is the task.** Bootstrap resamples tasks, not trials, so repetitions
+- **Unit of analysis is the task.** Intervals are over tasks, not trials, so repetitions
   are not treated as independent tasks.
+- **Intervals are Student's t** (`stats.mean_interval`), with a caution below `stats.MIN_TASKS` = 12 tasks and none at all if
+  the tasks show no spread. Chosen by simulation, see `evidence/f7/`. `summarize_trials` still gives rows from 0.1.0rc2 and
+  earlier their bootstrap intervals, so published summaries can be checked.
 - **Seeds are per trial.** `trial_seed(task_id, repetition)` hashes both into a base seed, so it does not
   depend on suite order, strategy or run order. Sample `i` of a trial uses `base + i`. A plan in which two
   trials could share a seed is refused before any work.
@@ -64,7 +67,7 @@ named by `config.pipeline.reward`.
     `base_seed` or `seed` attribute cannot be paired; the run says so in its limitations.
   - *Recorded:* `config.seed_schedule` has all assignments. Each row has `repetition_seed` (assigned),
     `seed` (scored candidate, `null` if unknown), `candidate_seeds` (all samples) and `sandbox_seed`
-    (`Math.random`, equal to the candidate's seed in the pipeline). The bootstrap seed is fixed at 0;
+    (`Math.random`, equal to the candidate's seed in the pipeline). Intervals use no random numbers;
     a bandit's `seed` drives only its arm choice.
   - *Replications:* `run_suite(..., replication="r2")` adds an identifier to the hash and gives another set of seeds;
     `None` keeps the formula and seeds above. It is recorded in `config.replication`, the manifest (`requested`,

@@ -10,6 +10,10 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   and shown, but is in no average, and a comparison with such a run gives no interval, p-value or effect size. Failures of
   the generated program count as before. This is a scoring-policy change: configuration fingerprints differ. Sandbox errors
   now say in `details.program_started` if the worker failed before the program began. Older results are not recalculated.
+- **Benchmarks: wider intervals for few tasks** (audit F7). Reported 95% intervals are now Student's t over tasks instead of a
+  percentile bootstrap, which was too narrow. Below 12 tasks they carry a caution, and there is none (`null`) for a single task or if
+  all tasks are equal; two tasks could give 0.5 to 0.5 before. Chosen by simulation (`evidence/f7/`). `compare_experiments` gains
+  `interval_method`; its `seed` no longer has an effect. `bootstrap_seed` is no longer recorded. Published results are unchanged.
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
 - **Tests:** network controls no longer depend on offline mode, and end-to-end browser tests skip where the sandbox is unsupported.

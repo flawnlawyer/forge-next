@@ -420,16 +420,18 @@ def _condition_reasons(a: ExperimentRecord, b: ExperimentRecord, varying: str) -
 
 
 def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, trials_b, *, varying: str = "optimizer",
-                        seed: int = stats.BOOTSTRAP_SEED, tol: float = 1e-9) -> Dict[str, Any]:
+                        seed: int = 0, tol: float = 1e-9) -> Dict[str, Any]:
     """Compare B against A over the tasks present in both, as far as the records allow.
 
     ``classification`` is ``paired``, ``unpaired`` or ``invalid`` (see the module docstring) and ``reasons`` says why;
     ``warnings`` has the same messages as text. ``varying`` declares the factor under study, ``"optimizer"`` or
     ``"model"``: it may differ, everything else must be shown to be equal.
 
-    ``diff`` is mean(B - A) of per-task mean rewards. ``diff_ci95`` (paired bootstrap over tasks), ``sign_test_p``
+    ``diff`` is mean(B - A) of per-task mean rewards. ``diff_ci95`` (Student's t over tasks), ``sign_test_p``
     (exact, two-sided, ties within ``tol`` dropped) and ``effect_size_dz`` are ``None`` unless the comparison is paired.
-    An invalid comparison has no numbers at all.
+    An invalid comparison has no numbers at all. Fewer than ``stats.MIN_TASKS`` tasks add the caution ``few_tasks``; if all
+    tasks differ by the same amount there is no interval (``no_interval``). ``interval_method`` names the method. ``seed`` has
+    no effect any more, because the interval uses no random numbers.
     """
     if varying not in FACTORS:
         raise ValidationError("varying must be one of %s" % ", ".join(FACTORS))
@@ -456,6 +458,16 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
         reasons.append(_reason("no_common_tasks", UNPAIRED, "the experiments have no task in common"))
     severities = {r["severity"] for r in reasons}
     kind = INVALID if INVALID in severities else UNPAIRED if UNPAIRED in severities else PAIRED
+    ci = None
+    if kind == PAIRED:
+        ma, mb = _task_means(usable[0]), _task_means(usable[1])
+        ci = stats.mean_interval([mb[k][0] - ma[k][0] for k in common], -1.0, 1.0)
+        note = stats.interval_note(len(common), ci is not None)
+        if len(common) < stats.MIN_TASKS:
+            reasons.append(_reason("few_tasks", CAUTION, "only %d task(s) were compared, fewer than %d%s" % (
+                len(common), stats.MIN_TASKS, "; " + note if note else ""), tasks=len(common), min_tasks=stats.MIN_TASKS))
+        elif note:
+            reasons.append(_reason("no_interval", CAUTION, note, tasks=len(common)))
 
     result: Dict[str, Any] = OrderedDict()
     result["classification"] = kind
@@ -466,7 +478,7 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
     result["excluded_tasks"] = sorted((set(ids_a) ^ set(ids_b)) | set(conflicts))
     result["warnings"] = [r["message"] for r in reasons]
     result["reasons"] = reasons
-    result.update(OrderedDict.fromkeys(("mean_a", "mean_b", "diff", "diff_ci95", "wins_b", "wins_a", "ties", "sign_test_p",
+    result.update(OrderedDict.fromkeys(("mean_a", "mean_b", "diff", "diff_ci95", "interval_method", "wins_b", "wins_a", "ties", "sign_test_p",
                                         "effect_size_dz", "pass_rate_a", "pass_rate_b", "per_task")))
     if kind != PAIRED:
         log.warning("comparison of %s and %s is %s: %s", a.id, b.id, kind,
@@ -482,8 +494,7 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
                   pass_rate_a=stats.mean([ma[k][1] for k in common]), pass_rate_b=stats.mean([mb[k][1] for k in common]),
                   per_task=OrderedDict((k, {"a": ma[k][0], "b": mb[k][0], "diff": mb[k][0] - ma[k][0]}) for k in common))
     if kind == PAIRED:
-        ci = stats.paired_bootstrap(xb, xa, n_resamples=stats.BOOTSTRAP_RESAMPLES, seed=seed)
-        result.update(diff=ci.estimate, diff_ci95=[ci.low, ci.high], sign_test_p=stats.sign_test_counts(wins_b, wins_a),
+        result.update(diff_ci95=[ci.low, ci.high] if ci else None, interval_method=stats.INTERVAL_METHOD if ci else None, sign_test_p=stats.sign_test_counts(wins_b, wins_a),
                       effect_size_dz=stats.paired_effect_size(xb, xa) if len(common) > 1 else None)
     return result
 

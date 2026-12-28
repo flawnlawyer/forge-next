@@ -255,7 +255,7 @@ def test_omitted_settings_are_recorded_with_their_effective_values():
     assert eff["optimizer"]["algorithm"] == "ucb1" and eff["optimizer"]["threshold"] == 0.99
     assert eff["reward"]["weights"] == {"checks": 0.45, "efficiency": 0.0, "executed": 0.25, "safety": 0.1, "visual": 0.2}
     assert eff["generator"]["sandbox_request"]["settle_ms"] == 500 and eff["generator"]["prompt"]["default_variant"] == "default"
-    assert eff["tasks"][0]["requested_timeout_s"] == eff["tasks"][0]["effective_timeout_s"] == 10.0 and eff["seeds"]["bootstrap"] == 0
+    assert eff["tasks"][0]["requested_timeout_s"] == eff["tasks"][0]["effective_timeout_s"] == 10.0 and "bootstrap" not in eff["seeds"]
 
 
 def test_requested_and_effective_differ_where_the_run_differs():

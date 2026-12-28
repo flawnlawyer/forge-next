@@ -96,7 +96,7 @@ def test_paired_statistics(base):
     assert r["sign_test_p"] == pytest.approx(2 / 16)
     assert r["diff_ci95"][0] <= 0.28 <= r["diff_ci95"][1]
     assert r["effect_size_dz"] > 0
-    assert codes(r) == {"simulated"}                               # a scripted model, which the result must keep saying
+    assert codes(r) == {"simulated", "few_tasks"}                               # a scripted model, which the result must keep saying
 
 
 def test_a_file_compares_like_the_run_that_wrote_it(tmp_path):

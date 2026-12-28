@@ -142,10 +142,11 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     """Aggregate raw rows (dicts with task_id, repetition, metrics) into a summary.
 
     Unit of analysis is the task: rewards are averaged over repetitions per task, then
-    across tasks; bootstrap CIs resample tasks.
+    across tasks; the 95% intervals are Student's t over tasks (``intervals`` says so, with cautions).
 
     Rows with ``outcome`` "cancelled" or "infrastructure_failed" are left out of every number here; ``denominators`` says what each average
-    is over. Rows without an ``outcome`` (older results) all count, as before.
+    is over. Rows without an ``outcome`` (older results) all count, as before. Rows from before ``infrastructure_failures``
+    existed (up to 0.1.0rc2) get the bootstrap intervals of that time, so that published summaries stay reproducible.
     """
     all_rows, rows = rows, _outcomes.scored(rows)
     per_task: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
@@ -174,18 +175,22 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
         return summary
     task_means = [stats.mean(d["rewards"]) for d in per_task.values()]
     task_pass = [d["passes"] / d["n"] for d in per_task.values()]
-    ci = stats.bootstrap_ci(task_means, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
-    pci = stats.bootstrap_ci(task_pass, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed)
-    summary["mean_reward"] = ci.estimate
-    summary["reward_ci95"] = [ci.low, ci.high]
+    old = not any("infrastructure_failures" in r["metrics"] for r in all_rows)
+    ci, pci = (stats.bootstrap_ci(v, n_resamples=BOOTSTRAP_RESAMPLES, seed=seed) if old else stats.mean_interval(v, 0.0, 1.0)
+               for v in (task_means, task_pass))
+    summary["mean_reward"] = stats.mean(task_means)
+    summary["reward_ci95"] = [ci.low, ci.high] if ci else None
     summary["reward_stdev_across_tasks"] = stats.stdev(task_means)
     summary["median_task_reward"] = stats.median(task_means)
     weights = {t.id: t.weight for t in (tasks or [])}
     wsum = math.fsum(weights.get(k, 1.0) for k in per_task)
     summary["weighted_mean_reward"] = math.fsum(
         weights.get(k, 1.0) * m for k, m in zip(per_task, task_means)) / wsum
-    summary["pass_rate"] = pci.estimate
-    summary["pass_rate_ci95"] = [pci.low, pci.high]
+    summary["pass_rate"] = stats.mean(task_pass)
+    summary["pass_rate_ci95"] = [pci.low, pci.high] if pci else None
+    if not old:
+        summary["intervals"] = {"method": stats.INTERVAL_METHOD, "tasks": len(per_task), "min_tasks": stats.MIN_TASKS, "cautions": {
+            k: note for k, given in (("mean_reward", ci), ("pass_rate", pci)) if (note := stats.interval_note(len(per_task), given is not None))}}
     n_min = min(d["n"] for d in per_task.values())
     summary["pass_at_k"] = {str(k): stats.mean([stats.pass_at_k(d["n"], d["passes"], k)
                                                 for d in per_task.values()])
@@ -462,14 +467,13 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         "candidate's JavaScript runs in the configured sandbox; the generator's evaluator scores "
         "components executed/checks/visual/safety/efficiency in [0,1] and its reward function combines them. Failures are kept as "
         "rows with reward 0; trials hit by an infrastructure failure are kept but not averaged. Aggregation: mean over repetitions per task, then across tasks; "
-        "95%% CIs are percentile bootstrap over tasks (%d resamples, seed %d); pass@k uses the "
+        "95%% CIs are Student's t over tasks (none if all tasks are equal); pass@k uses the "
         "unbiased estimator of Chen et al. (2021) over repetitions."
         % (repetitions, suite.name, suite.version, suite.sha256 or "unknown", len(suite.tasks),
            ("Candidates came from optimizer '%s' with budget %d; the run's best candidate was "
             "scored." % (opt_name, budget)) if optimizer else
            ("A single candidate per trial was generated (budget ignored)." if budget > 1 else
-            "A single candidate per trial was generated."),
-           BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED))
+            "A single candidate per trial was generated.")))
     if replication is not None:
         procedure += " Replication '%s': its seeds also depend on that identifier." % replication
     limitations = [
@@ -508,10 +512,9 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         replication=replication,
         arguments=cfg.pop("requested", None), software=software, hardware=hw,
         seed_rules={"scheme": scheme, "replication": replication, "derivation": derivation, "candidate": "base seed + candidate index",
-                    "sandbox": "the candidate's sampling seed", "bootstrap": BOOTSTRAP_SEED},
+                    "sandbox": "the candidate's sampling seed"},
         scoring={"scored_candidate": "highest reward, earliest on ties", "failed_trial_reward": 0,
-                 "aggregation": "mean over repetitions per task, then over tasks", "intervals": "percentile bootstrap over tasks",
-                 "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "pass_at_k": list(PASS_AT_K),
+                 "aggregation": "mean over repetitions per task, then over tasks", "intervals": stats.INTERVAL_METHOD, "pass_at_k": list(PASS_AT_K),
                  "cancelled_trials": _outcomes.POLICY,
                  "infrastructure_failures": "a trial with at least one is " + _outcomes.POLICY})
     longest = manifest["effective"]["sandbox"].get("max_task_timeout_s")
@@ -551,8 +554,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                            "compared_with": compared,   # plans searched for shared seeds; null without a replication
                            "applied": False,            # true only after every candidate of every trial was verified
                            "verification": pending(),
-                           "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed",
-                           "bootstrap_seed": BOOTSTRAP_SEED}})
+                           "sandbox_seed": "metrics.sandbox_seed; the pipeline uses the candidate's sampling seed"}})
     tracker = ExperimentTracker(store)
     exp = tracker.start(name, config=run_config, hardware=hw, software=software,
                         dataset=suite.name, dataset_version=suite.version, procedure=procedure,
@@ -718,6 +720,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         final_limits.append("Cancelled: %d of %d trials finished, %d were cut short and %d never started. Averages cover the "
                             "finished trials only." % (finished, total, lost, outcomes[_outcomes.NOT_STARTED]))
         final_limits.append(MISSING_NOT_RANDOM)
+    for what, note in _map(_map(summary.get("intervals")).get("cautions")).items():
+        final_limits.append("%s: %s." % (what, note))
     if sim_reasons:
         final_limits.insert(0, SIMULATED_BANNER + " Reasons: " + "; ".join(sim_reasons) + ".")
     exp.is_simulated = bool(sim_reasons)
@@ -894,8 +898,10 @@ def render_markdown(exp: ExperimentRecord, trials) -> str:
     ci = interval("reward_ci95")
     pci = interval("pass_rate_ci95")
     out.extend(_outcome_lines(s))
-    out.append("- Mean reward: %s (95%% CI %s to %s)" % (_f(s.get("mean_reward")), _f(ci[0]), _f(ci[1])))
-    out.append("- Pass rate: %s (95%% CI %s to %s)" % (_f(s.get("pass_rate")), _f(pci[0]), _f(pci[1])))
+    cautions = _map(_map(s.get("intervals")).get("cautions"))
+    for label, key, (low, high) in (("Mean reward", "mean_reward", ci), ("Pass rate", "pass_rate", pci)):
+        note = " **Caution:** %s." % cautions[key] if cautions.get(key) else ""
+        out.append("- %s: %s (95%% CI %s to %s)%s" % (label, _f(s.get(key)), _f(low), _f(high), note))
     for k, v in _map(s.get("pass_at_k")).items():
         out.append("- pass@%s: %s" % (k, _f(v)))
     out.append("- Errors: %s" % _f(s.get("n_errors")))
