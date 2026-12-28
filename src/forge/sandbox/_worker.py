@@ -235,8 +235,8 @@ class Worker:
             return dict(self.network, isolation="failed", escaped=True, reason="traffic reached the tripwire")
         try:
             return dict(self.network, processes_verified=_isolation.verify_browser(self.exe), verified="after_request")
-        except (SandboxUnavailable, OSError) as exc:
-            return dict(self.network, isolation="failed", escaped=False, reason=_trunc(exc, 200))
+        except (SandboxUnavailable, OSError, MemoryError) as exc:
+            return dict(self.network, isolation="failed", escaped=False, reason=_trunc(exc, 200) or type(exc).__name__)
 
     def _close_browser(self) -> None:
         try:
@@ -627,7 +627,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             except ValidationError as exc:
                 resp = {"id": req_id, "error": exc.to_dict()}
             except Exception as exc:  # defensive: report instead of dying silently
-                err = exc if isinstance(exc, SandboxError) else SandboxError("worker failure: %s" % _trunc(exc, 300))
+                err = exc if isinstance(exc, SandboxError) else SandboxError("worker failure: %s: %s" % (type(exc).__name__, _trunc(exc, 300)))
                 err.details["program_started"] = worker.program_started
                 resp = {"id": req_id, "error": err.to_dict()}
             out.send(resp)
