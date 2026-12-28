@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from forge.contracts.errors import JobCancelled, ModelTimeout, ModelUnavailable
+from forge.contracts.errors import CodeExtractionError, JobCancelled, ModelTimeout
 from forge.evaluation import _outcomes, check_results, compare_experiments, load_results, render_markdown, run_suite
 from forge.evaluation.benchmark import summarize_trials
 from forge.optimize import BestOfN, SingleShot
@@ -53,7 +53,7 @@ def test_partial_trial_is_cancelled_not_failed_and_not_averaged(tmp_path):
     exp, st = partial(tmp_path, sink)
     assert [t.metrics["outcome"] for t in st.trials] == ["completed", "cancelled"] and exp.status == "cancelled"
     s = exp.summary
-    assert s["trial_outcomes"] == {"completed": 1, "failed": 0, "timed_out": 0, "cancelled": 1, "not_started": 1}
+    assert s["trial_outcomes"] == {"completed": 1, "failed": 0, "timed_out": 0, "cancelled": 1, "infrastructure_failed": 0, "not_started": 1}
     assert s["mean_reward"] == 1.0 and s["pass_rate"] == 1.0 and s["n_trials"] == s["trials_completed"] == 1 and set(s["per_task"]) == {"t0"}
     assert s["denominators"]["mean_reward"] == s["denominators"]["pass_rate"] == {"tasks": 1, "trials": 1}
     assert s["denominators"]["trial_wall_s"] == {"trials": 1}
@@ -74,7 +74,7 @@ def test_report_shows_counts_denominators_and_the_possible_bias():
     # t0 passed, t1 cut short, t2 never started: 1/3 if both missing ones had failed, 3/3 if both had passed
     assert s["missing_results"]["pass_rate_if_all_missing_failed_or_passed"] == [pytest.approx(1 / 3), 1.0]
     assert s["missing_results"]["tasks_without_result"] == ["t1", "t2"]
-    for part in ("Trials: 1 completed, 0 failed, 0 timed out, 1 cancelled, 1 not started",
+    for part in ("Trials: 1 completed, 0 failed, 0 timed out, 1 cancelled, 0 infrastructure failed, 1 not started",
                  "Averages are over 1 finished trial(s) of 1 task(s)", "Cancellation may not be random", "0.333 if every missing trial had failed",
                  "absent from every average: t1, t2", "| t1 | 0 | 1 |"):
         assert part in text, part
@@ -101,7 +101,7 @@ def test_failures_and_timeouts_still_count(optimizer):
         if task.id == "t1":
             raise ModelTimeout("slow")
         if task.id == "t2":
-            raise ModelUnavailable("down")
+            raise CodeExtractionError("no code in the answer")       # an outage has its own outcome
         return 1.0, True
     exp, st = bench(outcome, optimizer=optimizer() if optimizer else None)
     assert [t.metrics["outcome"] for t in st.trials] == ["completed", "timed_out", "failed"] and exp.status == "completed"

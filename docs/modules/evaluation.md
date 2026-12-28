@@ -116,8 +116,10 @@ named by `config.pipeline.reward`.
     budget as argument and may also define `settings()`, their constructor arguments. Without the method a component
     is recorded as `unknown`, never as a dump of its attributes, which could hold credentials.
   - An inherited `effective_config()` is recorded but marked incomplete, because a subclass may add settings.
-- **Every trial has an outcome** (`_outcomes.py`): `completed`, `failed`, `timed_out` or `cancelled`. Only cancelled trials
-  are left out of averages; they stay in the rows and counts. Definitions, bias warning and limits are in `BENCHMARKS.md`.
+- **Every trial has an outcome** (`_outcomes.py`): `completed`, `failed`, `timed_out`, `cancelled` or
+  `infrastructure_failed`. The last two are left out of averages; they stay in the rows and counts. `infrastructure_error`
+  decides whose fault a failure was, from the error code, the stage and `program_started` in sandbox errors. It reads the
+  generator calls, not the strategy's result, so a strategy cannot hide a lost candidate. Definitions, bias warning and limits are in `BENCHMARKS.md`.
 - **Failures are data.** A generator or optimizer exception becomes a row with reward 0 and
   the error dict. Only `cancel()` or `JobCancelled` stops a run (status `cancelled`).
 - **Simulation is detected, not trusted.** A run is marked `is_simulated` if the caller
@@ -136,6 +138,8 @@ named by `config.pipeline.reward`.
   test against A4's real harness (`build_harness`) is still needed (A7/A4). The double
   implements `colorFraction` as a per-channel (Chebyshev) tolerance after compositing onto
   white. If A4 uses a Euclidean distance or raw RGBA, re-validate the coverage checks.
+- `PromptBandit` still learns a reward of 0 from a candidate lost to an outage, and refinement still gets feedback from it.
+  Such a benchmark gives no inference, but outside a benchmark the bandit keeps the wrong lesson.
 - `efficiency` uses sandbox wall time only. Model latency is recorded in the rows but not
   scored.
 - `ExperimentRecord` has no dedicated field for model config, so it is stored in

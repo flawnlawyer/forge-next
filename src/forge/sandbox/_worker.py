@@ -144,6 +144,7 @@ class Worker:
         self.tripwire: Any = None
         self.station: Any = None                 # window station of the private logon session, open as long as we live
         self.user_data_dir = ""
+        self.program_started = False
         self.network: Dict[str, Any] = {"isolation": "unavailable", "mechanism": _isolation.MECHANISM}
 
     # ------------------------------------------------------------ lifecycle
@@ -263,6 +264,7 @@ class Worker:
         from playwright.sync_api import Error as PWError
         from playwright.sync_api import TimeoutError as PWTimeout
 
+        self.program_started = False            # every error says whether the generated program had begun by then
         t0 = time.monotonic()
         timeout_s = float(req.timeout_s)
         deadline = t0 + timeout_s
@@ -389,6 +391,7 @@ class Worker:
             state["harness_loaded"] = True
             # created before the user code runs, so nothing in the page can influence it
             trusted = _TrustedWorld(ctx, page, build_trusted_world(req))
+            self.program_started = True
             ran = trusted.evaluate_in_page("(%s)(%s)" % (RUN_USER_CODE_JS, json.dumps(req.code)))
             if ran is not True:
                 raise SandboxError("harness runner unavailable")
@@ -502,7 +505,8 @@ class Worker:
             network = self._verify_after(hits_before)
         if network["isolation"] != "enforced":              # nothing measured in an open browser counts
             self._close_browser()                           # the next request starts, and proves, a new one
-            result["error"] = SandboxError("network isolation enforcement failed", details={"network": network}).to_dict()
+            result["error"] = SandboxError("network isolation enforcement failed", details={
+                "network": network, "program_failed": state["crashed"] or result["error"] is not None}).to_dict()
             for c in result["checks"]:
                 c.update(passed=False, error="network isolation enforcement failed")
             shot_b64 = None
@@ -510,6 +514,7 @@ class Worker:
             result["error"] = SandboxError("page crashed (likely out of memory)").to_dict()
         if result["error"] is not None:
             result["ok"] = False
+            result["error"]["details"]["program_started"] = self.program_started
         result["dom_stats"].update({"console_dropped": state["console_dropped"], "dialogs": state["dialogs"],
                                     "popups": state["popups"], "crashed": state["crashed"],
                                     "chromium_sandbox": self.chromium_sandbox})
@@ -598,10 +603,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 resp = worker.execute(req_id, req)
             except ValidationError as exc:
                 resp = {"id": req_id, "error": exc.to_dict()}
-            except SandboxError as exc:
-                resp = {"id": req_id, "error": exc.to_dict()}
             except Exception as exc:  # defensive: report instead of dying silently
-                resp = {"id": req_id, "error": SandboxError("worker failure: %s" % _trunc(exc, 300)).to_dict()}
+                err = exc if isinstance(exc, SandboxError) else SandboxError("worker failure: %s" % _trunc(exc, 300))
+                err.details["program_started"] = worker.program_started
+                resp = {"id": req_id, "error": err.to_dict()}
             out.send(resp)
             if args.once:
                 break

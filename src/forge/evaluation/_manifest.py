@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
+from forge.contracts.errors import ForgeError
 from forge.contracts.types import GenerativeTask, ModelInfo
 from forge.models._delivery import Delivery, observe_deliveries
 
@@ -308,7 +309,7 @@ class RequestRecorder:
     """Generator that notes what the strategy asked for before each call, so a crash cannot erase it.
 
     ``calls`` runs parallel to ``requests``: what the provider reported to have sent, and the candidate that came
-    back. ``unplanned`` holds reports made outside any of these calls. ``note(event, **data)`` hears all of it live."""
+    back or the error raised instead. ``unplanned`` holds reports made outside any of these calls. ``note(event, **data)`` hears all of it live."""
 
     def __init__(self, inner: Any, note: Callable[..., None] = lambda event, **data: None) -> None:
         self._inner, self._note = inner, note
@@ -332,7 +333,7 @@ class RequestRecorder:
                                  "prompt_variant": kw.get("prompt_variant"), "feedback_chars": len(kw.get("feedback") or ""),
                                  "outcome": "not finished", "reward": None,
                                  "effective": unknown("the generator did not report what it sent")}
-        call: Dict[str, Any] = {"delivered": [], "candidate": None}
+        call: Dict[str, Any] = {"delivered": [], "candidate": None, "error": None}
         index = len(self.requests)
         self.requests.append(entry)
         self.calls.append(call)
@@ -342,6 +343,7 @@ class RequestRecorder:
                 cand = self._inner.generate_candidate(task, *args, **kw)
         except BaseException as exc:
             entry["outcome"] = "raised " + type(exc).__name__
+            call["error"] = exc.to_dict() if isinstance(exc, ForgeError) else {"code": type(exc).__name__, "message": str(exc)}
             raise
         call["candidate"] = cand
         entry["outcome"] = "returned"

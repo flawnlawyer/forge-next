@@ -146,9 +146,15 @@ def _check_outcomes(config: Mapping[str, Any], summary: Mapping[str, Any], rows:
             wrong.append("%s has outcome %r" % (where, m.get("outcome")))
         elif (m["outcome"] == _outcomes.CANCELLED) != (_map(m.get("seed_audit")).get("cut_short") is True):
             wrong.append("%s has outcome %r, its seed audit says otherwise" % (where, m["outcome"]))
+        elif m["outcome"] != _outcomes.CANCELLED and (m["outcome"] == _outcomes.INFRASTRUCTURE_FAILED) != bool(m.get("infrastructure_failures")):
+            wrong.append("%s has outcome %r, its infrastructure failures say otherwise" % (where, m["outcome"]))
+        elif "infrastructure_failures" in scoring and not isinstance(m.get("infrastructure_failures"), list):
+            wrong.append("%s does not say whether an infrastructure failure hit it" % where)
     counts = summary.get("trial_outcomes")
     if counts is not None and not wrong and type(planned) is int:
         found = _outcomes.count(rows, planned, bool(summary.get("interrupted_trial")))
+        if "infrastructure_failures" not in scoring and not found[_outcomes.INFRASTRUCTURE_FAILED]:
+            found.pop(_outcomes.INFRASTRUCTURE_FAILED)                       # recorded before this outcome existed
         if counts != found:
             wrong.append("the outcome counts are %s, the rows give %s" % (counts, dict(found)))
     return [_reason("outcomes_contradict", INVALID, "trial outcomes contradict each other: " + _some(wrong))] if wrong else []
@@ -435,6 +441,12 @@ def compare_experiments(a: ExperimentRecord, b: ExperimentRecord, trials_a, tria
                and (not isinstance(r.get("metrics"), Mapping) or _outcomes.counts_in_averages(r))] for rows in (ra, rb)]
     pair, conflicts = _pair_reasons(a, b, *[[r for r in rows if type(r.get("repetition")) is int] for rows in usable], varying)
     reasons += pair
+    for side, rows in (("a", ra), ("b", rb)):
+        hit = Counter(filter(None, map(_outcomes.outage_in, rows)))
+        if hit:
+            reasons.append(_reason("infrastructure_failures", UNPAIRED, "experiment %s has %d trial(s) hit by an infrastructure failure "
+                                   "(%s), which says nothing about the strategy and may not be random" % (side.upper(), sum(hit.values()),
+                                   _some(sorted(hit))), side, codes=dict(hit)))
     if a.id == b.id and canonical(plain(ra)) != canonical(plain(rb)) and sound:
         reasons.append(_reason("identity_conflict", INVALID, "two different sets of results have the same experiment id"))
         sound = False

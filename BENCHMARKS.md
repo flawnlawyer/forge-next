@@ -132,7 +132,7 @@ gate component (default `executed`) is 0.
   - *What stays the same:* the tasks, model, machine and prompts, and a bandit's own arm-choice seed. More
     replications narrow the uncertainty from sampling, not the uncertainty from having few tasks, so tasks remain
     the unit of analysis.
-- **Cancelled trials** (runs recorded after 2026-12-27). Each row has an `outcome`:
+- **Cancelled trials** (runs recorded after 2026-12-27) and **infrastructure failures** (after 0.1.0rc2). Each row has an `outcome`:
 
   | Outcome | Meaning | In the averages? |
   |---|---|---|
@@ -140,8 +140,9 @@ gate component (default `executed`) is 0.
   | `failed` | no candidate, a recorded error, or a program that did not run cleanly | yes |
   | `timed_out` | the scored candidate or the whole trial ended at a time limit | yes |
   | `cancelled` | stopped from outside before the strategy was done; the result is partial | **no** |
+  | `infrastructure_failed` | at least one candidate was lost to the browser, model server, admission control, storage or scoring code | **no** |
 
-  - `summary.trial_outcomes` counts these four and `not_started`; together they are all planned trials.
+  - `summary.trial_outcomes` counts these five and `not_started`; together they are all planned trials.
     `summary.denominators` gives the tasks and trials behind each average.
   - Nothing is discarded. A cancelled trial keeps its row, partial reward, candidates and seeds, or, if nothing came
     back, `summary.interrupted_trial`. `summary.missing_results` lists all of them, and the run has status `cancelled`.
@@ -151,7 +152,19 @@ gate component (default `executed`) is 0.
   - A run with cancelled trials is never `paired` in a comparison. An outcome that does not fit the row's seed audit or the
     counts makes the record `invalid`.
   - When a time limit on the whole benchmark job stops it, FORGE sees a cancellation, so the trial in progress is `cancelled`.
-  - Older results have no `outcome` and are not recalculated.
+  - **Infrastructure failures** say nothing about the strategy. The row keeps its reward and lists them in
+    `infrastructure_failures` (candidate, stage, code, message); the summary, limitations and report name them. The run
+    stays `completed`, but a comparison with such a run is never `paired`: no interval, p-value or effect size.
+    - One lost candidate is enough, even if another one passed. Keeping only trials that passed in spite of an outage
+      would select by result.
+    - Only what the generated program *cannot* have caused counts: an unavailable sandbox, a worker that failed or timed
+      out before the program began, isolation that could not be confirmed after a clean run, an unreachable or failing
+      model server, refused admission, storage errors, and errors of the evaluator or of reading its screenshot.
+    - A wrong, crashing or endless program, and a worker that dies or reaches its memory or time limit while a program
+      runs, is a result as before. If somebody else kills the worker at that moment, FORGE cannot tell and counts `failed`.
+      The same holds for a model that is too slow and for unexpected exceptions raised by a strategy or custom generator.
+  - Older results have no `outcome` and are not recalculated. In a comparison, an outage that an older row shows by its
+    error code is named too, and prevents inference.
 - **Confidence intervals:** 95% percentile bootstrap over tasks (2000 resamples, seed 0).
   These intervals are reproducible.
 - **pass@k:** the unbiased estimator of Chen et al. (2021), `1 - C(n-c, k)/C(n, k)`, computed

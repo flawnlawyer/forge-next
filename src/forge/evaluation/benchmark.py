@@ -52,6 +52,8 @@ PASS_AT_K = (1, 3, 5, 10)
 # ----------------------------------------------------------------- helpers
 MISSING_NOT_RANDOM = ("Cancellation may not be random: slow or difficult tasks are more likely to be cut short, and leaving them "
                       "out can make performance look better than it is.")
+OUTAGE_NOT_A_RESULT = ("An infrastructure failure (browser, model server, admission, storage or scoring code) says nothing about the "
+                       "strategy. It may not be random either, so leaving the trial out can also change the averages.")
 
 
 def _emit(sink: Optional[EventSink], kind: str, data: Mapping[str, Any]) -> None:
@@ -142,7 +144,7 @@ def summarize_trials(rows: Sequence[Mapping[str, Any]], tasks: Optional[Sequence
     Unit of analysis is the task: rewards are averaged over repetitions per task, then
     across tasks; bootstrap CIs resample tasks.
 
-    Rows with ``outcome`` "cancelled" are left out of every number here; ``denominators`` says what each average
+    Rows with ``outcome`` "cancelled" or "infrastructure_failed" are left out of every number here; ``denominators`` says what each average
     is over. Rows without an ``outcome`` (older results) all count, as before.
     """
     all_rows, rows = rows, _outcomes.scored(rows)
@@ -407,8 +409,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     with one, ``optimizer.optimize(task, generator, budget=budget, ...)`` and the run's best
     candidate is scored. Generator/optimizer failures become failed rows (reward 0), never
     an aborted benchmark. ``cancel()`` is checked before each trial; a cancelled experiment
-    has status "cancelled". A trial that was cut short is marked ``cancelled`` and left out of every average;
-    failed and timed-out trials count. ``summary["trial_outcomes"]`` accounts for every planned trial.
+    has status "cancelled". A trial that was cut short is marked ``cancelled``, one hit by an outage of the browser, model
+    server or machine ``infrastructure_failed``; both are left out of every average. Failed and timed-out trials count. ``summary["trial_outcomes"]`` accounts for every planned trial.
 
     The benchmark never runs ``optimizer`` itself. It works on a new one from ``optimizer.fresh()`` or
     ``optimizer_factory()``, so runs that overlap in time cannot change each other's seeds or learning
@@ -459,7 +461,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         "repetition), so tasks do not share seeds and every strategy gets the same ones. Each "
         "candidate's JavaScript runs in the configured sandbox; the generator's evaluator scores "
         "components executed/checks/visual/safety/efficiency in [0,1] and its reward function combines them. Failures are kept as "
-        "rows with reward 0. Aggregation: mean over repetitions per task, then across tasks; "
+        "rows with reward 0; trials hit by an infrastructure failure are kept but not averaged. Aggregation: mean over repetitions per task, then across tasks; "
         "95%% CIs are percentile bootstrap over tasks (%d resamples, seed %d); pass@k uses the "
         "unbiased estimator of Chen et al. (2021) over repetitions."
         % (repetitions, suite.name, suite.version, suite.sha256 or "unknown", len(suite.tasks),
@@ -510,7 +512,8 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
         scoring={"scored_candidate": "highest reward, earliest on ties", "failed_trial_reward": 0,
                  "aggregation": "mean over repetitions per task, then over tasks", "intervals": "percentile bootstrap over tasks",
                  "bootstrap_resamples": BOOTSTRAP_RESAMPLES, "pass_at_k": list(PASS_AT_K),
-                 "cancelled_trials": _outcomes.POLICY})
+                 "cancelled_trials": _outcomes.POLICY,
+                 "infrastructure_failures": "a trial with at least one is " + _outcomes.POLICY})
     longest = manifest["effective"]["sandbox"].get("max_task_timeout_s")
     if isinstance(longest, (int, float)):
         too_long = [t["id"] for t in manifest["effective"]["tasks"]
@@ -650,6 +653,7 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
                     cand_seeds = [c["recorded"] for c in audit["candidates"]]
                 metrics = _trial_metrics(task, cand, wall, n_cands, seed, error, cand_seeds,
                                          index=done, requests=calls.requests, seed_audit=audit, replication=replication)
+                metrics["infrastructure_failures"] = _outcomes.infrastructure_failures(task, calls, error)
                 metrics["outcome"] = _outcomes.outcome_of(metrics, has_candidate=cand is not None, cut_short=audit["cut_short"])
                 if arms is not None:
                     metrics["arm_stats_after"] = plain(arms)
@@ -692,17 +696,24 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     outcomes = _outcomes.count(rows, total, bool(current))
     summary["trial_outcomes"] = outcomes
     lost = outcomes[_outcomes.CANCELLED]
-    summary["trials_completed"] = finished = done - (lost - bool(current))      # ran to an end, good or bad
+    outages = _outcomes.lost_trials(rows)
+    summary["trials_completed"] = finished = done - (lost - bool(current)) - len(outages)      # with a result, good or bad
     if finished < total:
         if lost:
             status = "cancelled"          # also when only the strategy was told to stop
         ids = [t.id for t in suite.tasks]
         have = {r["task_id"] for r in _outcomes.scored(rows)}
         summary["missing_results"] = {
-            "cancelled": _outcomes.cancelled_trials(rows, current), "tasks_without_result": [t for t in ids if t not in have],
+            "cancelled": _outcomes.cancelled_trials(rows, current), "infrastructure_failed": outages,
+            "tasks_without_result": [t for t in ids if t not in have],
             "pass_rate_if_all_missing_failed_or_passed": _outcomes.pass_rate_bounds(rows, ids, repetitions)}
     summary["is_simulated"] = bool(sim_reasons)
     final_limits: List[str] = verify_seeds()
+    if outages:
+        text = "Infrastructure failures: %d of %d trials were hit (%s) and are in no average. %s" % (
+            len(outages), total, ", ".join(sorted({f["code"] for o in outages for f in o["failures"]})), OUTAGE_NOT_A_RESULT)
+        final_limits.append(text)
+        log.warning("%s: %s", exp.id, text)
     if status == "cancelled":
         final_limits.append("Cancelled: %d of %d trials finished, %d were cut short and %d never started. Averages cover the "
                             "finished trials only." % (finished, total, lost, outcomes[_outcomes.NOT_STARTED]))
@@ -796,7 +807,8 @@ def _outcome_lines(s: Mapping[str, Any]) -> List[str]:
         return []
     over = _map(_map(s.get("denominators")).get("mean_reward"))
     return ["- Trials: " + ", ".join("%s %s" % (_f(n.get(k)), k.replace("_", " ")) for k in _outcomes.OUTCOMES + (_outcomes.NOT_STARTED,)),
-            "- Averages are over %s finished trial(s) of %s task(s). Failed and timed-out trials count; cancelled ones do not."
+            "- Averages are over %s finished trial(s) of %s task(s). Failed and timed-out trials count; cancelled ones and "
+            "those hit by an infrastructure failure do not."
             % (_f(over.get("trials", 0)), _f(over.get("tasks", 0)))]
 
 
@@ -804,7 +816,12 @@ def _missing_lines(s: Mapping[str, Any]) -> List[str]:
     missing = _map(s.get("missing_results"))
     if not missing:
         return []
-    out = ["## Trials without a full result", "", "> **%s**" % MISSING_NOT_RANDOM, ""]
+    out = ["## Trials without a full result", ""]
+    hit = [_map(o) for o in missing["infrastructure_failed"]] if isinstance(missing.get("infrastructure_failed"), list) else []
+    if not hit or missing.get("cancelled") or _map(s.get("trial_outcomes")).get(_outcomes.NOT_STARTED):
+        out += ["> **%s**" % MISSING_NOT_RANDOM, ""]
+    if hit:
+        out += ["> **%s**" % OUTAGE_NOT_A_RESULT, ""]
     limits = missing.get("pass_rate_if_all_missing_failed_or_passed")
     if isinstance(limits, list) and len(limits) == 2:
         out += ["Over all planned trials, the pass rate would be %s if every missing trial had failed and %s if every one had "
@@ -817,6 +834,14 @@ def _missing_lines(s: Mapping[str, Any]) -> List[str]:
         out += ["| Cancelled trial | Repetition | Candidates | Seconds | Partial reward (not counted) |", "|---|---|---|---|---|"]
         out += ["| %s | %s | %s | %s | %s |" % (c.get("task_id"), c.get("repetition"), c.get("candidates"), _f(c.get("wall_s")),
                                                  _f(c.get("partial_reward"))) for c in cut] + [""]
+    if hit:
+        out += ["| Trial hit by an infrastructure failure | Repetition | Candidates | Failures |", "|---|---|---|---|"]
+        for o in hit:
+            found = [_map(f) for f in o["failures"]] if isinstance(o.get("failures"), list) else []
+            why = "; ".join("%s: %s" % (f.get("code"), str(f.get("message"))[:100]) for f in found[:3])
+            out.append("| %s | %s | %s | %d (%s) |" % (o.get("task_id"), o.get("repetition"), o.get("candidates"), len(found),
+                                                      why.replace("|", "\\|").replace("\n", " ")))
+        out.append("")
     return out
 
 

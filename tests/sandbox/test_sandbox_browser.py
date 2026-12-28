@@ -9,6 +9,7 @@ import time
 import pytest
 
 from forge.contracts.types import ProcessLimits, SandboxRequest
+from forge.evaluation import _outcomes
 from forge.sandbox._png import decode_png
 
 pytestmark = pytest.mark.browser
@@ -206,6 +207,14 @@ def test_memory_bomb_contained(browser_sandbox):
     assert time.monotonic() - t0 < 8.0 + 3.0
     after = run(browser_sandbox, DRAW)
     assert after.ok, after
+
+
+@pytest.mark.parametrize("code", ["while (true) {}", "setTimeout(() => { for (;;) {} }, 10);",
+                                  "let a = [1]; while (true) { a = a.concat(a); }", "location.href = 'about:blank';"])
+def test_what_a_program_does_is_never_reported_as_happening_before_it(browser_sandbox, code):
+    r = run(browser_sandbox, code, timeout_s=3.0, settle_ms=200, checks=["1"])
+    assert not r.ok
+    assert _outcomes.infrastructure_error(None, None, r.error) is None, r.error
 
 
 def test_forge_api_tamper_resistant(browser_sandbox):
