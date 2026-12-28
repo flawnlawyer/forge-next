@@ -2,7 +2,8 @@
 
 Written after a test on ARM64 reported "it has rights over the container" for a process whose container it could not name. The state is read from
 outside all the time while the browser is killed again and again. The container's user namespace is found in two independent ways: from the
-container's first process, and as the one directly below the host's among the owners of the process's network. A process has rights over the container
+container's first process, and as the one directly below the host's among the owners of the process's network. The second one decides, because while a
+browser ends or starts there can be several processes, or none, whose parent is not in the container. A process has rights over the container
 only if it holds capabilities in THAT namespace; capabilities in a namespace made inside it do not reach out of it."""
 import collections, json, os, pathlib, platform, signal, sys, tempfile, threading, time
 ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -15,7 +16,7 @@ from forge.sandbox import PlaywrightSandbox, _netns
 
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 15
 host, stop, kinds = _netns._ns(os.getpid(), "user"), threading.Event(), collections.Counter()
-count, examples, seen = collections.Counter(), {}, set()
+count, examples, seen, unnamed = collections.Counter(), {}, set(), []
 
 
 def watch(sb):
@@ -31,9 +32,12 @@ def watch(sb):
             elif first:
                 count["the two ways agree"] += 1
             if i["capabilities"]:
-                where = "CONTAINER" if i["user"] == below_host or i["user"] in users else "HOST" if i["user"] == host else "a namespace inside the container"
+                where = ("HOST" if i["user"] == host else "UNKNOWN" if below_host is None else "CONTAINER" if i["user"] == below_host
+                         else "a namespace inside the container")
                 key = "%s, capabilities %#x over %s, first processes found: %d" % (i["type"], i["capabilities"], where, len(first))
                 kinds[key] += 1
+                if len(first) != 1 or below_host not in users:      # what the test met: it cannot name the container by its first process
+                    unnamed.append(dict(i, first_processes=len(first), old_test_would_object=len(first) != 1))
                 examples.setdefault(key, i)
             seen.add((pid, i["user"]))
         time.sleep(0.002)
@@ -57,6 +61,7 @@ with tempfile.TemporaryDirectory() as d, PlaywrightSandbox(SandboxConfig(), arti
     finally:
         alive = t.is_alive(); stop.set(); t.join()
 res = {"system": platform.platform(), "rounds": rounds, "watched_to_the_end": alive, "processes_seen": len(seen), "snapshots": dict(count),
-       "capability_holders": dict(kinds), "examples": examples}
+       "capability_holders": dict(kinds), "examples": examples,
+       "holders_whose_container_has_no_single_first_process": unnamed}
 print(json.dumps(res, indent=1))
 pathlib.Path(sys.argv[1]).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")

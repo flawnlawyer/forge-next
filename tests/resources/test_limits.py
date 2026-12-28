@@ -147,6 +147,16 @@ def test_linux_memory_cap_does_not_depend_on_polling(size_mib):
     assert "reserved" in r.stdout, r.stderr[-300:]          # reserving address space, as Chromium does, stays possible
 
 
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="POSIX supervisor")
+def test_linux_tree_cap_is_enforced_below_the_per_process_cap():
+    code = "import time; b=bytearray(b'x')*(200*1024*1024); time.sleep(20)"
+    r = default_limiter().run([PY, "-c", code], ProcessLimits(memory_bytes=1024 * MiB, job_memory_bytes=100 * MiB, wall_timeout_s=10))
+    assert r.killed_by == "memory" and r.limits_applied["job_memory_bytes"] == 100 * MiB
+    r = default_limiter().run([PY, "-c", "print('ok')"], ProcessLimits(memory_bytes=100 * MiB, job_memory_bytes=1024 * MiB, wall_timeout_s=10))
+    assert r.exit_code == 0 and r.limits_applied["job_memory_bytes"] == 100 * MiB       # never above memory_bytes
+
+
 # ------------------------------------------------------- Windows (real)
 @windows_only
 def test_memory_cap_stops_256mb_child_at_128mb(ram_floor):

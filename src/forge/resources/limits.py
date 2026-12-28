@@ -76,6 +76,13 @@ def _validate(argv: Sequence[str], limits: ProcessLimits) -> List[str]:
     return out
 
 
+def _polled_memory_cap(limits: ProcessLimits) -> Optional[int]:
+    """Cap on the summed memory of the tree on POSIX: the smaller of ``memory_bytes`` and ``job_memory_bytes``."""
+    if limits.memory_bytes is None or limits.job_memory_bytes is None:
+        return limits.memory_bytes
+    return min(limits.memory_bytes, limits.job_memory_bytes)
+
+
 def _posix_supported() -> bool:
     if _winapi.IS_WINDOWS:
         return False
@@ -155,7 +162,7 @@ class LimitedProcess:
 
     # ------------------------------------------------------------- supervisor
     def _supervise(self) -> None:
-        lim = self.limits
+        lim, polled_cap = self.limits, _polled_memory_cap(self.limits)
         try:
             while True:
                 if self.popen.poll() is not None:
@@ -165,8 +172,8 @@ class LimitedProcess:
                 elapsed = time.monotonic() - self._started
                 if lim.cpu_time_s is not None and self._cpu_s is not None and self._cpu_s >= lim.cpu_time_s:
                     self.kill("cpu_time")
-                elif self._backend.polls_memory and lim.memory_bytes is not None and \
-                        self._backend.last_rss is not None and self._backend.last_rss > lim.memory_bytes:
+                elif self._backend.polls_memory and polled_cap is not None and \
+                        self._backend.last_rss is not None and self._backend.last_rss > polled_cap:
                     self.kill("memory")
                 elif elapsed >= lim.wall_timeout_s:
                     self.kill("wall_timeout")
@@ -496,6 +503,8 @@ class _PosixBackend(_Backend):
             if not self.polls_memory and not self.rlimit_as:
                 raise LimitsUnavailable("memory limit requested but neither /proc nor rlimit_as is available")
             a["memory_bytes"] = int(limits.memory_bytes)
+            if limits.job_memory_bytes is not None and self.polls_memory:
+                a["job_memory_bytes"] = int(_polled_memory_cap(limits))
             a["memory_mode"] = ("RLIMIT_AS+" if self.rlimit_as else "") + \
                 ("RLIMIT_DATA(per-process)+" if self.kernel_cap else "") + \
                 ("supervisor-rss-poll-100ms" if self.polls_memory else "")
@@ -573,7 +582,7 @@ class _PosixBackend(_Backend):
             if rc == -_SIGKILL and cpu_s is not None and cpu_s >= limits.cpu_time_s * 0.99:
                 return "cpu_time"
         if limits.memory_bytes is not None and rc != 0 and (self.rlimit_as or self.kernel_cap) and peak is not None \
-                and peak >= 0.9 * limits.memory_bytes:
+                and peak >= 0.9 * _polled_memory_cap(limits):
             return "memory"
         return None
 

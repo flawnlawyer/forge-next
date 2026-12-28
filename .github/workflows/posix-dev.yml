@@ -45,10 +45,16 @@ jobs:
         run: |
           python -I src/forge/sandbox/_netns.py --check || { echo "falling back to the sysctl"; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; }
           python -I src/forge/sandbox/_netns.py --check
+      - run: python evidence/posix/scripts/capability_holders.py capabilities.json 60
+        if: always()
       - run: python evidence/posix/scripts/memory_reservation.py memory.json
+        if: always()
+      - run: python -m pytest tests/security/test_sec_linux_namespaces.py tests/security/test_sec_network_isolation.py -q
+        if: always()
+      - run: python -m pytest tests/sandbox tests/integration tests/resources tests/security/test_sec_sandbox_corpus.py -q -m "not live" --durations=5
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-${{ matrix.os }}
-          path: memory.json
+          name: state-${{ matrix.os }}
+          path: "*.json"
