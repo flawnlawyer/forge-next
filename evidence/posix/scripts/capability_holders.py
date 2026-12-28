@@ -23,13 +23,13 @@ def watch(sb):
     while not stop.is_set():
         first, others = contained(sb.worker_job_pids())
         count["first processes found: %d" % len(first)] += 1
-        for pid, i in others.items():
+        for pid, i in {**first, **others}.items():
             below_host = i["net_owners"][-2] if i["net_owners"][-1] == host and len(i["net_owners"]) > 1 else None
             users = {f["user"] for f in first.values()}
-            if first and below_host not in users:
+            if first and pid not in first and below_host not in users:
                 count["the two ways DISAGREE"] += 1
                 examples.setdefault("disagree", {"process": i, "first": sorted(users)})
-            elif first:
+            elif first and pid not in first:
                 count["the two ways agree"] += 1
             if i["capabilities"]:
                 where = ("HOST" if i["user"] == host else "UNKNOWN" if below_host is None else "CONTAINER" if i["user"] == below_host
