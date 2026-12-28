@@ -14,6 +14,7 @@ pytest.importorskip("forge.sandbox")
 pytest.importorskip("playwright.sync_api")
 
 from forge.contracts import types as T  # noqa: E402
+from forge.sandbox import _isolation  # noqa: E402
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -28,6 +29,9 @@ def _task():
 
 @pytest.fixture(scope="module")
 def browser_forge(tmp_path_factory):
+    # Only the platform decides: where the sandbox is supported, one that does not start must fail these tests.
+    if not _isolation.platform_supported():
+        pytest.skip("the sandbox has no network isolation on this platform and refuses to run")
     models = require("forge.models", "ScriptedProvider")
     tmp = tmp_path_factory.mktemp("browser")
     cfg = make_config(tmp, sandbox="playwright")
