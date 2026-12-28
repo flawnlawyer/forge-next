@@ -10,6 +10,7 @@ from forge.contracts import types as t
 from forge.contracts.config import ForgeConfig
 from forge.contracts.protocols import Store
 from forge.storage import SCHEMA_VERSION, SQLiteStore, open_store
+from forge.storage import _schema
 
 
 @pytest.fixture(params=["memory", "file"])
@@ -222,3 +223,88 @@ def test_e2_update_job_atomic_across_connections(tmp_path):
     assert not errors
     a.close()
     b.close()
+
+
+def _old_database(path, version):
+    """A database exactly as an older FORGE created it."""
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY, description TEXT, applied_at REAL NOT NULL)")
+    for v, desc, statements in _schema.MIGRATIONS:
+        if v <= version:
+            for sql in statements:
+                con.execute(sql)
+            con.execute("INSERT INTO schema_version VALUES (?,?,0)", (v, desc))
+    con.commit()
+    return con
+
+
+def _insert_v1_experiment(con, exp):
+    con.execute("INSERT INTO experiments(id, name, kind, status, created_at, data) VALUES (?,?,?,?,?,?)",
+                (exp.id, exp.name, exp.kind, exp.status, exp.created_at, json.dumps(exp.to_dict())))
+    con.commit()
+
+
+def test_version_1_database_opens_and_keeps_its_experiments(tmp_path):
+    p = str(tmp_path / "v1.db")
+    con = _old_database(p, 1)
+    old = t.ExperimentRecord(id="exp-old", name="n", status="completed", summary={"mean_reward": 0.5}, created_at=1.0)
+    _insert_v1_experiment(con, old)
+    con.close()
+    with SQLiteStore(p) as s:
+        assert s.schema_version() == SCHEMA_VERSION
+        assert s.get_experiment("exp-old") == old
+        s.put_experiment(t.ExperimentRecord(id="exp-new", name="n", config={"execution": {"job_id": "j1"}}, created_at=2.0))
+        assert [x.id for x in s.list_experiments()] == ["exp-new", "exp-old"]
+        assert [x.id for x in s.list_experiments(status="running")] == ["exp-new"]
+        assert [x.id for x in s.list_experiments(job_id="j1")] == ["exp-new"]
+        assert s.list_experiments(job_id="j1", status="completed") == []
+
+
+def test_two_openers_migrate_an_old_database_once(tmp_path):
+    for n in range(5):
+        p = str(tmp_path / ("v1-%d.db" % n))
+        _old_database(p, 1).close()
+        errors, gate = [], threading.Barrier(4)
+
+        def open_it():
+            try:
+                gate.wait(10)
+                SQLiteStore(p).close()
+            except Exception as exc:
+                errors.append(exc)
+        ts = [threading.Thread(target=open_it) for _ in range(4)]
+        for th in ts:
+            th.start()
+        for th in ts:
+            th.join(30)
+        assert not errors
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_artifacts_of_an_older_database_keep_their_last_known_use(tmp_path, version):
+    p = str(tmp_path / "old.db")
+    ref = t.ArtifactRef(id="a" * 64, kind="screenshot", mime="image/png", size=3, created_at=5.0, meta={"seed": 7})
+    con = _old_database(p, version)
+    con.execute("INSERT INTO artifacts(id, kind, mime, size, created_at, data) VALUES (?,?,?,?,?,?)",
+                (ref.id, ref.kind, ref.mime, ref.size, ref.created_at, json.dumps(ref.to_dict())))
+    con.commit()
+    con.close()
+    with SQLiteStore(p) as s:
+        assert s.get_artifact(ref.id) == ref
+        # earlier uses were overwritten by the older version, and it is not known when this one happened
+        assert s.list_artifact_uses(ref.id) == [{"used_at": None, "kind": "screenshot", "mime": "image/png", "meta": {"seed": 7}}]
+        ref.meta = {"seed": 8}
+        s.put_artifact(ref)
+        assert [u["meta"]["seed"] for u in s.list_artifact_uses(ref.id)] == [7, 8]
+        assert s.list_artifact_uses("b" * 64) == []
+
+
+def test_artifact_and_its_use_are_stored_together(store):
+    ref = t.ArtifactRef(id="a" * 64, kind="k", meta={"seed": 1})
+    store.put_artifact(ref)
+    store._conn.execute("DROP TABLE artifact_uses")
+    ref.meta = {"seed": 2}
+    with pytest.raises(e.StorageError):
+        store.put_artifact(ref)
+    assert store.get_artifact(ref.id).meta == {"seed": 1}

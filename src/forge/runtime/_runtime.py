@@ -3,7 +3,8 @@ timeouts, retries, checkpoints and crash recovery.
 
 State lives in the ``Store``; the in-memory structures below only index jobs that this
 process is responsible for (queued, pending on dependencies, running). Every state change
-is written to the store first and then emitted as a ``job.state`` event.
+is written to the store first and then emitted as a ``job.state`` event. A job stays in
+``_running`` until the store has accepted how it ended (see ``_save``).
 """
 from __future__ import annotations
 
@@ -12,21 +13,25 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set
 
 from ..contracts.config import RuntimeConfig
 from ..contracts.errors import (DependencyFailed, ForgeError, JobCancelled, JobTimeout, NotFound,
-                                RuntimeFailure, ValidationError)
+                                RuntimeFailure, StorageError, ValidationError)
 from ..contracts.protocols import AdmissionController, EventSink, JobHandler, Store
 from ..contracts.registry import REGISTRY, Registry
 from ..contracts.types import Event, JobRecord, JobSpec, JobState, new_id, now
 from ._lock import RuntimeLock, RuntimeLocked, lock_path_for  # noqa: F401  (RuntimeLocked re-exported)
+from ._unsaved import FINISH, FOLDER, INTERRUPT, RETRY, Outcome, OutcomeFiles
 
 log = logging.getLogger("forge.runtime")
 
 _FAILED_DEP_STATES = (JobState.FAILED, JobState.CANCELLED)
 _MAX_BACKOFF_S = 5.0
 _INTERRUPT_GRACE = 2   # extra attempts granted to jobs interrupted by a crash
+_SAVE_BACKOFF_S = (0.05, 5.0)   # first and longest pause between attempts to store how a job ended
+_SAVE_PATIENCE_S = 30.0         # after this long, wait() reports the problem instead of blocking
 
 
 class JobContextImpl:
@@ -125,6 +130,10 @@ class Runtime:
         self._store = store
         path = lock_path if lock_path is not None else (lock_path_for(store) if use_lock else None)
         self._lock_file = RuntimeLock(path) if path else None
+        folder = Path(self._lock_file.path).parent / FOLDER if self._lock_file is not None else None
+        self._files = OutcomeFiles(folder)
+        self._unsaved: Dict[str, Outcome] = {}   # finished jobs whose last write has failed so far
+        self._give_up = threading.Event()        # set when stop() runs out of time
         self._admission = admission
         self._config = config or RuntimeConfig()
         self._sink = sink
@@ -141,6 +150,7 @@ class Runtime:
         self._started = False
         self._stopping = False
         self._recovered = False
+        self._recovery_hooks: List[Callable[[], Any]] = []
         self._last_scan = 0.0
 
     # =========================================================== public API
@@ -153,6 +163,10 @@ class Runtime:
             raise ValidationError("register_handler needs a kind and a callable")
         with self._cond:
             self._handlers[kind] = handler
+
+    def add_recovery_hook(self, hook: Callable[[], Any]) -> None:
+        """Call ``hook()`` in ``recover()``, with the runtime lock held and before any job is queued again."""
+        self._recovery_hooks.append(hook)
 
     def handler_kinds(self) -> List[str]:
         with self._cond:
@@ -174,6 +188,7 @@ class Runtime:
             if self._started:
                 return
             self._stopping = False
+            self._give_up.clear()
         self._acquire_lock()
         try:
             if self._config.recover_on_start and not self._recovered:
@@ -194,7 +209,8 @@ class Runtime:
     def stop(self, *, wait: bool = True, timeout: float = 30.0) -> None:
         """Stop dispatching. Running jobs finish (``wait``) or are asked to cancel after
         ``timeout``; still-unfinished jobs stay RUNNING in the store and are recovered as
-        INTERRUPTED next start. Queued jobs stay QUEUED in the store."""
+        INTERRUPTED next start. Queued jobs stay QUEUED in the store. Finished jobs that the store
+        refuses to save are retried until ``timeout``; after that the next start saves them."""
         with self._cond:
             if not self._started:
                 if self._lock_file is not None:
@@ -207,6 +223,7 @@ class Runtime:
         for th in threads:
             th.join(max(0.0, deadline - time.monotonic()))
         alive = [th for th in threads if th.is_alive()]
+        self._give_up.set()
         if alive:
             with self._cond:
                 for r in self._running.values():
@@ -302,13 +319,23 @@ class Runtime:
             return rec
 
     def wait(self, job_id: str, timeout: Optional[float] = None) -> JobRecord:
-        """Block until the job is terminal; on timeout return the current (non-terminal) record."""
+        """Block until the job is terminal; on timeout return the current (non-terminal) record.
+
+        Raises ``StorageError`` if the job has finished here but the store has refused the result for
+        ``_SAVE_PATIENCE_S`` seconds, or until this runtime was stopped."""
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._cond:
             while True:
                 rec = self._store.get_job(job_id)
                 if rec.state.terminal:
                     return rec
+                o = self._unsaved.get(job_id)
+                if o is not None and (o.given_up or time.monotonic() - o.since > _SAVE_PATIENCE_S):
+                    raise StorageError(
+                        "job %s has ended (%s), but this could not be stored: %s. %s" % (
+                            job_id, o.label, o.problem, "The next start of the runtime will try again."
+                            if o.given_up else "The runtime keeps trying."),
+                        details={"job_id": job_id, "outcome": o.label, "attempts_to_store": o.failures})
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
                     return rec
@@ -331,19 +358,23 @@ class Runtime:
         with self._cond:
             return {"started": self._started, "workers": len(self._threads),
                     "queued": len(self._queued), "pending": len(self._pending),
-                    "running": sorted(self._running), "claimed": len(self._claimed)}
+                    "running": sorted(self._running), "claimed": len(self._claimed),
+                    "unsaved": sorted(self._unsaved)}
 
     def recover(self) -> List[str]:
         """Re-index persisted work after a restart.
 
         RUNNING jobs (owner process died) → INTERRUPTED → QUEUED (if ``retry_interrupted``)
         keeping their checkpoint, else FAILED. QUEUED/PENDING/INTERRUPTED jobs are re-indexed.
+        Jobs that had finished but could not be stored are stored now and do not run again.
         Returns ids of interrupted jobs that were re-queued.
         """
         requeued: List[str] = []
         self._acquire_lock()
+        for hook in self._recovery_hooks:
+            hook()
         with self._cond:
-            self._recovered = True
+            self._store_leftovers()
             active = self._store.list_jobs(states=[JobState.RUNNING, JobState.INTERRUPTED,
                                                    JobState.QUEUED, JobState.PENDING], limit=100000)
             for rec in sorted(active, key=lambda r: r.created_at):
@@ -371,6 +402,7 @@ class Runtime:
                     self._enqueue(jid, rec.spec.priority)
                 else:  # PENDING
                     self._index_pending(rec)
+            self._recovered = True       # only now: a recovery that failed half-way must be repeated
             self._cond.notify_all()
         if requeued:
             log.info("recovered %d interrupted job(s)", len(requeued))
@@ -458,7 +490,8 @@ class Runtime:
         self._last_scan = t
         try:
             recs = self._store.list_jobs(states=[JobState.QUEUED, JobState.PENDING], limit=1000)
-        except ForgeError:
+        except Exception:
+            log.warning("runtime: could not look for new jobs", exc_info=True)
             return
         for rec in sorted(recs, key=lambda r: r.created_at):
             jid = rec.id
@@ -466,8 +499,11 @@ class Runtime:
                 continue
             if rec.state is JobState.QUEUED:
                 self._enqueue(jid, rec.spec.priority)
-            else:
+                continue
+            try:
                 self._index_pending(rec)
+            except Exception:            # must not end the worker thread; the next scan tries again
+                log.warning("runtime: could not index job %s", jid, exc_info=True)
 
     def _worker(self) -> None:
         while True:
@@ -527,14 +563,17 @@ class Runtime:
                                                    "denials": q.denials + 1}))
                 return
             ticket = decision.ticket
+        ended: Optional[Outcome] = None
         try:
-            self._run(jid, handler, q)
+            ended = self._run(jid, handler)
         finally:
             if ticket is not None and self._admission is not None:
                 try:
                     self._admission.release(ticket)
                 except Exception:  # pragma: no cover
                     log.exception("runtime: admission release failed for %s", jid)
+        if ended is not None:
+            self._save(jid, ended)       # after the release: a slow database must not hold memory or CPU
 
     def _resolve_handler(self, kind: str) -> Optional[JobHandler]:
         with self._cond:
@@ -546,11 +585,12 @@ class Runtime:
         except ForgeError:
             return None
 
-    def _run(self, jid: str, handler: JobHandler, q: _Queued) -> None:
+    def _run(self, jid: str, handler: JobHandler) -> Optional[Outcome]:
+        """Run one attempt and say how it ended; None if the job may not start. The caller must ``_save`` it."""
         with self._cond:
             rec = self._store.get_job(jid)
             if rec.state is not JobState.QUEUED:
-                return
+                return None
             rec = self._store.update_job(jid, state=JobState.RUNNING, started_at=now(),
                                          attempts=rec.attempts + 1, finished_at=None)
             ctx = JobContextImpl(self, rec)
@@ -559,13 +599,13 @@ class Runtime:
             self._running[jid] = _Running(ctx=ctx, thread=threading.current_thread().name)
             self._emit_state(rec, JobState.QUEUED)
         timer = None
-        if rec.spec.timeout_s:
-            timer = threading.Timer(rec.spec.timeout_s, ctx._on_timeout)
-            timer.daemon = True
-            timer.start()
         result: Optional[Dict[str, Any]] = None
         error: Optional[ForgeError] = None
         try:
+            if rec.spec.timeout_s:
+                timer = threading.Timer(rec.spec.timeout_s, ctx._on_timeout)
+                timer.daemon = True
+                timer.start()
             out = handler(ctx, rec.spec)
             if out is not None and not isinstance(out, dict):
                 out = {"value": out}
@@ -576,7 +616,7 @@ class Runtime:
             error = exc
         except (TypeError, ValueError) as exc:
             error = RuntimeFailure("job handler %r failed: %s: %s" % (rec.spec.kind, type(exc).__name__, exc))
-        except Exception as exc:
+        except BaseException as exc:     # also SystemExit: the job must end, and the worker must live
             log.debug("job %s handler raised", jid, exc_info=True)
             error = RuntimeFailure("job handler %r raised %s: %s" % (rec.spec.kind, type(exc).__name__, exc),
                                    details={"exception": type(exc).__name__})
@@ -591,32 +631,108 @@ class Runtime:
             error = JobCancelled("job %s was cancelled (%s)" % (jid, ctx.cancel_reason or "cancel"))
         elif isinstance(error, JobCancelled) and not ctx._cancel.is_set():
             pass  # handler chose to cancel itself
-        with self._cond:
+        if error is None:
+            return Outcome(rec.attempts, FINISH, JobState.SUCCEEDED, result=result)
+        if isinstance(error, JobCancelled):
+            if ctx.cancel_reason == "shutdown" and self._stopping:
+                return Outcome(rec.attempts, INTERRUPT, result=result)      # the next start resumes it
+            return Outcome(rec.attempts, FINISH, JobState.CANCELLED, result=result, error=error.to_dict())
+        return Outcome(rec.attempts, RETRY if error.retryable else FINISH, JobState.FAILED, result=result,
+                       error=error.to_dict())
+
+    # ------------------------------------------------- storing how a job ended
+    def _save(self, jid: str, o: Outcome) -> None:
+        """Store the outcome, retrying with bounded backoff. The job stays in ``_running`` meanwhile, so
+        nothing starts it again. Only ``stop()`` ends the retries; the outcome is then kept for the next start."""
+        delay, longest = _SAVE_BACKOFF_S
+        while True:
+            with self._cond:
+                if o.failures and self._unsaved.get(jid) is not o:
+                    return                        # a restarted runtime has taken care of it
+                if self._try_save(jid, o):
+                    self._running.pop(jid, None)
+                    self._cond.notify_all()
+                    return
+                if o.failures == 1 or self._give_up.is_set():
+                    kept = self._files.write(jid, o)
+                    log.log(logging.ERROR if self._give_up.is_set() else logging.WARNING,
+                            "runtime: job %s has ended (%s) but could not be stored: %s; %s", jid, o.label, o.problem,
+                            "retrying" if not self._give_up.is_set() else
+                            "the next start will store it" if kept else
+                            "it is kept in memory only: if this process ends, the job will run again")
+                if self._give_up.is_set():
+                    o.given_up = True
+                    self._running.pop(jid, None)
+                    self._cond.notify_all()
+                    return
+            self._give_up.wait(delay)
+            delay = min(longest, delay * 2)
+
+    def _try_save(self, jid: str, o: Outcome) -> bool:
+        """One attempt, lock held. True when nothing is left to do."""
+        try:
+            try:
+                self._settle(jid, o)
+            except ValidationError as exc:
+                if o.replaced:
+                    raise
+                # The store will never take these values. Say so in the job instead of trying for ever.
+                o.replaced, o.action, o.state, o.result = True, FINISH, JobState.FAILED, None
+                o.error = RuntimeFailure("the job ended, but how it ended cannot be stored: %s" % exc.message).to_dict()
+                self._settle(jid, o)
+        except NotFound:
+            log.warning("runtime: job %s was removed from the store before its result was saved", jid)
+        except Exception as exc:                  # custom stores may raise anything
+            o.failures += 1
+            o.problem = "%s: %s" % (type(exc).__name__, exc)
+            self._unsaved[jid] = o
+            return False
+        if self._unsaved.pop(jid, None) is not None:
+            self._files.remove(jid)
+        return True
+
+    def _settle(self, jid: str, o: Outcome) -> None:
+        """Write the outcome. Safe to repeat, also after a write that was committed but reported as failed."""
+        cur = self._store.get_job(jid)
+        if cur.attempts != o.attempt:
+            log.warning("runtime: ignoring the end of attempt %d of job %s: attempt %d has started since",
+                        o.attempt, jid, cur.attempts)
+            return
+        if cur.state.terminal:
+            self._after_end(jid, cur.state)
+        elif o.action == INTERRUPT:
+            r = self._store.update_job(jid, state=JobState.INTERRUPTED, result=o.result)
+            self._emit_state(r, cur.state, reason="shutdown")
+        elif (o.action == RETRY and cur.attempts < cur.spec.max_attempts and not cur.cancel_requested
+              and not self._stopping):
+            r = self._store.update_job(jid, state=JobState.QUEUED, error=o.error)
+            self._emit_state(r, cur.state, reason="retry")
+            self._enqueue(jid, cur.spec.priority, delay=min(_MAX_BACKOFF_S, 0.05 * (2 ** (cur.attempts - 1))))
+        elif o.state is JobState.SUCCEEDED:
+            self._finish(jid, o.state, result=o.result, progress=1.0)
+        else:
+            self._finish(jid, o.state, result=o.result, error=o.error)
+
+    def _store_leftovers(self) -> None:
+        """Store outcomes that an earlier ``stop()`` or process had to leave behind. Lock held."""
+        for jid, o in self._files.load():
+            o.given_up = True             # until it is stored below, nobody is retrying it
+            self._unsaved.setdefault(jid, o)
+        for jid, o in list(self._unsaved.items()):
+            if not self._try_save(jid, o):
+                raise StorageError("job %s has ended (%s), but this still cannot be stored: %s"
+                                   % (jid, o.label, o.problem), details={"job_id": jid, "outcome": o.label})
             self._running.pop(jid, None)
-            if error is None:
-                self._finish(jid, JobState.SUCCEEDED, result=result, progress=1.0)
-            elif isinstance(error, JobCancelled):
-                if ctx.cancel_reason == "shutdown" and self._stopping:
-                    # leave RUNNING-equivalent: mark INTERRUPTED so the next start resumes it
-                    r = self._store.update_job(jid, state=JobState.INTERRUPTED, result=result)
-                    self._emit_state(r, JobState.RUNNING, reason="shutdown")
-                else:
-                    self._finish(jid, JobState.CANCELLED, result=result, error=error.to_dict())
-            else:
-                cur = self._store.get_job(jid)
-                if (error.retryable and cur.attempts < cur.spec.max_attempts and not cur.cancel_requested
-                        and not self._stopping):
-                    r = self._store.update_job(jid, state=JobState.QUEUED, error=error.to_dict())
-                    self._emit_state(r, JobState.RUNNING, reason="retry")
-                    delay = min(_MAX_BACKOFF_S, 0.05 * (2 ** (cur.attempts - 1)))
-                    self._enqueue(jid, cur.spec.priority, delay=delay)
-                else:
-                    self._finish(jid, JobState.FAILED, result=result, error=error.to_dict())
 
     def _finish(self, jid: str, state: JobState, **fields: Any) -> JobRecord:
         prev = self._store.get_job(jid).state
         rec = self._store.update_job(jid, state=state, finished_at=now(), **fields)
         self._emit_state(rec, prev)
+        self._after_end(jid, state)
+        return rec
+
+    def _after_end(self, jid: str, state: JobState) -> None:
+        """Release or fail the jobs that depend on ``jid``, whose final state is stored."""
         if state is JobState.SUCCEEDED:
             for dep in sorted(self._dependents.pop(jid, set())):
                 unmet = self._pending.get(dep)
@@ -625,21 +741,27 @@ class Runtime:
                 unmet.discard(jid)
                 if not unmet:
                     del self._pending[dep]
-                    d = self._store.update_job(dep, state=JobState.QUEUED)
+                    try:
+                        d = self._store.update_job(dep, state=JobState.QUEUED)
+                    except Exception:    # still PENDING in the store: _scan_external or recover() finds it
+                        log.warning("runtime: could not queue job %s yet", dep, exc_info=True)
+                        continue
                     self._emit_state(d, JobState.PENDING)
                     self._enqueue(dep, d.spec.priority)
         elif state in _FAILED_DEP_STATES:
             self._fail_dependents(jid)
         self._cond.notify_all()
-        return rec
 
     def _fail_dependents(self, jid: str) -> None:
         for dep in sorted(self._dependents.pop(jid, set())):
             if dep not in self._pending:
                 continue
             self._drop_pending(dep)
-            self._finish(dep, JobState.FAILED, error=DependencyFailed(
-                "dependency %s did not succeed" % jid, details={"dependency": jid}).to_dict())
+            try:
+                self._finish(dep, JobState.FAILED, error=DependencyFailed(
+                    "dependency %s did not succeed" % jid, details={"dependency": jid}).to_dict())
+            except Exception:            # still PENDING in the store: _scan_external or recover() finds it
+                log.warning("runtime: could not fail job %s yet", dep, exc_info=True)
 
     def _emit_state(self, rec: JobRecord, previous: Optional[JobState], reason: str = "") -> None:
         data: Dict[str, Any] = {"state": rec.state.value, "previous": previous.value if previous else None,
@@ -654,7 +776,7 @@ class Runtime:
     def _emit(self, event: Event) -> None:
         try:
             self._store.add_event(event)
-        except ForgeError:
+        except Exception:
             log.warning("runtime: could not store event %s", event.kind, exc_info=True)
         if self._sink is not None:
             try:

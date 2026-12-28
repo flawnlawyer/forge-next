@@ -91,6 +91,8 @@ named by `config.pipeline.reward`.
   - *Killed runs:* `<results file>.journal.jsonl` gets one line per trial, model call, delivery and finished row as it
     happens. It is removed once the results file holds everything, so a leftover journal marks a run that did not
     get that far. Lines survive the end of the process, not necessarily a power failure.
+    The next runtime start on that home sets the experiment to `interrupted` and keeps its rows; see
+    `docs/modules/core.md`, "Benchmark executions". The results file keeps its first content, with status `running`.
   - *Limits of verification:* it shows what was sent to the model server, not that the server used it. Providers must
     call `forge.models.report_delivery`; without it nothing is verified. A false report is not detected. Reports from a
     thread the generator starts itself are not seen, and an evaluator that calls a model through a reporting provider

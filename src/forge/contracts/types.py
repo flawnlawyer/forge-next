@@ -539,7 +539,7 @@ class ExperimentRecord(Serializable):
     dataset_version: str = ""
     procedure: str = ""
     repetitions: int = 1
-    status: str = "running"                       # "running", "completed", "failed"
+    status: str = "running"                       # "running", "completed", "failed", "cancelled", "interrupted"
     summary: Dict[str, Any] = field(default_factory=dict)
     limitations: List[str] = field(default_factory=list)
     is_simulated: bool = False

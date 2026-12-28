@@ -90,6 +90,21 @@ sandbox backend raises `SandboxUnavailable`; there is no silent fallback to `fak
   from these messages and from the provider details shown by `health()`.
 - `run_task` runs synchronously in the caller's thread, not through the queue.
 
+### Benchmark executions
+Every benchmark started through `Forge` records `config.execution`:
+`{job_id, attempt, owner, earlier_experiments: [{id, status}]}`. `job_id` and `attempt` are null for a direct call.
+A repeated job starts again from the first trial with the same seeds; its new experiment names the earlier ones, also
+in its limitations, and uses none of their rows.
+
+While it runs, a benchmark holds an OS lock on `<home>/running/<owner>.lock`, which the OS frees when the process dies.
+`Runtime.recover()` calls `Executions.mark_abandoned()` before it queues jobs again. An experiment with status `running` and
+a free or missing lock becomes `interrupted`: rows and journal stay, no averages are computed, `finished_at` stays empty,
+and a `benchmark.interrupted` event is stored. If the lock is held, by a job or by `forge bench run`, nothing changes.
+
+Limits: marking happens at a runtime start, not at the moment of the crash. `forge bench run` alone does not start a runtime.
+Records from before this change have no `execution`: they are marked if their stored start event names a job, otherwise
+they stay `running`, because nothing shows whether their process is alive. The results file on disk is not rewritten.
+
 ### Client mode
 If `Forge(start_runtime=True)` finds the home's runtime lock held by another process, it
 degrades to a client: jobs are submitted to the store (the lock holder runs them), there is no

@@ -4,6 +4,24 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+### Fixed
+- **Runtime: a finished job is no longer lost or repeated when its last write fails** (audit F4). One "database is locked"
+  left the job `running` with no owner, `wait()` blocked for ever, and a restart ran the work again. The write is now retried,
+  the job stays owned until it is stored, and an outcome that cannot be stored before shutdown is kept in
+  `<home>/unsaved-jobs/` for the next start. Behaviour change: `wait()` raises `StorageError` when a result cannot be
+  stored for 30 s. Jobs still run at least once, not exactly once, after a hard kill; see `docs/modules/runtime.md`.
+  Also fixed: a refused write while indexing jobs ended a worker thread, and a failed recovery was not repeated.
+- **Benchmarks: a killed run no longer looks active for ever** (audit F5). The next runtime start sets its experiment to
+  `interrupted` and keeps its rows and journal. `config.execution` records job, attempt and the earlier experiments of the
+  same job, and a repeated run says so in its limitations. Benchmarks of other live processes are left alone. The database
+  moves to schema version 2, which older versions of FORGE cannot open.
+- **Artifacts: storing content again repairs a damaged file** (audit F8). Only the size was compared, so a file with a changed
+  byte stayed unreadable for ever. The hash is now compared, and a damaged file is replaced atomically. If Windows does not
+  allow that because the file is open, the put waits and then fails instead of reporting success.
+- **Artifacts: equal screenshots keep the seed of every use** (audit F9, first half). The latest seed replaced the earlier one
+  in the index. `Forge.artifact_uses(id)` now lists every use; `artifact(id)` still describes the last one. Schema version 3.
+  Uses that were overwritten before this change cannot be recovered.
+
 ### Changed
 - **Limits: the Linux memory cap is enforced by the kernel for each process** (`RLIMIT_DATA`). It was only polled every 100 ms, so
   a fast child could allocate 300 MB under a 256 MB cap. The sum over all processes is still polled.
