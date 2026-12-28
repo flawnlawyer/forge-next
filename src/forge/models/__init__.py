@@ -15,7 +15,7 @@ from .vision import describe_image
 
 def _ollama_factory(config):
     return OllamaProvider(config.models.ollama_url, timeout_s=config.models.request_timeout_s,
-                          keep_alive_s=config.models.keep_alive_s)
+                          keep_alive_s=config.models.keep_alive_s, cpu_only=config.models.cpu_only)
 
 
 def _scripted_factory(config):

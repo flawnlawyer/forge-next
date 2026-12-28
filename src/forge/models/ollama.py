@@ -66,6 +66,10 @@ _SERVER_OPTIONS = ("num_ctx", "num_batch", "num_gpu", "num_keep", "num_thread", 
                    "repeat_last_n", "repeat_penalty", "presence_penalty", "frequency_penalty", "stop")
 
 
+_CPU_ONLY = {"num_gpu": 0}               # num_gpu is the number of model layers on the GPU, not of GPUs
+_PS_TIMEOUT_S = 5.0
+
+
 def _model_file_parameters(text: str) -> Dict[str, Any]:
     """Parse ``parameters`` of /api/show: one ``name   value`` per line, strings quoted, ``stop`` repeated."""
     out: Dict[str, Any] = {}
@@ -137,7 +141,7 @@ class OllamaProvider:
     name = "ollama"
 
     def __init__(self, base_url: str = "http://127.0.0.1:11434", *, timeout_s: float = 300.0,
-                 keep_alive_s: float = 300.0, allow_remote: bool = False) -> None:
+                 keep_alive_s: float = 300.0, allow_remote: bool = False, cpu_only: bool = False) -> None:
         parsed = urllib.parse.urlsplit(base_url or "")
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise ConfigError("invalid Ollama URL", details={"url": _redact_url(base_url)})
@@ -152,15 +156,20 @@ class OllamaProvider:
         self.timeout_s = float(timeout_s)
         self.keep_alive_s = keep_alive_s
         self.allow_remote = allow_remote
+        self.cpu_only = bool(cpu_only)             # zero GPU layers in every request that loads or uses a model
         self.unload_wait_s = 10.0
         # Explicitly no proxies: environment HTTP(S)_PROXY must not intercept local traffic.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def effective_config(self) -> Dict[str, Any]:
         """``decided_by_server``: options that a request leaves out unless they are set. The model file or the
-        Ollama server then chooses, and only the model file's choice is reported (``describe()``)."""
-        return {"name": self.name, "endpoint": self.display_url, "timeout_s": self.timeout_s,
-                "keep_alive_s": self.keep_alive_s, "decided_by_server": list(_SERVER_OPTIONS)}
+        Ollama server then chooses, and only the model file's choice is reported (``describe()``).
+        ``fixed_options`` are sent with every request; the key is there only if there are any."""
+        out = {"name": self.name, "endpoint": self.display_url, "timeout_s": self.timeout_s,
+               "keep_alive_s": self.keep_alive_s, "decided_by_server": list(_SERVER_OPTIONS)}
+        if self.cpu_only:
+            out["fixed_options"] = dict(_CPU_ONLY)
+        return out
 
     # ------------------------------------------------------------------ http
     def _open(self, path: str, payload: Optional[Dict[str, Any]], timeout: float,
@@ -349,6 +358,8 @@ class OllamaProvider:
             options["stop"] = list(request.stop)
         if request.num_threads:
             options["num_thread"] = int(request.num_threads)
+        if self.cpu_only:
+            options.update(_CPU_ONLY)
         options.update(request.options or {})
         payload: Dict[str, Any] = {"model": request.model, "prompt": request.prompt,
                                    "stream": stream, "options": options}
@@ -455,6 +466,8 @@ class OllamaProvider:
     def load(self, model: str, keep_alive_s: Optional[float] = None) -> None:
         ka = keep_alive_s if keep_alive_s is not None else self.keep_alive_s
         payload: Dict[str, Any] = {"model": model, "prompt": "", "stream": False}
+        if self.cpu_only:                          # else the first real request would reload the model
+            payload["options"] = dict(_CPU_ONLY)
         if ka is not None:
             payload["keep_alive"] = _keep_alive(ka)
         self._json("/api/generate", payload, model=model)
@@ -491,6 +504,25 @@ class OllamaProvider:
     def running(self) -> List[Dict[str, Any]]:
         """Raw /api/ps rows (size, size_vram, expires_at, context_length) for telemetry."""
         return [m for m in self._json("/api/ps").get("models") or [] if isinstance(m, dict)]
+
+    def model_memory(self, model: str) -> Dict[str, Any]:
+        """Memory of a loaded model, as Ollama reports it now: ``gpu_bytes`` and ``total_bytes``.
+
+        A value that is not reported is None with a ``reason``, never 0. Does not raise."""
+        try:
+            rows = self._json("/api/ps", timeout=min(self.timeout_s, _PS_TIMEOUT_S)).get("models")
+        except ModelError as exc:
+            return {"gpu_bytes": None, "total_bytes": None, "reason": "/api/ps failed: %s" % exc.code}
+        names = {model, model + ":latest"}
+        row = next((m for m in (rows if isinstance(rows, list) else [])
+                    if isinstance(m, dict) and names & {m.get("name"), m.get("model")}), None)
+        if row is None:
+            return {"gpu_bytes": None, "total_bytes": None, "reason": "the model was not listed as loaded"}
+        gpu, total = (v if type(v) is int and v >= 0 else None for v in (row.get("size_vram"), row.get("size")))
+        out: Dict[str, Any] = {"gpu_bytes": gpu, "total_bytes": total}
+        if gpu is None:
+            out["reason"] = "the server did not report size_vram"
+        return out
 
     def __repr__(self) -> str:
         return "OllamaProvider(%r)" % self.display_url

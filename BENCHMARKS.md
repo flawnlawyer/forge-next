@@ -107,7 +107,7 @@ gate component (default `executed`) is 0.
   were compared and agree for every candidate; see `verification` beside it and `seed_audit` in each row. It does not
   prove that the model server used the seed.
   Results recorded before this scheme have no `seed_scheme`: all their tasks shared seeds, so tasks were
-  less independent than the bootstrap and sign test assume. New runs do not repeat those seeds; use tag
+  less independent than the intervals and the sign test assume. New runs do not repeat those seeds; use tag
   `v0.1.0rc1` to rerun them.
 - **Repetition, repeat, replication** are three different things:
 
@@ -132,7 +132,7 @@ gate component (default `executed`) is 0.
   - *What stays the same:* the tasks, model, machine and prompts, and a bandit's own arm-choice seed. More
     replications narrow the uncertainty from sampling, not the uncertainty from having few tasks, so tasks remain
     the unit of analysis.
-- **Cancelled trials** (runs recorded after 2026-12-27). Each row has an `outcome`:
+- **Cancelled trials** (runs recorded after 2026-12-27) and **infrastructure failures** (after 0.1.0rc2). Each row has an `outcome`:
 
   | Outcome | Meaning | In the averages? |
   |---|---|---|
@@ -140,8 +140,9 @@ gate component (default `executed`) is 0.
   | `failed` | no candidate, a recorded error, or a program that did not run cleanly | yes |
   | `timed_out` | the scored candidate or the whole trial ended at a time limit | yes |
   | `cancelled` | stopped from outside before the strategy was done; the result is partial | **no** |
+  | `infrastructure_failed` | at least one candidate was lost to the browser, model server, admission control, storage or scoring code | **no** |
 
-  - `summary.trial_outcomes` counts these four and `not_started`; together they are all planned trials.
+  - `summary.trial_outcomes` counts these five and `not_started`; together they are all planned trials.
     `summary.denominators` gives the tasks and trials behind each average.
   - Nothing is discarded. A cancelled trial keeps its row, partial reward, candidates and seeds, or, if nothing came
     back, `summary.interrupted_trial`. `summary.missing_results` lists all of them, and the run has status `cancelled`.
@@ -151,9 +152,30 @@ gate component (default `executed`) is 0.
   - A run with cancelled trials is never `paired` in a comparison. An outcome that does not fit the row's seed audit or the
     counts makes the record `invalid`.
   - When a time limit on the whole benchmark job stops it, FORGE sees a cancellation, so the trial in progress is `cancelled`.
-  - Older results have no `outcome` and are not recalculated.
-- **Confidence intervals:** 95% percentile bootstrap over tasks (2000 resamples, seed 0).
-  These intervals are reproducible.
+  - **Infrastructure failures** say nothing about the strategy. The row keeps its reward and lists them in
+    `infrastructure_failures` (candidate, stage, code, message); the summary, limitations and report name them. The run
+    stays `completed`, but a comparison with such a run is never `paired`: no interval, p-value or effect size.
+    - One lost candidate is enough, even if another one passed. Keeping only trials that passed in spite of an outage
+      would select by result.
+    - Only what the generated program *cannot* have caused counts: an unavailable sandbox, a worker that failed or timed
+      out before the program began, isolation that could not be confirmed after a clean run, an unreachable or failing
+      model server, refused admission, storage errors, and errors of the evaluator or of reading its screenshot.
+    - A wrong, crashing or endless program, and a worker that dies or reaches its memory or time limit while a program
+      runs, is a result as before. If somebody else kills the worker at that moment, FORGE cannot tell and counts `failed`.
+      The same holds for a model that is too slow and for unexpected exceptions raised by a strategy or custom generator.
+  - Older results have no `outcome` and are not recalculated. In a comparison, an outage that an older row shows by its
+    error code is named too, and prevents inference.
+- **Confidence intervals** (runs recorded after 0.1.0rc2): 95% Student's t over tasks, cut at the possible range (0 to 1; -1 to 1
+  for differences). Up to 0.1.0rc2 it was a percentile bootstrap (2000 resamples, seed 0), which is too narrow with few tasks. The
+  published results and their intervals were made with it and are not recalculated.
+  - *Evidence:* a simulation with seven populations and 2 to 30 tasks, not counting samples without any spread (`tools/interval_coverage.py`, raw output and table in
+    [evidence/f7](evidence/f7/README.md)). An interval called 95% should miss the true mean in 5% of samples. In the worst population
+    the bootstrap missed it in 18.7% (5 tasks), 12.4% (10) and 7.7% (24), Student's t in 8.8%, 7.9% and 6.6%.
+  - *Fewer than 12 tasks:* the interval is given with a caution (`summary.intervals.cautions`, `few_tasks` in a comparison). From 12
+    tasks on, Student's t missed at most 7.4% in every simulated population. It is still not exactly 95%.
+  - *No interval* is given for one task, or if all tasks have the same value or difference: that says nothing about the spread.
+  - The simulation draws tasks independently from one population. Real tasks are chosen, not drawn, so the interval is a
+    description of the uncertainty under that assumption.
 - **pass@k:** the unbiased estimator of Chen et al. (2021), `1 - C(n-c, k)/C(n, k)`, computed
   per task over its `n` repetitions and averaged. It is reported only for
   k <= min repetitions (k in {1, 3, 5, 10}). With an optimizer, each repetition is already the
@@ -162,7 +184,7 @@ gate component (default `executed`) is 0.
 
   | Classification | Meaning | Numbers given |
   |---|---|---|
-  | `paired` | same task definitions, repetitions and verified seeds, complete runs, and every condition except the one under study recorded and equal | mean of per-task differences (B - A), paired bootstrap 95% CI, exact two-sided sign test (ties dropped), paired effect size d_z |
+  | `paired` | same task definitions, repetitions and verified seeds, complete runs, and every condition except the one under study recorded and equal | mean of per-task differences (B - A), 95% CI (Student's t over tasks), exact two-sided sign test (ties dropped), paired effect size d_z |
   | `unpaired` | both records are sound, but pairing is not justified or cannot be shown | differences and means as a description; no interval, p-value or effect size |
   | `invalid` | a record contradicts itself: duplicate or missing rows, a summary or seeds that do not fit the rows, an altered manifest | none |
 
@@ -178,6 +200,9 @@ gate component (default `executed`) is 0.
     reports of damaged records carry a warning at the top. Nothing is repaired. This is an integrity *consistency* check,
     not cryptographic proof of authenticity: a file that was fabricated consistently can pass.
     Confidence intervals, pass@k and timings in the summary are not recomputed.
+    Score components must give the recorded reward, which can be recomputed for FORGE's own rewards, and must fit
+    `summary.mean_components` (runs after 0.1.0rc2). Without a manifest and that field, as in the published results, a changed
+    component is not noticed.
   - The comparison published above was computed before these rules. Its files have no manifest or seed plan and three
     repetitions against one, so `compare_experiments` now classifies it as `unpaired`: it reproduces the differences,
     but no longer gives the intervals and p-values.
@@ -204,6 +229,9 @@ gate component (default `executed`) is 0.
 - `rows`: one raw row per trial. Each row holds reward, components, passed, stage durations,
   generation tokens/s and token counts, sandbox duration, model/provider, wall time and
   error. Failed trials are kept as rows with reward 0.
+- `rows[].metrics.model_memory` and `summary.model_memory` (runs after 0.1.0rc2): GPU memory of the loaded model as Ollama reports it
+  (`/api/ps`, `size_vram`), asked once after each trial. A nonzero or unknown value is a limitation of the run. `zero` means
+  zero at those moments. The published results have no such value, so CPU-only use is inferred for them, not recorded.
 - `summary`: mean reward with CI, pass rate with CI, pass@k, per-task and per-category
   means, timing and throughput aggregates
 - `limitations`: generated automatically (small dataset, single repetition, shared machine,

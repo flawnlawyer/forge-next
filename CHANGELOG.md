@@ -7,6 +7,19 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ### Changed
 - **Limits: the Linux memory cap is enforced by the kernel for each process** (`RLIMIT_DATA`). It was only polled every 100 ms, so
   a fast child could allocate 300 MB under a 256 MB cap. The sum over all processes is still polled.
+- **Benchmarks: an outage no longer counts against the strategy** (audit F2). A trial that lost a candidate to the browser,
+  model server, admission control, storage or scoring code has the new outcome `infrastructure_failed`. It is kept, counted
+  and shown, but is in no average, and a comparison with such a run gives no interval, p-value or effect size. Failures of
+  the generated program count as before. This is a scoring-policy change: configuration fingerprints differ. Sandbox errors
+  now say in `details.program_started` if the worker failed before the program began. Older results are not recalculated.
+- **Benchmarks: wider intervals for few tasks** (audit F7). Reported 95% intervals are now Student's t over tasks instead of a
+  percentile bootstrap, which was too narrow. Below 12 tasks they carry a caution, and there is none (`null`) for a single task or if
+  all tasks are equal; two tasks could give 0.5 to 0.5 before. Chosen by simulation (`evidence/f7/`). `compare_experiments` gains
+  `interval_method`; its `seed` no longer has an effect. `bootstrap_seed` is no longer recorded. Published results are unchanged.
+- **Benchmarks: GPU memory of the model is recorded** (audit F6) from Ollama's `/api/ps` after each trial. A nonzero or unknown value
+  is listed as a limitation. New setting `models.cpu_only` (off by default) asks Ollama for zero GPU layers.
+- **Benchmarks: changed score components are noticed** (audit F9). `check_results` recomputes the reward from them for FORGE's own
+  rewards and compares them with the new `summary.mean_components`. A contradiction makes the record `invalid`.
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With
   1.66.1 the browser's offline mode stops them. The advice is unchanged.
 - **Tests:** network controls no longer depend on offline mode, and end-to-end browser tests skip where the sandbox is unsupported.

@@ -10,7 +10,7 @@ import pytest
 import forge.sandbox._playwright as pwmod
 from forge.artifacts import FileArtifactStore
 from forge.contracts.config import ForgeConfig, SandboxConfig
-from forge.contracts.errors import SandboxUnavailable, ValidationError
+from forge.contracts.errors import SandboxError, SandboxUnavailable, ValidationError
 from forge.contracts.protocols import Sandbox
 from forge.contracts.registry import REGISTRY
 from forge.contracts.types import LimitedRunResult, ProcessLimits, SandboxRequest, SandboxResult
@@ -122,6 +122,39 @@ def test_import_without_playwright():
 
 
 # ------------------------------------------------------------------ playwright host (no browser)
+def test_worker_that_never_starts_is_not_the_programs_fault(arts, monkeypatch, fake_limits_module):
+    """Audit F2: the caller must be able to tell a failed start from a program that took the worker down."""
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)
+    r = sb.execute(SandboxRequest(code="die", timeout_s=5))
+    assert r.error["code"] == "sandbox_error" and "program_started" not in r.error["details"]
+    real = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: real([sys.executable, "-c", "raise SystemExit(4)"], **kw))
+    r = sb.execute(SandboxRequest(code="ok", timeout_s=5))
+    assert "exited during startup" in r.error["message"] and r.error["details"]["program_started"] is False
+    sb.close()
+    with pytest.raises(SandboxError) as err:
+        sb.execute(SandboxRequest(code="ok"))
+    assert err.value.details["program_started"] is False
+
+
+@pytest.mark.parametrize("began", [False, True])
+def test_one_shot_worker_killed_before_or_during_the_program(arts, monkeypatch, began):
+    monkeypatch.setattr(pwmod, "probe_available", lambda channel="": (True, "fake"))
+    monkeypatch.setattr("forge.sandbox._isolation.platform_supported", lambda: True)      # no browser starts here
+    monkeypatch.setattr(pwmod, "_has_pkg", lambda name: name != "forge.resources.limits")
+
+    class Limiter(_FakeLimiter):
+        def run(self, argv, *a, **kw):
+            if began:
+                open(argv[argv.index("--started-file") + 1], "x").close()
+            return self.result
+    for killed_by in ("memory", "wall_timeout"):
+        sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts, limiter=Limiter(LimitedRunResult(exit_code=None, wall_s=1.0, killed_by=killed_by)))
+        details = sb.execute(SandboxRequest(code="1")).error["details"]
+        assert details.get("program_started") is (None if began else False)
+        sb.close()
+
+
 def test_unavailable_raises(arts, monkeypatch):
     monkeypatch.setattr(pwmod, "_AVAILABLE_CACHE", {})
     monkeypatch.setattr(pwmod, "_has_pkg", lambda name: False)
