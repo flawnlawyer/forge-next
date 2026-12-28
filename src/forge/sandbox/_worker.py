@@ -4,7 +4,8 @@ Speaks JSON lines (ASCII) on stdin/stdout:
 
   host → worker  {"op": "execute", "id": N, "request": {...SandboxRequest...}}
                  {"op": "ping", "id": N} | {"op": "shutdown"}
-  worker → host  {"event": "ready", "pid": ..., "launch_s": ..., "browser_version": ..., "chromium_sandbox": bool}
+  worker → host  {"event": "ready", "pid": ..., "launch_s": ..., "browser_version": ..., "chromium_sandbox": bool,
+                  "network": {...}}                                 (isolation, verified before any request)
                  {"event": "blocked", "id": N, "url": "..."}          (streamed while a request runs)
                  {"id": N, "result": {...}, "screenshot_b64": "..."} | {"id": N, "error": {...}}
                  {"event": "fatal", "error": {...}}                   (startup failure)
@@ -19,12 +20,14 @@ import base64
 import json
 import math
 import os
+import shutil
 import sys
 import time
 from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
+from forge.sandbox import _appcontainer, _isolation, _session
 from forge.sandbox._timeout import check_timeout
 from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
                                     build_harness, build_trusted_world, check_js, split_check)
@@ -137,6 +140,11 @@ class Worker:
         self.browser = None
         self.chromium_sandbox = False
         self.browser_version = ""
+        self.exe = ""
+        self.tripwire: Any = None
+        self.station: Any = None                 # window station of the private logon session, open as long as we live
+        self.user_data_dir = ""
+        self.network: Dict[str, Any] = {"isolation": "unavailable", "mechanism": _isolation.MECHANISM}
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> float:
@@ -150,21 +158,83 @@ class Worker:
         return time.monotonic() - t0
 
     def _launch(self) -> None:
-        kw: Dict[str, Any] = dict(headless=self.headless, args=list(CHROMIUM_ARGS), timeout=60000,
-                                  handle_sigint=False, handle_sigterm=False, handle_sighup=False)
-        if self.channel:
-            kw["channel"] = self.channel
-        errors = []
-        # Prefer Chromium's own OS-level sandbox; fall back if the platform refuses it.
-        for sandbox_on in (True, False):
-            try:
-                self.browser = self.pw.chromium.launch(chromium_sandbox=sandbox_on, **kw)
-                self.chromium_sandbox = sandbox_on
-                self.browser_version = self.browser.version
-                return
-            except Exception as exc:  # playwright Error
-                errors.append(_trunc(exc, 300))
-        raise SandboxUnavailable("cannot launch Chromium", details={"errors": errors})
+        """Start Chromium inside the network-less container and prove it before any request. No open fallback."""
+        if not _isolation.platform_supported():
+            raise _isolation.unavailable("implemented only for Windows so far")
+        from forge.sandbox._playwright import find_browser
+        try:
+            if not self.exe:
+                found = find_browser(self.channel, headless=self.headless)
+                if not found:
+                    raise SandboxUnavailable("no Chromium executable found")
+                self.exe = _isolation.container_browser(found)
+            if self.station is None:
+                self.station = _session.create_window_station()
+            if self.tripwire is None:
+                self.tripwire = _isolation.Tripwire()
+            self._discard_profile()
+            self.user_data_dir = _isolation.new_user_data_dir()
+        except OSError as exc:
+            raise _isolation.unavailable("cannot set up the container", error=_trunc(exc, 300)) from exc
+        opts = _isolation.launch_options(self.exe, self.user_data_dir, self.tripwire.port, CHROMIUM_ARGS,
+                                         headless=self.headless)
+        try:
+            self.browser = self.pw.chromium.launch(headless=self.headless, timeout=60000, handle_sigint=False,
+                                                   handle_sigterm=False, handle_sighup=False, **opts)
+        except Exception as exc:  # playwright Error
+            raise SandboxUnavailable(
+                "cannot launch Chromium in the network-less container (known to work: the bundled headless Chromium)",
+                details={"errors": [_trunc(exc, 300)], "network": self.network}) from exc
+        self.browser_version = self.browser.version
+        try:
+            self._probe()
+        except BaseException:
+            self._close_browser()
+            raise
+
+    def _probe(self) -> None:
+        """Trusted page tries to connect to a live listener, without interception. It must not arrive."""
+        from playwright.sync_api import Error as PWError
+        before = self.tripwire.hits
+        ctx = self.browser.new_context()
+        try:
+            page = ctx.new_page()
+            page.goto("http://127.0.0.1:%d/" % self.tripwire.port, timeout=_isolation.PROBE_MS,
+                      wait_until="commit")
+        except PWError:
+            pass
+        try:
+            if self.tripwire.hits != before:
+                raise _isolation.enforcement_failed("the browser reached a local listener")
+            n = _isolation.verify_browser(self.exe, need_renderer=True)     # the page still has its renderer
+        finally:
+            ctx.close()
+        self.chromium_sandbox = True              # verified above on the renderer's token
+        self.network = {"isolation": "enforced", "mechanism": _isolation.MECHANISM, "capabilities": 0, "probe": "blocked",
+                        "processes_verified": n, "verified": "at_start",
+                        "container": _isolation.own_identity()}
+
+    def _verify_after(self, hits_before: int) -> Dict[str, Any]:
+        """Isolation status of the request that just ran."""
+        if self.tripwire.hits != hits_before:
+            return dict(self.network, isolation="failed", escaped=True, reason="traffic reached the tripwire")
+        try:
+            return dict(self.network, processes_verified=_isolation.verify_browser(self.exe), verified="after_request")
+        except (SandboxUnavailable, OSError) as exc:
+            return dict(self.network, isolation="failed", escaped=False, reason=_trunc(exc, 200))
+
+    def _close_browser(self) -> None:
+        try:
+            if self.browser is not None:
+                self.browser.close()
+        except Exception:
+            pass
+        self.browser = None
+
+    def _discard_profile(self) -> None:
+        if self.user_data_dir:
+            shutil.rmtree(self.user_data_dir, ignore_errors=True)
+            self.user_data_dir = ""
 
     def ensure_browser(self) -> None:
         if self.browser is None or not self.browser.is_connected():
@@ -172,18 +242,21 @@ class Worker:
             self._launch()
 
     def stop(self) -> None:
-        try:
-            if self.browser is not None:
-                self.browser.close()
-        except Exception:
-            pass
+        self._close_browser()
         try:
             if self.pw is not None:
                 self.pw.stop()
         except Exception:
             pass
-        self.browser = None
         self.pw = None
+        self._discard_profile()
+        if self.tripwire is not None:
+            self.tripwire.close()
+        try:
+            if _isolation.platform_supported():
+                _appcontainer.unregister(_appcontainer.own_container())
+        except OSError:
+            pass                                    # the next worker removes it
 
     # ------------------------------------------------------------ request
     def execute(self, req_id: Any, req: SandboxRequest) -> Dict[str, Any]:
@@ -198,13 +271,10 @@ class Worker:
         def remaining_ms(reserve: float = 0.0) -> float:
             return max(1.0, (deadline - time.monotonic() - reserve) * 1000.0)
 
-        if self.fresh_browser and self.browser is not None:
-            try:
-                self.browser.close()
-            except Exception:
-                pass
-            self.browser = None
+        if self.fresh_browser:
+            self._close_browser()
         self.ensure_browser()
+        hits_before = self.tripwire.hits
 
         blocked: List[str] = []
         console: List[str] = []
@@ -282,7 +352,13 @@ class Worker:
                     ctx.route_web_socket("**/*", on_ws)
                 except Exception:
                     pass
+            ctx.add_init_script(_isolation.FRAME_GUARD_JS.replace("__MARKER__", BLOCKED_MARKER))
             page = ctx.new_page()
+            # speculative loading never passes request interception, so its rules are reported from here
+            preload = ctx.new_cdp_session(page)
+            preload.on("Preload.ruleSetUpdated",
+                       lambda ev: [add_blocked("speculation:" + u) for u in _isolation.speculation_urls(ev)])
+            preload.send("Preload.enable")
 
             def on_popup(p) -> None:
                 if p is page:
@@ -416,11 +492,20 @@ class Worker:
         except SandboxError as exc:
             result["error"] = exc.to_dict()
         finally:
+            network = self._verify_after(hits_before)       # while the page's processes still exist
             if ctx is not None:
                 try:
                     ctx.close()
                 except Exception:
                     pass
+        if network["isolation"] == "enforced" and self.tripwire.hits != hits_before:
+            network = self._verify_after(hits_before)
+        if network["isolation"] != "enforced":              # nothing measured in an open browser counts
+            self._close_browser()                           # the next request starts, and proves, a new one
+            result["error"] = SandboxError("network isolation enforcement failed", details={"network": network}).to_dict()
+            for c in result["checks"]:
+                c.update(passed=False, error="network isolation enforcement failed")
+            shot_b64 = None
         if state["crashed"] and result["error"] is None:
             result["error"] = SandboxError("page crashed (likely out of memory)").to_dict()
         if result["error"] is not None:
@@ -432,6 +517,7 @@ class Worker:
         result["console"] = console
         result["page_errors"] = page_errors
         result["blocked_requests"] = blocked
+        result["network"] = network
         resp: Dict[str, Any] = {"id": req_id, "result": result}
         if shot_b64 is not None:
             resp["screenshot_b64"] = shot_b64
@@ -462,6 +548,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--fresh-browser", action="store_true", help="new browser per request")
     ap.add_argument("--started-file", default="", help="created when a request starts; the host times it from there")
     args = ap.parse_args(argv)
+    if _isolation.platform_supported() and not _session.entered():
+        try:
+            return _session.run_in_new_session([sys.executable, "-m", "forge.sandbox._worker"]
+                                               + list(sys.argv[1:] if argv is None else argv))
+        except OSError as exc:
+            err = _isolation.unavailable("cannot start the worker in its own logon session", error=_trunc(exc, 300))
+            _Out().send({"event": "fatal", "error": err.to_dict()})
+            return 2
     out = _Out()
     stdin = sys.stdin.buffer
     worker = Worker(out, channel=args.channel, headless=not args.headed, fresh_browser=args.fresh_browser)
@@ -473,7 +567,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         worker.stop()
         return 2
     out.send({"event": "ready", "pid": os.getpid(), "launch_s": round(launch_s, 4),
-              "browser_version": worker.browser_version, "chromium_sandbox": worker.chromium_sandbox})
+              "browser_version": worker.browser_version, "chromium_sandbox": worker.chromium_sandbox,
+              "network": worker.network})
     try:
         while True:
             line = stdin.readline()

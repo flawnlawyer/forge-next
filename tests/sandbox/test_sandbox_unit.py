@@ -165,7 +165,7 @@ class _FakeLP:
         script = (
             "import sys, json\n"
             "print(json.dumps({'event': 'ready', 'pid': 1, 'launch_s': 0.0, 'browser_version': 'fake',"
-            " 'chromium_sandbox': False}), flush=True)\n"
+            " 'chromium_sandbox': True, 'network': {'isolation': 'enforced'}}), flush=True)\n"
             "for line in sys.stdin:\n"
             "    m = json.loads(line)\n"
             "    if m.get('op') == 'shutdown': break\n"
@@ -209,6 +209,7 @@ def fake_limits_module(monkeypatch):
     monkeypatch.setitem(sys.modules, "forge.resources", pkg)
     monkeypatch.setitem(sys.modules, "forge.resources.limits", mod)
     monkeypatch.setattr(pwmod, "probe_available", lambda channel="": (True, "fake"))
+    monkeypatch.setattr("forge.sandbox._isolation.platform_supported", lambda: True)      # no browser starts here
     monkeypatch.setattr(pwmod, "_has_pkg", lambda name: True)
     return mod
 
@@ -341,6 +342,7 @@ def test_success_reported_after_the_timeout_is_a_timeout(arts, fake_limits_modul
 def test_one_shot_deadline_is_counted_by_the_host_from_the_start_of_the_request(arts, monkeypatch):
     """Regression: only the wall limit, which includes start-up, applied: a 2 s program ran for 60 s."""
     monkeypatch.setattr(pwmod, "probe_available", lambda channel="": (True, "fake"))
+    monkeypatch.setattr("forge.sandbox._isolation.platform_supported", lambda: True)      # no browser starts here
     monkeypatch.setattr(pwmod, "_has_pkg", lambda name: name != "forge.resources.limits")
     monkeypatch.setattr(pwmod, "GRACE_S", 0.3)
     seen = {}
@@ -414,9 +416,10 @@ class _FakeLimiter:
 
 def test_one_shot_limiter_mode(arts, monkeypatch):
     monkeypatch.setattr(pwmod, "probe_available", lambda channel="": (True, "fake"))
+    monkeypatch.setattr("forge.sandbox._isolation.platform_supported", lambda: True)      # no browser starts here
     monkeypatch.setattr(pwmod, "_has_pkg", lambda name: name != "forge.resources.limits")
     reply = json.dumps({"id": 1, "result": {"ok": True, "checks": [{"expression": "1", "passed": True, "value": 1}]}})
-    lim = _FakeLimiter(LimitedRunResult(exit_code=0, wall_s=1.0, stdout='{"event":"ready"}\n'
+    lim = _FakeLimiter(LimitedRunResult(exit_code=0, wall_s=1.0, stdout='{"event":"ready","chromium_sandbox":true,"network":{"isolation":"enforced"}}\n'
                                         '{"event":"blocked","id":1,"url":"u"}\n' + reply + "\n"))
     sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts, limiter=lim)
     r = sb.execute(SandboxRequest(code="1", checks=["1"]))
@@ -430,3 +433,62 @@ def test_one_shot_limiter_mode(arts, monkeypatch):
     t = sb.execute(SandboxRequest(code="while(1){}"))
     assert t.timed_out and t.error["code"] == "sandbox_timeout"
     sb.close()
+
+
+# ------------------------------------------------------------------ network isolation (F1), no browser
+@pytest.mark.parametrize("report", ["None", "{'isolation': 'failed'}", "{'isolation': 'unavailable'}", "'enforced'"])
+def test_worker_without_verified_isolation_is_refused(arts, fake_limits_module, monkeypatch, report):
+    real = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: real(
+        [a.replace("{'isolation': 'enforced'}", report) for a in argv], **kw))
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)
+    with pytest.raises(SandboxUnavailable, match="network isolation unavailable") as err:
+        sb.execute(SandboxRequest(code="ok"))
+    assert err.value.details["network"]["isolation"] == "unavailable"
+    assert sb.worker_pid is None and _FakeLP.instances[0].popen.poll() is not None
+    sb.close()
+
+
+def test_no_unrestricted_worker_on_other_platforms(arts, fake_limits_module, monkeypatch):
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)
+    monkeypatch.setattr("forge.sandbox._isolation.platform_supported", lambda: False)
+    assert not sb.available()
+    with pytest.raises(SandboxUnavailable, match="only for Windows"):
+        sb.execute(SandboxRequest(code="ok"))
+    assert _FakeLP.instances == []
+
+
+def test_worker_without_the_native_sandbox_is_refused(arts, fake_limits_module, monkeypatch):
+    from forge.sandbox._playwright import _isolated
+    ok = {"network": {"isolation": "enforced"}, "chromium_sandbox": True}
+    assert _isolated(ok)
+    for bad in (False, None, "true", 1):
+        assert not _isolated(dict(ok, chromium_sandbox=bad))
+
+
+def test_session_marker_from_outside_is_not_passed_on(monkeypatch):
+    from forge.sandbox import _playwright, _session
+    monkeypatch.setenv(_session.CALLER, "00" * 8)
+    assert _session.CALLER not in _playwright._child_env()
+
+
+def test_one_shot_result_without_isolation_is_refused(arts, monkeypatch):
+    monkeypatch.setattr(pwmod, "probe_available", lambda channel="": (True, "fake"))
+    monkeypatch.setattr("forge.sandbox._isolation.platform_supported", lambda: True)      # no browser starts here
+    monkeypatch.setattr(pwmod, "_has_pkg", lambda name: name != "forge.resources.limits")
+    lim = _FakeLimiter(LimitedRunResult(exit_code=0, wall_s=1.0, stdout='{"event":"ready"}\n{"id":1,"result":{"ok":true}}\n'))
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts, limiter=lim)
+    with pytest.raises(SandboxUnavailable, match="did not report"):
+        sb.execute(SandboxRequest(code="1"))
+
+
+def test_network_status_wording():
+    from forge.sandbox._isolation import describe, speculation_urls
+    ok = {"isolation": "enforced"}
+    assert describe(ok, 0)["attempts"] == "not_observed" and describe(ok, 2)["attempts"] == "blocked"
+    assert describe({"isolation": "failed", "escaped": True}, 1)["attempts"] == "allowed"
+    assert describe({"isolation": "failed"}, 1)["attempts"] == "unknown"
+    assert describe(None, 0)["isolation"] == "unknown"
+    assert speculation_urls({"ruleSet": {"sourceText": '{"prefetch":[{"urls":["http://a/"]}]}'}}) == ["prefetch http://a/"]
+    for bad in (None, {}, {"ruleSet": {"sourceText": "["}}, {"ruleSet": {"sourceText": "[]"}}):
+        assert speculation_urls(bad) == ["(unreadable rule set)"]

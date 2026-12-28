@@ -9,8 +9,11 @@ Layers of defence (see docs/modules/sandbox.md):
      timeout is the request's, capped by ``SandboxConfig.timeout_s``, in every execution mode.
      The worker itself lives at most ``worker_limits.wall_timeout_s``, idle or not; it is replaced
      between requests, and a request that cannot fit in that time is refused.
-  3. Inside Chromium: OS sandbox when available, fresh offline BrowserContext per request,
-     every request aborted by interception, CSP ``default-src 'none'``, API stubs, V8 heap cap.
+  3. Network boundary: Chromium runs in a Windows AppContainer without network capabilities (``_isolation``).
+     A worker that does not report verified isolation is refused; there is no unrestricted fallback.
+  4. Inside Chromium: fresh offline BrowserContext per request, every request aborted by interception,
+     CSP ``default-src 'none'``, API stubs, V8 heap cap. Chromium's native sandbox is on
+     and verified on the renderer's token (``_session`` makes it work inside the container).
 """
 from __future__ import annotations
 
@@ -41,6 +44,7 @@ from forge.contracts.errors import (ForgeError, LimitsUnavailable, SandboxError,
                                     SandboxUnavailable, ValidationError)
 from forge.contracts.types import (ArtifactRef, CheckResult, LimitedRunResult, ProcessLimits, SandboxRequest,
                                    SandboxResult)
+from forge.sandbox import _isolation, _session
 from forge.sandbox._png import PNG_SIGNATURE
 from forge.sandbox._timeout import check_timeout, resolve_timeout
 
@@ -91,7 +95,7 @@ def _channel_candidates(channel: str) -> List[str]:
     return [f for f in found if f] + ([mac] if mac else [])
 
 
-def find_browser(channel: str = "") -> Optional[str]:
+def find_browser(channel: str = "", *, headless: bool = True) -> Optional[str]:
     """Locate a Chromium executable without starting Playwright (cheap filesystem checks)."""
     if channel:
         for c in _channel_candidates(channel):
@@ -104,7 +108,7 @@ def find_browser(channel: str = "") -> Optional[str]:
     patterns = ["chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell*",
                 "chromium-*/chrome-*/chrome.exe", "chromium-*/chrome-*/chrome",
                 "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"]
-    for pat in patterns:
+    for pat in patterns if headless else patterns[1:]:
         for hit in sorted(glob.glob(str(root / pat))):
             if os.path.isfile(hit):
                 return hit
@@ -161,6 +165,7 @@ def _child_env() -> Dict[str, str]:
     src_root = str(Path(forge.__file__).resolve().parent.parent)
     env["PYTHONPATH"] = src_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PYTHONUNBUFFERED"] = "1"
+    env.pop(_session.CALLER, None)               # only the worker itself may set this
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
@@ -362,6 +367,11 @@ def _strlist(v: Any, cap: int = MAX_LIST, n: int = 1000) -> List[str]:
     return [(x if isinstance(x, str) else str(x))[:n] for x in v[:cap]]
 
 
+def _isolated(ready: Dict[str, Any]) -> bool:
+    net = ready.get("network")
+    return isinstance(net, dict) and net.get("isolation") == "enforced" and ready.get("chromium_sandbox") is True
+
+
 def _browser_version(channel: str) -> Any:
     """Version of the browser Playwright will launch, from its own manifest (no browser is started)."""
     if channel:
@@ -405,6 +415,7 @@ class PlaywrightSandbox:
         c = self.config
         return {"name": self.name, "browser": {"channel": c.browser_channel or "bundled chromium",
                                                "version": _browser_version(c.browser_channel)},
+                "network_isolation": _isolation.MECHANISM, "chromium_sandbox": True,
                 "timeout_s": c.timeout_s, "headless": c.headless, "reuse_browser": c.reuse_browser, "max_code_bytes": c.max_code_bytes,
                 "worker_limits": self._worker_limits(c.worker_limits).to_dict(), "timeout_grace_s": GRACE_S,
                 "max_task_timeout_s": self._max_timeout_s(c.worker_limits),
@@ -416,6 +427,8 @@ class PlaywrightSandbox:
     def available(self) -> bool:
         if self._available is None:
             ok, info = probe_available(self.config.browser_channel)
+            if ok and not _isolation.platform_supported():
+                ok, info = False, _isolation.unavailable("implemented only for Windows so far").message
             self._available = ok
             self._unavailable_reason = "" if ok else info
         return self._available
@@ -538,7 +551,10 @@ class PlaywrightSandbox:
                 raise SandboxUnavailable(str(err.get("message", "sandbox worker failed to start"))[:500],
                                          details={"worker": err.get("details", {})})
             if msg.get("event") == "ready":
-                h.ready = {k: msg.get(k) for k in ("pid", "launch_s", "browser_version", "chromium_sandbox")}
+                h.ready = {k: msg.get(k) for k in ("pid", "launch_s", "browser_version", "chromium_sandbox", "network")}
+                if not _isolated(h.ready):
+                    self._drop_worker(h, kill=True)
+                    raise _isolation.unavailable("the sandbox worker did not report enforced isolation")
                 break
         self.last_start_s = time.monotonic() - t0
         self.starts += 1
@@ -621,6 +637,7 @@ class PlaywrightSandbox:
                        timeouts=timeouts)
         if cold:
             applied["worker_cold_start_s"] = round(self.last_start_s or 0.0, 4)
+        applied["network"] = _isolation.describe(h.ready.get("network"), 0)
         try:
             h.send(self._payload(rid, request))
         except (OSError, ValueError):
@@ -683,6 +700,7 @@ class PlaywrightSandbox:
         return out
 
     def _timeout_result(self, h, t0, blocked, applied, request, cpu_before) -> SandboxResult:
+        applied["network"] = _isolation.describe(h.ready.get("network"), len(blocked))
         usage = self._usage(h, t0, applied, cpu_before, killed_by="wall_timeout")
         self._drop_worker(h, kill=True, reason="wall_timeout")
         usage.exit_code = h.proc.poll()
@@ -699,6 +717,7 @@ class PlaywrightSandbox:
             except subprocess.TimeoutExpired:
                 pass
         self._drop_worker(h, kill=True)
+        applied["network"] = _isolation.describe(h.ready.get("network"), len(blocked))
         code = h.proc.poll()
         usage = LimitedRunResult(exit_code=code, wall_s=round(time.monotonic() - t0, 4), limits_applied=applied)
         err = SandboxError(message, details={"exit_code": code, "stderr": h.tail()})
@@ -708,6 +727,8 @@ class PlaywrightSandbox:
     def _result_from_worker(self, msg: Dict[str, Any], request: SandboxRequest,
                             usage: LimitedRunResult) -> SandboxResult:
         res = msg.get("result") if isinstance(msg.get("result"), dict) else {}
+        if isinstance(res.get("network"), dict):
+            usage.limits_applied["network"] = _isolation.describe(res["network"], len(_strlist(res.get("blocked_requests"))))
         raw_checks = res.get("checks") if isinstance(res.get("checks"), list) else []
         checks = []
         for c in raw_checks[:len(request.checks)]:
@@ -797,6 +818,7 @@ class PlaywrightSandbox:
                                                      timeouts=timeouts))
         blocked: List[str] = []
         reply = None
+        ready: Dict[str, Any] = {}
         for raw in (run.stdout or "").splitlines():
             try:
                 obj = json.loads(raw)
@@ -806,11 +828,17 @@ class PlaywrightSandbox:
                 continue
             if obj.get("event") == "fatal":
                 err = obj.get("error") if isinstance(obj.get("error"), dict) else {}
-                raise SandboxUnavailable(str(err.get("message", "sandbox worker failed to start"))[:500])
-            if obj.get("event") == "blocked" and obj.get("id") == rid:
+                raise SandboxUnavailable(str(err.get("message", "sandbox worker failed to start"))[:500],
+                                         details=err.get("details") if isinstance(err.get("details"), dict) else {})
+            if obj.get("event") == "ready":
+                ready = obj
+            elif obj.get("event") == "blocked" and obj.get("id") == rid:
                 blocked.append(str(obj.get("url"))[:500])
             elif obj.get("id") == rid and ("result" in obj or "error" in obj):
                 reply = obj
+        if reply is not None and not _isolated(ready):
+            raise _isolation.unavailable("the sandbox worker did not report enforced isolation")
+        usage.limits_applied["network"] = _isolation.describe(ready.get("network"), len(blocked))
         if reply is None:
             timed_out = run.killed_by == "wall_timeout" or "killed" in clock
             if "killed" in clock:
