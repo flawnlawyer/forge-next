@@ -1,0 +1,242 @@
+[
+ {
+  "where": "control",
+  "program": "curl (getaddrinfo)",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 28,
+  "output": "curl: (28) Connection timed out after 5004 milliseconds",
+  "got_address": false,
+  "cache_after": 0
+ },
+ {
+  "where": "control",
+  "program": "curl (getaddrinfo)",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 28,
+  "output": "curl: (28) Connection timed out after 5019 milliseconds",
+  "got_address": false,
+  "cache_after": 0
+ },
+ {
+  "where": "control",
+  "program": "curl (getaddrinfo)",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 28,
+  "output": "curl: (28) Connection timed out after 5010 milliseconds",
+  "got_address": false,
+  "cache_after": 0
+ },
+ {
+  "where": "control",
+  "program": "ping",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 1,
+  "output": "Pinging <name> [192.0.2.7] with 32 bytes of data:\nRequest timed out.\n\nPing statistics for 192.0.2.7:\n    Packets: Sent = 1, Received = 0, Lost = 1 (100% loss),",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "ping",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 1,
+  "output": "Pinging <name> [192.0.2.7] with 32 bytes of data:\nRequest timed out.\n\nPing statistics for 192.0.2.7:\n    Packets: Sent = 1, Received = 0, Lost = 1 (100% loss),",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "ping",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 1,
+  "output": "Pinging <name> [192.0.2.7] with 32 bytes of data:\nRequest timed out.\n\nPing statistics for 192.0.2.7:\n    Packets: Sent = 1, Received = 0, Lost = 1 (100% loss),",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "DnsQuery (Resolve-DnsName)",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "192.0.2.7",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "DnsQuery (Resolve-DnsName)",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "192.0.2.7",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "DnsQuery (Resolve-DnsName)",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "192.0.2.7",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "nslookup (own UDP)",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "Server:  <resolver>\nAddress:  <resolver address>\n\nName:    <name>\nAddress:  192.0.2.7\n\nNon-authoritative answer:",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "nslookup (own UDP)",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "Server:  <resolver>\nAddress:  <resolver address>\n\nName:    <name>\nAddress:  192.0.2.7\n\nNon-authoritative answer:",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "control",
+  "program": "nslookup (own UDP)",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "Server:  <resolver>\nAddress:  <resolver address>\n\nName:    <name>\nAddress:  192.0.2.7\n\nNon-authoritative answer:",
+  "got_address": true,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "curl (getaddrinfo)",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 6,
+  "output": "curl: (6) Could not resolve host: <name>",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "curl (getaddrinfo)",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 6,
+  "output": "curl: (6) Could not resolve host: <name>",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "curl (getaddrinfo)",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 6,
+  "output": "curl: (6) Could not resolve host: <name>",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "ping",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 1,
+  "output": "Ping request could not find host <name>. Please check the name and try again.",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "ping",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 1,
+  "output": "Ping request could not find host <name>. Please check the name and try again.",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "ping",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 1,
+  "output": "Ping request could not find host <name>. Please check the name and try again.",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "DnsQuery (Resolve-DnsName)",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "native 5 <name> : Access is denied",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "DnsQuery (Resolve-DnsName)",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "native 5 <name> : Access is denied",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "DnsQuery (Resolve-DnsName)",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "native 5 <name> : Access is denied",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "nslookup (own UDP)",
+  "run": 0,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "Server:  UnKnown\nAddress:  127.0.0.1\n\n*** Default servers are not available\n\n*** UnKnown can't find <name>: No response from server",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "nslookup (own UDP)",
+  "run": 1,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "Server:  UnKnown\nAddress:  127.0.0.1\n\n*** Default servers are not available\n\n*** UnKnown can't find <name>: No response from server",
+  "got_address": false,
+  "cache_after": 9701
+ },
+ {
+  "where": "container",
+  "program": "nslookup (own UDP)",
+  "run": 2,
+  "cache_before": 9701,
+  "exit": 0,
+  "output": "Server:  UnKnown\nAddress:  127.0.0.1\n\n*** Default servers are not available\n\n*** UnKnown can't find <name>: No response from server",
+  "got_address": false,
+  "cache_after": 9701
+ }
+]

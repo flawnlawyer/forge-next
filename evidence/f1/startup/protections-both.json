@@ -1,0 +1,98 @@
+[
+ {
+  "type": "browser",
+  "sandbox_type": null,
+  "integrity": "0x1000",
+  "restricted": false,
+  "app_container": true,
+  "capabilities": 0,
+  "restricting_sids": 0,
+  "enabled_groups": 10,
+  "privileges": 2,
+  "mitigations": {
+   "DEP": "?",
+   "ASLR": 15,
+   "DynamicCode": 0,
+   "StrictHandle": 3,
+   "Win32kLockdown": 0,
+   "ExtensionPoints": 0,
+   "CFG": 1,
+   "SignatureOrRCI": 0,
+   "FontDisable": 0,
+   "ImageLoad": 0,
+   "SideChannel": 0
+  }
+ },
+ {
+  "type": "gpu-process",
+  "sandbox_type": null,
+  "integrity": "0x1000",
+  "restricted": true,
+  "app_container": true,
+  "capabilities": 0,
+  "restricting_sids": 5,
+  "enabled_groups": 5,
+  "privileges": 1,
+  "mitigations": {
+   "DEP": "?",
+   "ASLR": 15,
+   "DynamicCode": 0,
+   "StrictHandle": 3,
+   "Win32kLockdown": 4,
+   "ExtensionPoints": 1,
+   "CFG": 1,
+   "SignatureOrRCI": 5,
+   "FontDisable": 1,
+   "ImageLoad": 3,
+   "SideChannel": 1
+  }
+ },
+ {
+  "type": "utility:network.mojom.NetworkService",
+  "sandbox_type": "none",
+  "integrity": "0x1000",
+  "restricted": false,
+  "app_container": true,
+  "capabilities": 0,
+  "restricting_sids": 0,
+  "enabled_groups": 10,
+  "privileges": 2,
+  "mitigations": {
+   "DEP": "?",
+   "ASLR": 15,
+   "DynamicCode": 0,
+   "StrictHandle": 3,
+   "Win32kLockdown": 0,
+   "ExtensionPoints": 0,
+   "CFG": 1,
+   "SignatureOrRCI": 0,
+   "FontDisable": 0,
+   "ImageLoad": 0,
+   "SideChannel": 0
+  }
+ },
+ {
+  "type": "renderer",
+  "sandbox_type": null,
+  "integrity": "0x0",
+  "restricted": true,
+  "app_container": true,
+  "capabilities": 0,
+  "restricting_sids": 1,
+  "enabled_groups": 2,
+  "privileges": 0,
+  "mitigations": {
+   "DEP": "?",
+   "ASLR": 15,
+   "DynamicCode": 0,
+   "StrictHandle": 3,
+   "Win32kLockdown": 5,
+   "ExtensionPoints": 1,
+   "CFG": 1,
+   "SignatureOrRCI": 5,
+   "FontDisable": 1,
+   "ImageLoad": 3,
+   "SideChannel": 1
+  }
+ }
+]

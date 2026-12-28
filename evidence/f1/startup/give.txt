@@ -1,0 +1,25 @@
+stations given 1 children null
+crashed contained True sandbox True failing calls 98
+{
+"code": "0x80000003",
+"at": "chrome-headless-shell.exe+0x24BF7E8",
+"last_error": 5,
+"last_status": "0xc0000022",
+"bytes": "ffff4c89f1e83eae6000e957fbffff4c89f9e831ae6000e99efaffffe8e7847100e920ffffffe89daf6000e962feffffcc0f0b4c89f1e80dae6000e9effeffff4c89f9e800ae6000",
+"stack": [],
+"log_index": 98
+}
+NtOpenSection 0xC0000034 FAIL ['KernelBase.dll+0x1962F', 'user32.dll+0x5207E', 'user32.dll+0x5F0C6', 'user32.dll+0x4BAA4']
+NtQueryAttributesFile 0xC0000034 FAIL ['KernelBase.dll+0x1962F', 'user32.dll+0x5207E', 'user32.dll+0x5F0C6', 'user32.dll+0x4BAA4']
+NtUserCreateWindowStation 0x0 -> handle supplied FAIL []
+NtUserCreateWindowStation 0x1A0  ['user32.dll+0x5C9A7', 'chrome-headless-shell.exe+0x42D7E2A', 'chrome-headless-shell.exe+0xC25909', 'chrome-headless-shell.exe+0x478E5FF']
+NtUserGetObjectInformation 0x0 FAIL []
+NtUserGetObjectInformation 0x1  []
+NtUserGetThreadDesktop 0x184  []
+NtQuerySecurityObject 0xC0000023 FAIL []
+NtUserGetProcessWindowStation 0x180  []
+NtUserSetProcessWindowStation 0x1  []
+NtUserGetProcessWindowStation 0x1A0  []
+NtUserCreateDesktopEx 0x0 FAIL []
+NtUserSetProcessWindowStation 0x1  []
+NtUserCloseWindowStation 0x1  []

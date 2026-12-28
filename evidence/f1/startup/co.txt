@@ -1,0 +1,9 @@
+luid d7757f1100000000
+station Service-0x0-117f75d7$ new err 0
+launched 0.25
+eval 2
+shot 291
+   11060 {'il': '0x1000', 'restricted': False, 'ac': True, 'caps': 0}
+   25116 {'il': '0x1000', 'restricted': True, 'ac': True, 'caps': 0}
+   26132 {'il': '0x1000', 'restricted': False, 'ac': True, 'caps': 0}
+   10900 {'il': '0x0', 'restricted': True, 'ac': True, 'caps': 0}

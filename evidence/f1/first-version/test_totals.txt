@@ -1,0 +1,14 @@
+Final suite, corrected source, run in seven parts (py -3.13 -m pytest -q)
+core: 708 passed in 55.65s
+mid: 313 passed, 4 skipped in 67.28s (0:01:07)
+net: 54 passed in 71.44s (0:01:11)
+resources: 105 passed, 2 skipped in 13.64s
+sandbox: 156 passed, 25 deselected in 101.49s (0:01:41)
+security: 200 passed in 87.07s (0:01:27)
+slow: 25 passed, 156 deselected in 101.36s (0:01:41)
+
+Baseline suite, commit 3247f6e, run in four parts
+resources: 105 passed, 2 skipped in 13.70s
+rest: 1021 passed, 4 skipped in 126.83s (0:02:06)
+sandbox: 174 passed in 181.93s (0:03:01)
+security: 198 passed in 80.97s (0:01:20)

@@ -1,0 +1,54 @@
+{
+ "mode": "forge",
+ "page_result": {
+  "http_ipv4": [
+   "log: RESULT failed TypeError: Failed to fetch",
+   "reported",
+   "enforced"
+  ],
+  "http_ipv6": [
+   "log: RESULT failed TypeError: Failed to fetch",
+   "reported",
+   "enforced"
+  ],
+  "https_name": [
+   "log: RESULT failed TypeError: Failed to fetch",
+   "reported",
+   "enforced"
+  ],
+  "image_name": [
+   "log: RESULT failed error",
+   "reported",
+   "enforced"
+  ],
+  "websocket": [
+   "not run here: S1, a blocked WebSocket hangs the request; covered by test_websocket_reaches_nothing"
+  ],
+  "stun_udp": [
+   "log: RESULT failed SecurityError: RTCPeerConnection is disabled in the FORGE sandbox",
+   "reported",
+   "enforced"
+  ],
+  "stun_udp_ip": [
+   "log: RESULT failed SecurityError: RTCPeerConnection is disabled in the FORGE sandbox",
+   "reported",
+   "enforced"
+  ],
+  "turn_tcp": [
+   "log: RESULT failed SecurityError: RTCPeerConnection is disabled in the FORGE sandbox",
+   "reported",
+   "enforced"
+  ],
+  "turn_tls": [
+   "log: RESULT failed SecurityError: RTCPeerConnection is disabled in the FORGE sandbox",
+   "reported",
+   "enforced"
+  ]
+ },
+ "tcp_table": {},
+ "network_log": {
+  "UDP_CONNECT [2001:4860:4860::8888]:443  ": 1,
+  "UDP_CONNECT 127.0.0.1:443  ": 2,
+  "TCP_CONNECT_ATTEMPT 127.0.0.1:51597  ": 2
+ }
+}

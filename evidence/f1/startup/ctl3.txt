@@ -1,0 +1,7 @@
+[1228/125122.070:WARNING:net\dns\dns_config_service_win.cc:609] Failed to read DnsConfig.
+
+DevTools listening on ws://127.0.0.1:61365/devtools/browser/4f939f2e-3ed9-4009-83f6-47bac51922bb
+[1228/125128.566:WARNING:net\dns\dns_config_service_win.cc:609] Failed to read DnsConfig.
+stations given None children {"26364": {"integrity": "0x1000", "restricted": false, "app_container": true}, "5792": {"integrity": "0x1000", "restricted": false, "app_container": true}, "25644": {"integrity": "0x1000", "restricted": false, "app_container": true}}
+ran for the whole window contained True sandbox False failing calls 1483
+null

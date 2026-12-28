@@ -1,0 +1,5 @@
+rest: 1126 passed, 6 skipped in 146.69s (0:02:26)
+security: 264 passed in 173.73s (0:02:53)
+sbx1: 137 passed in 86.78s (0:01:26)
+sbx2: 46 passed in 125.42s (0:02:05)
+total: 1573 passed, 6 skipped, 0 failed (2026-12-28, four parallel parts)

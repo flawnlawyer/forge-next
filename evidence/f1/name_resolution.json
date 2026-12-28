@@ -1,0 +1,27 @@
+{
+ "without rule": {
+  "lookups": {
+   "HOST_RESOLVER_MANAGER_JOB": 2,
+   "HOST_RESOLVER_MANAGER_JOB_ATTACH": 1,
+   "HOST_RESOLVER_MANAGER_JOB_REQUEST_ATTACH": 1,
+   "HOST_RESOLVER_MANAGER_JOB_STARTED": 1,
+   "HOST_RESOLVER_SYSTEM_TASK": 2
+  },
+  "events by name": {
+   "navigation": [
+    "HOST_RESOLVER_MANAGER_JOB",
+    "HOST_RESOLVER_MANAGER_REQUEST"
+   ]
+  },
+  "errors": {
+   "navigation": "net::ERR_NAME_NOT_RESOLVED at http://navigation-9"
+  }
+ },
+ "with rule": {
+  "lookups": {},
+  "events by name": {},
+  "errors": {
+   "navigation": "net::ERR_NAME_NOT_RESOLVED at http://navigation-a"
+  }
+ }
+}

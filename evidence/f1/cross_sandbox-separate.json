@@ -1,0 +1,16 @@
+{
+ "control: outside a container": {
+  "list profile": "1",
+  "read profile file": "read 202",
+  "write into profile": "written",
+  "open victim process": "1000:True\n10:True\n20:True\n1:True",
+  "file appeared in the victim's profile": true
+ },
+ "attacker in FORGE's container": {
+  "list profile": "DENIED Access is denied",
+  "read profile file": "DENIED Exception calling \"Open\" with \"4\" argument(s): \"Access to the path 'C:\\Users\\<user>\\AppData\\Local\\Packages\\forge.sandbox.18964.5e757e03f8a6436df99d5853\\AC\\run-0104e76e\\Default\\chrome_debug.log' is denied.\"",
+  "write into profile": "DENIED Exception calling \"WriteAllText\" with \"2\" argument(s): \"Access to the path 'C:\\Users\\<user>\\AppData\\Local\\Packages\\forge.sandbox.18964.5e757e03f8a6436df99d5853\\AC\\run-0104e76e\\x.txt' is denied.\"",
+  "open victim process": "1000:False\n10:False\n20:False\n1:False",
+  "file appeared in the victim's profile": false
+ }
+}

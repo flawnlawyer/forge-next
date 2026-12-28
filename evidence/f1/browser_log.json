@@ -1,0 +1,177 @@
+{
+ "preconnect": {
+  "forge": {
+   "reported": [],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "dns_prefetch": {
+  "forge": {
+   "reported": [],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "prerender_link": {
+  "forge": {
+   "reported": [],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "service_worker": {
+  "forge": {
+   "reported": [],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "webtransport_frame": {
+  "forge": {
+   "reported": [],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "speculation_prefetch": {
+  "forge": {
+   "reported": [
+    "speculation:prefetch http://127.0.0.1:55016/s"
+   ],
+   "log_events": 123,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 123,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "speculation_prerender": {
+  "forge": {
+   "reported": [
+    "speculation:prerender http://127.0.0.1:55016/s"
+   ],
+   "log_events": 123,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 123,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "fetch_frame": {
+  "forge": {
+   "reported": [
+    "csp:Connecting to 'http://127.0.0.1:55016/a' violates the following Content Secu",
+    "csp:Fetch API cannot load http://127.0.0.1:55016/a. Refused to connect because i"
+   ],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 232,
+   "target_events": {
+    "CORS_REQUEST": 1,
+    "REQUEST_ALIVE": 1,
+    "URL_REQUEST_START_JOB": 1,
+    "DISK_CACHE_MEM_ENTRY_IMPL": 1,
+    "HTTP_STREAM_JOB_CONTROLLER": 1,
+    "HTTP_STREAM_JOB": 1,
+    "TCP_CLIENT_SOCKET_POOL_REQUESTED_SOCKET": 1,
+    "SOCKET_POOL_CONNECT_JOB_CREATED": 2,
+    "HOST_RESOLVER_MANAGER_REQUEST": 1
+   },
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "navigation": {
+  "forge": {
+   "reported": [
+    "http://127.0.0.1:55016/n",
+    "navigation:chrome-error://chromewebdata/"
+   ],
+   "log_events": 122,
+   "target_events": {},
+   "probe_events": 5,
+   "tripwire_hits": 0
+  },
+  "no_offline": {
+   "reported": null,
+   "log_events": 232,
+   "target_events": {
+    "CORS_REQUEST": 1,
+    "REQUEST_ALIVE": 1,
+    "URL_REQUEST_START_JOB": 1,
+    "DISK_CACHE_MEM_ENTRY_IMPL": 1,
+    "HTTP_STREAM_JOB_CONTROLLER": 1,
+    "HTTP_STREAM_JOB": 1,
+    "TCP_CLIENT_SOCKET_POOL_REQUESTED_SOCKET": 1,
+    "SOCKET_POOL_CONNECT_JOB_CREATED": 2,
+    "HOST_RESOLVER_MANAGER_REQUEST": 1
+   },
+   "probe_events": 5,
+   "tripwire_hits": 0
+  }
+ },
+ "listener_hits": []
+}

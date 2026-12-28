@@ -1,0 +1,9 @@
+cold old n 6 median 0.9311 p10 0.9046 p90 0.9383
+cold new n 6 median 1.71 p10 1.672 p90 1.735
+warm old n 72 median 0.1482 p10 0.1377 p90 0.1571
+warm new n 72 median 0.1653 p10 0.1566 p90 0.1766
+cpu old n 72 median 0.1875 p10 0.1406 p90 0.25
+cpu new n 72 median 0.2031 p10 0.1406 p90 0.2969
+peak old n 6 median 2.52e+08 p10 2.489e+08 p90 2.526e+08
+peak new n 6 median 2.797e+08 p10 2.787e+08 p90 2.799e+08
+screenshots identical old/new: 72 of 72 distinct 12
