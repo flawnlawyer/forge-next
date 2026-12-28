@@ -18,6 +18,7 @@ jobs:
         include:
           - {os: ubuntu-24.04-arm, python: "3.13"}
           - {os: ubuntu-latest, python: "3.13"}
+          - {os: ubuntu-22.04, python: "3.11"}
     env:
       PYTHONPATH: src
     steps:
@@ -44,23 +45,10 @@ jobs:
         run: |
           python -I src/forge/sandbox/_netns.py --check || { echo "falling back to the sysctl"; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; }
           python -I src/forge/sandbox/_netns.py --check
-      - name: The new limits test on the old supervisor (must fail)
-        if: always()
-        run: |
-          git fetch -q origin main && git checkout -q FETCH_HEAD -- src/forge/resources
-          python -m pytest tests/resources -q -k "other_sessions or follows_descendants" || true
-          git checkout -q HEAD -- src/forge/resources
-          python -m pytest tests/resources -q -k "other_sessions or follows_descendants"
-      - run: python evidence/posix/scripts/capability_holders.py capabilities.json 30
-        if: always()
-      - run: for i in 1 2 3 4 5; do python -m pytest tests/security/test_sec_linux_namespaces.py -q -k "die or ends_with or state_of" | tail -3; done
-        if: always()
-      - run: python -m pytest tests/security/test_sec_linux_namespaces.py tests/security/test_sec_network_isolation.py -q -s --durations=10
-        if: always()
-      - run: python -m pytest tests/sandbox tests/integration tests/resources tests/security/test_sec_sandbox_corpus.py -q -m "not live" --durations=10
+      - run: python evidence/posix/scripts/memory_reservation.py memory.json
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: caps-${{ matrix.os }}
-          path: capabilities.json
+          name: memory-${{ matrix.os }}
+          path: memory.json
