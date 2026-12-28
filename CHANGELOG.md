@@ -12,7 +12,7 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ### Fixed
 - **Linux process limits missed Chromium.** Playwright starts it in a session of its own, so its memory and CPU time were not counted and the kill did not
   reach it. The supervisor now follows descendants. It counts private and shared memory instead of RSS, which counts shared program files once per process.
-  A worker stopped for its memory is reported as `resource_exhausted`.
+  A worker stopped for its memory is reported as `resource_exhausted`. `job_memory_bytes` now also lowers the cap of the tree on Linux.
 - **Sandbox: a healthy Windows browser is no longer refused by mistake.** The isolation check could take another worker's
   browser for its own, because Windows reuses process numbers, and it did not wait for a process that was just ending. Both
   refused the page; neither let anything out. In a stress test on GitHub's Windows machines that repeats the check 20 times
@@ -36,7 +36,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ### Changed
 - **Limits: the Linux memory cap is enforced by the kernel for each process** (`RLIMIT_DATA`). It was only polled every 100 ms, so
-  a fast child could allocate 300 MB under a 256 MB cap. The sum over all processes is still polled.
+  a fast child could allocate 300 MB under a 256 MB cap. The sum over all processes is still polled. For the sandbox worker this cap is
+  at least 1 GiB, because it counts reserved memory and Playwright's driver does not start below about 714 MiB on x86-64.
 - **Benchmarks: an outage no longer counts against the strategy** (audit F2). A trial that lost a candidate to the browser,
   model server, admission control, storage or scoring code has the new outcome `infrastructure_failed`. It is kept, counted
   and shown, but is in no average, and a comparison with such a run gives no interval, p-value or effect size. Failures of

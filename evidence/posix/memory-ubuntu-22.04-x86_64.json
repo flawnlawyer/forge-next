@@ -1,0 +1,310 @@
+{
+ "system": "Linux-6.8.0-1077-azure-x86_64-with-glibc2.35",
+ "python": "3.11.18",
+ "cpus": 4,
+ "runs": [
+  {
+   "cap_mib": 1536,
+   "rlimit_data": false,
+   "peak_sum_used_mib": 193.6,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 416.8,
+     "used": 25.8
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.4,
+     "used": 17.0
+    },
+    "chrome-headless renderer": {
+     "VmData": 690.6,
+     "used": 19.0
+    },
+    "chrome-headless utility": {
+     "VmData": 150.2,
+     "used": 8.9
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.2,
+     "used": 7.8
+    },
+    "exe utility": {
+     "VmData": 9.2,
+     "used": 1.4
+    },
+    "node": {
+     "VmData": 1.4,
+     "used": 2.6
+    },
+    "node-MainThread": {
+     "VmData": 712.3,
+     "used": 75.4
+    },
+    "python": {
+     "VmData": 54.8,
+     "used": 22.0
+    }
+   }
+  },
+  {
+   "cap_mib": 512,
+   "rlimit_data": false,
+   "peak_sum_used_mib": 195.3,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 448.7,
+     "used": 25.8
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 252.8,
+     "used": 15.8
+    },
+    "chrome-headless renderer": {
+     "VmData": 690.6,
+     "used": 18.9
+    },
+    "chrome-headless utility": {
+     "VmData": 150.2,
+     "used": 8.9
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.2,
+     "used": 7.8
+    },
+    "exe utility": {
+     "VmData": 9.2,
+     "used": 1.4
+    },
+    "node-MainThread": {
+     "VmData": 711.9,
+     "used": 74.9
+    },
+    "python": {
+     "VmData": 54.8,
+     "used": 22.0
+    }
+   }
+  },
+  {
+   "cap_mib": 512,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 25.4,
+   "ok": [
+    false
+   ],
+   "errors": [
+    "Connection closed while reading from the driver",
+    "{'worker': {}}"
+   ],
+   "stderr": "",
+   "peak_mib": {
+    "node": {
+     "VmData": 1.2,
+     "used": 2.3
+    },
+    "node-MainThread": {
+     "VmData": 83.4,
+     "used": 4.2
+    },
+    "python": {
+     "VmData": 38.5,
+     "used": 21.2
+    }
+   }
+  },
+  {
+   "cap_mib": 512,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 25.4,
+   "ok": [
+    false
+   ],
+   "errors": [
+    "Connection closed while reading from the driver",
+    "{'worker': {}}"
+   ],
+   "stderr": "",
+   "peak_mib": {
+    "node-MainThread": {
+     "VmData": 83.4,
+     "used": 4.2
+    },
+    "python": {
+     "VmData": 38.5,
+     "used": 21.2
+    }
+   }
+  },
+  {
+   "cap_mib": 640,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 69.4,
+   "ok": [
+    false
+   ],
+   "errors": [
+    "Connection closed while reading from the driver",
+    "{'worker': {}}"
+   ],
+   "stderr": "",
+   "peak_mib": {
+    "node-MainThread": {
+     "VmData": 639.7,
+     "used": 48.2
+    },
+    "python": {
+     "VmData": 38.5,
+     "used": 21.2
+    }
+   }
+  },
+  {
+   "cap_mib": 768,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 195.2,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 448.8,
+     "used": 25.8
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 252.7,
+     "used": 15.8
+    },
+    "chrome-headless renderer": {
+     "VmData": 274.6,
+     "used": 19.0
+    },
+    "chrome-headless utility": {
+     "VmData": 166.2,
+     "used": 8.9
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.2,
+     "used": 7.8
+    },
+    "node-MainThread": {
+     "VmData": 715.9,
+     "used": 76.8
+    },
+    "python": {
+     "VmData": 54.6,
+     "used": 22.0
+    }
+   }
+  },
+  {
+   "cap_mib": 1024,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 196.1,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 464.9,
+     "used": 25.9
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 252.8,
+     "used": 15.8
+    },
+    "chrome-headless renderer": {
+     "VmData": 306.3,
+     "used": 18.9
+    },
+    "chrome-headless utility": {
+     "VmData": 166.2,
+     "used": 8.9
+    },
+    "chrome-headless zygote": {
+     "VmData": 4.6,
+     "used": 7.8
+    },
+    "exe utility": {
+     "VmData": 9.2,
+     "used": 2.8
+    },
+    "node-MainThread": {
+     "VmData": 714.2,
+     "used": 75.2
+    },
+    "python": {
+     "VmData": 54.8,
+     "used": 22.0
+    }
+   }
+  },
+  {
+   "cap_mib": 1536,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 193.1,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 448.8,
+     "used": 25.8
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 252.7,
+     "used": 15.8
+    },
+    "chrome-headless renderer": {
+     "VmData": 370.3,
+     "used": 18.9
+    },
+    "chrome-headless utility": {
+     "VmData": 150.2,
+     "used": 8.9
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.2,
+     "used": 7.8
+    },
+    "exe utility": {
+     "VmData": 9.4,
+     "used": 0.7
+    },
+    "node-MainThread": {
+     "VmData": 713.5,
+     "used": 74.5
+    },
+    "python": {
+     "VmData": 54.8,
+     "used": 22.0
+    }
+   }
+  }
+ ]
+}

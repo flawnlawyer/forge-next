@@ -320,7 +320,9 @@ They also verify:
   `limits_applied` has no job-memory entry. Until it does, total tree memory is bounded only by
   `memory_bytes` × process count (`max_processes` 64) and the V8 heap flag.
 * Without `forge.resources` (fallback mode) there is no memory or CPU cap; only the host deadline applies.
-* Linux: memory enforcement is polled (100 ms) by A2's supervisor and can miss spikes. Over the limit, the whole worker is stopped and the
+* Linux: `memory_bytes` caps the whole tree by polling (100 ms), which can miss spikes. The kernel also caps each process, at `memory_bytes`
+  but never below 1 GiB: it counts memory that is only reserved, and Playwright's driver reserves 714 MiB on x86-64 while using 77 MiB
+  (`evidence/posix/memory-*.json`). So with a cap below 1 GiB one process can pass it for up to about 100 ms. Over the limit, the whole worker is stopped and the
   request fails with `resource_exhausted`; on Windows an allocation fails instead. Files in the container's temporary memory (at most
   576 MB) are not counted. `max_processes` is not enforced.
 * CSP-blocked attempts are recorded by parsing Chromium's console text ("Content Security Policy").

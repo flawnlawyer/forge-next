@@ -1,0 +1,111 @@
+{
+ "system": "Linux-6.8.0-1077-azure-x86_64-with-glibc2.35",
+ "rounds": 60,
+ "watched_to_the_end": true,
+ "processes_seen": 502,
+ "snapshots": {
+  "first processes found: 1": 28567,
+  "the two ways agree": 97776,
+  "first processes found: 0": 1485,
+  "first processes found: 2": 3,
+  "first processes found: 4": 2
+ },
+ "capability_holders": {
+  "zygote, capabilities 0x200000 over a namespace inside the container, first processes found: 1": 3370,
+  "zygote, capabilities 0x200000 over a namespace inside the container, first processes found: 4": 2,
+  "zygote, capabilities 0x1ffffffffff over a namespace inside the container, first processes found: 1": 3
+ },
+ "examples": {
+  "zygote, capabilities 0x200000 over a namespace inside the container, first processes found: 1": {
+   "net": "net:[4026532310]",
+   "user": "user:[4026532295]",
+   "pid": "pid:[4026532309]",
+   "mnt": "mnt:[4026532303]",
+   "net_owners": [
+    "user:[4026532308]",
+    "user:[4026532302]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  },
+  "zygote, capabilities 0x200000 over a namespace inside the container, first processes found: 4": {
+   "net": "net:[4026532310]",
+   "user": "user:[4026532295]",
+   "pid": "pid:[4026532309]",
+   "mnt": "mnt:[4026532304]",
+   "net_owners": [
+    "user:[4026532308]",
+    "user:[4026532302]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  },
+  "zygote, capabilities 0x1ffffffffff over a namespace inside the container, first processes found: 1": {
+   "net": "net:[4026532372]",
+   "user": "user:[4026532295]",
+   "pid": "pid:[4026532365]",
+   "mnt": "mnt:[4026532304]",
+   "net_owners": [
+    "user:[4026532309]",
+    "user:[4026532303]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2199023255551,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  }
+ },
+ "holders_whose_container_has_no_single_first_process": [
+  {
+   "net": "net:[4026532310]",
+   "user": "user:[4026532295]",
+   "pid": "pid:[4026532309]",
+   "mnt": "mnt:[4026532304]",
+   "net_owners": [
+    "user:[4026532308]",
+    "user:[4026532302]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote",
+   "first_processes": 4,
+   "old_test_would_object": true
+  },
+  {
+   "net": "net:[4026532369]",
+   "user": "user:[4026532425]",
+   "pid": "pid:[4026532368]",
+   "mnt": "mnt:[4026532303]",
+   "net_owners": [
+    "user:[4026532367]",
+    "user:[4026532302]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote",
+   "first_processes": 4,
+   "old_test_would_object": true
+  }
+ ]
+}

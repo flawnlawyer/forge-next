@@ -151,7 +151,7 @@ Peak memory = max(VmHWM of the main child, polled sum).
 
 | Limit | Windows | Linux |
 |---|---|---|
-| memory | enforced by the kernel per process (commit; allocations fail at the cap) | `RLIMIT_DATA` per process in the kernel; the sum over the tree is polled every 100 ms, then the tree is killed (can miss short spikes of the sum); RLIMIT_AS only if opted in |
+| memory | enforced by the kernel per process (commit; allocations fail at the cap) | `RLIMIT_DATA` per process in the kernel; the sum over the tree is polled every 100 ms against the smaller of `memory_bytes` and `job_memory_bytes`, then the tree is killed (can miss short spikes of the sum); RLIMIT_AS only if opted in |
 | cpu_time | job-wide, supervisor at 20 ms + kernel job time backstop; measured overshoot 0–0.031 s | supervisor on session sum + RLIMIT_CPU per process |
 | cpu_rate | Job Object hard cap (holds on average, M0) | not enforced (needs cgroups) |
 | max_processes | Job active-process limit (creation fails) | not enforced (RLIMIT_NPROC is per-user) |

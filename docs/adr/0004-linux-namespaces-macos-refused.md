@@ -76,5 +76,5 @@ The only combination that works turns the native sandbox off, so macOS stays una
 - Refused: running as root, Chrome, Edge and headed mode. Inside most containers user namespaces or `/proc` are restricted, and FORGE refuses there too.
 - Out of scope: kernel flaws. User namespaces give unprivileged programs access to more kernel code, which is why Ubuntu restricts them.
 - Chromium itself leaves its main, network and, in this configuration, GPU process without a sandbox of their own on Linux. They have the container.
-- Memory is still policed by polling. `max_processes` and `cpu_rate_cores` are not enforced on Linux.
+- The memory of the whole tree is capped by polling; the kernel caps only each process, at 1 GiB or more (`docs/modules/sandbox.md`). `max_processes` and `cpu_rate_cores` are not enforced on Linux.
 - No exploit was tested.
