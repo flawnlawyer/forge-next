@@ -46,7 +46,11 @@ def net():
 # ------------------------------------------------------------------ controls: no boundary
 @pytest.fixture(scope="module")
 def open_page_hits(net):
-    """Run the escaping vectors as the vulnerable version did: interception, offline mode, CSP and stubs only."""
+    """Run the escaping vectors with interception, CSP and stubs only.
+
+    Without offline mode, which the vulnerable version also used: it does not stop them in Chromium 151 (Playwright 1.62) but
+    does in 161 (1.66.1), and then the listeners would not be shown to notice anything (evidence/f1/offline_mode-*.json).
+    """
     sync_api = pytest.importorskip("playwright.sync_api")
     from forge.sandbox._harness import build_harness
     from forge.sandbox._worker import CHROMIUM_ARGS
@@ -54,7 +58,7 @@ def open_page_hits(net):
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch(args=CHROMIUM_ARGS, chromium_sandbox=True)
         for name in ESCAPED:
-            ctx = browser.new_context(offline=True, service_workers="block")
+            ctx = browser.new_context(service_workers="block")
             ctx.route("**/*", lambda route: route.abort())
             page = ctx.new_page()
             page.set_content(build_harness(_request("")))

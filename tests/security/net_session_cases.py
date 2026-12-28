@@ -126,6 +126,8 @@ def test_tripwire_catches_webrtc_from_an_open_browser(worker, monkeypatch, net):
     monkeypatch.setattr(_isolation, "FRAME_GUARD_JS", "")
     monkeypatch.setattr(_isolation, "verify_browser", lambda exe, **kw: 1)
     worker.start()
+    new_context = worker.browser.new_context            # offline mode alone stops this vector in Chromium 161, before the tripwire
+    monkeypatch.setattr(worker.browser, "new_context", lambda **kw: new_context(**dict(kw, offline=False)))
     net.take(0)
     res = worker.execute(1, _request(net.fill(VECTORS["webrtc_frame_turn_tcp"])))["result"]
     assert net.take() == [] and res["network"]["isolation"] == "failed" and res["network"]["escaped"]
