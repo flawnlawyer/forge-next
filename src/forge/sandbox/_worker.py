@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
-from forge.sandbox import _appcontainer, _isolation, _session
+from forge.sandbox import _isolation, _session
 from forge.sandbox._timeout import check_timeout
 from forge.sandbox._harness import (BLOCKED_MARKER, CRASH_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
                                     build_harness, build_trusted_world, check_js, crash_guard_js, split_check)
@@ -174,7 +174,8 @@ class Worker:
     def _launch(self) -> None:
         """Start Chromium inside the network-less container and prove it before any request. No open fallback."""
         if not _isolation.platform_supported():
-            raise _isolation.unavailable("implemented only for Windows so far")
+            raise _isolation.refused()
+        _isolation.require_tested_browser(self.channel, self.headless)
         from forge.sandbox._playwright import find_browser
         try:
             if not self.exe:
@@ -182,7 +183,7 @@ class Worker:
                 if not found:
                     raise SandboxUnavailable("no Chromium executable found")
                 self.exe = _isolation.container_browser(found)
-            if self.station is None:
+            if _isolation.NEEDS_SESSION and self.station is None:
                 self.station = _session.create_window_station()
             if self.tripwire is None:
                 self.tripwire = _isolation.Tripwire()
@@ -267,8 +268,7 @@ class Worker:
         if self.tripwire is not None:
             self.tripwire.close()
         try:
-            if _isolation.platform_supported():
-                _appcontainer.unregister(_appcontainer.own_container())
+            _isolation.remove_container()
         except OSError:
             pass                                    # the next worker removes it
 
@@ -576,7 +576,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--fresh-browser", action="store_true", help="new browser per request")
     ap.add_argument("--started-file", default="", help="created when a request starts; the host times it from there")
     args = ap.parse_args(argv)
-    if _isolation.platform_supported() and not _session.entered():
+    if _isolation.NEEDS_SESSION and not _session.entered():
         try:
             return _session.run_in_new_session([sys.executable, "-m", "forge.sandbox._worker"]
                                                + list(sys.argv[1:] if argv is None else argv))

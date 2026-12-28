@@ -9,11 +9,12 @@ Layers of defence (see docs/modules/sandbox.md):
      timeout is the request's, capped by ``SandboxConfig.timeout_s``, in every execution mode.
      The worker itself lives at most ``worker_limits.wall_timeout_s``, idle or not; it is replaced
      between requests, and a request that cannot fit in that time is refused.
-  3. Network boundary: Chromium runs in a Windows AppContainer without network capabilities (``_isolation``).
+  3. Network boundary: Chromium runs in a Windows AppContainer without network capabilities, or in Linux namespaces without a
+     network (``_isolation``).
      A worker that does not report verified isolation is refused; there is no unrestricted fallback.
   4. Inside Chromium: fresh offline BrowserContext per request, every request aborted by interception,
      CSP ``default-src 'none'``, API stubs, V8 heap cap. Chromium's native sandbox is on
-     and verified on the renderer's token (``_session`` makes it work inside the container).
+     and verified on the renderer from outside (on Windows ``_session`` makes it work inside the container).
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import forge
 from forge.contracts.config import SandboxConfig
-from forge.contracts.errors import (ForgeError, LimitsUnavailable, SandboxError, SandboxTimeout,
+from forge.contracts.errors import (ForgeError, LimitsUnavailable, ResourceExhausted, SandboxError, SandboxTimeout,
                                     SandboxUnavailable, ValidationError)
 from forge.contracts.types import (ArtifactRef, CheckResult, LimitedRunResult, ProcessLimits, SandboxRequest,
                                    SandboxResult)
@@ -59,6 +60,9 @@ MAX_LIST = 200
 NOT_STARTED = {"program_started": False}     # in the details of an error: the generated program cannot have caused it
 MIN_PROCESSES = 32                 # Chromium spawns ~6-10 processes; a low active-process cap breaks launch
 DEFAULT_MAX_PROCESSES = 64
+# Linux counts memory a process only reserves (RLIMIT_DATA). Playwright's driver reserves 714 MiB on x86-64, uses 77 MiB and
+# does not start below that (evidence/posix/memory-*.json).
+LINUX_MIN_PROCESS_MEMORY = 1024 * 1024 * 1024
 _SECRET_ENV = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|AUTH)", re.I)
 _EOF = object()
 
@@ -107,9 +111,10 @@ def find_browser(channel: str = "", *, headless: bool = True) -> Optional[str]:
     if root is None or not root.is_dir():
         return None
     patterns = ["chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell*",
+                "chromium_headless_shell-*/chrome-linux/headless_shell",
                 "chromium-*/chrome-*/chrome.exe", "chromium-*/chrome-*/chrome",
                 "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"]
-    for pat in patterns if headless else patterns[1:]:
+    for pat in patterns if headless else patterns[2:]:
         for hit in sorted(glob.glob(str(root / pat))):
             if os.path.isfile(hit):
                 return hit
@@ -433,7 +438,7 @@ class PlaywrightSandbox:
         if self._available is None:
             ok, info = probe_available(self.config.browser_channel)
             if ok and not _isolation.platform_supported():
-                ok, info = False, _isolation.unavailable("implemented only for Windows so far").message
+                ok, info = False, _isolation.refused().message
             self._available = ok
             self._unavailable_reason = "" if ok else info
         return self._available
@@ -477,6 +482,8 @@ class PlaywrightSandbox:
 
         On Windows ``memory_bytes`` is a PER-PROCESS commit cap (each Chromium process gets it);
         ``job_memory_bytes`` (contracts v1.2) caps the whole tree and defaults to ``memory_bytes``.
+        On Linux the tree's cap is never above ``memory_bytes``, but the kernel's cap per process is at least
+        ``LINUX_MIN_PROCESS_MEMORY``, because it counts reserved memory too.
         """
         maxp = limits.max_processes
         maxp = DEFAULT_MAX_PROCESSES if maxp is None else max(int(maxp), MIN_PROCESSES)
@@ -484,6 +491,9 @@ class PlaywrightSandbox:
         if job_mem is None:
             job_mem = limits.memory_bytes
         kw: Dict[str, Any] = dict(kill_on_close=True, max_processes=maxp)
+        if sys.platform.startswith("linux") and limits.memory_bytes is not None:
+            job_mem = min(job_mem, limits.memory_bytes)
+            kw["memory_bytes"] = max(limits.memory_bytes, LINUX_MIN_PROCESS_MEMORY)
         if hasattr(limits, "job_memory_bytes"):
             kw["job_memory_bytes"] = job_mem
         return dataclasses.replace(limits, **kw)
@@ -726,6 +736,10 @@ class PlaywrightSandbox:
         code = h.proc.poll()
         usage = LimitedRunResult(exit_code=code, wall_s=round(time.monotonic() - t0, 4), limits_applied=applied)
         err = SandboxError(message, details={"exit_code": code, "stderr": h.tail(), **details})
+        # On Windows an allocation fails at the limit and the page crashes. On Linux the supervisor ends the whole worker.
+        if sys.platform != "win32" and h.stats().get("killed_by") == "memory":
+            usage.killed_by = "memory"
+            err = ResourceExhausted("the sandbox worker exceeded its memory limit and was stopped", details={"exit_code": code, **details})
         return SandboxResult(ok=False, duration_s=usage.wall_s, error=err.to_dict(), blocked_requests=blocked,
                              resource_usage=usage)
 

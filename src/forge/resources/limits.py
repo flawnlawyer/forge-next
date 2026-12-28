@@ -16,10 +16,11 @@ Windows (Job Object, design from M0 evidence, see ``docs/modules/resources.md``)
 POSIX: new session (``start_new_session``), ``RLIMIT_CPU`` per process as a backstop,
 ``RLIMIT_AS`` only when explicitly requested (``rlimit_as=True``; Chromium reserves huge
 virtual ranges and breaks under it), and a supervisor polling RSS/CPU of the session via
-``/proc`` that ``killpg``s on violation. On Linux ``RLIMIT_DATA`` also caps each process in the
+``/proc`` that kills on violation. On Linux ``RLIMIT_DATA`` also caps each process in the
 kernel (private writable memory, not address space that is only reserved). Without it a child
-could allocate past the cap between two polls. The sum over the session is still polled
-(100 ms group scans) and can miss short spikes; processes that call ``setsid`` escape it.
+could allocate past the cap between two polls. The sum over the tree is still polled (100 ms
+scans) and can miss short spikes. Processes that call ``setsid`` are counted and killed as long
+as their parents live (Chromium does this); one whose parent has ended escapes the polling.
 
 ``killed_by`` attribution: "wall_timeout", "cpu_time", "cancel" are exact (FORGE killed the
 tree, or the job CPU-time limit fired: exit code 0xC0000044 / END_OF_JOB_TIME). "memory" on
@@ -75,6 +76,13 @@ def _validate(argv: Sequence[str], limits: ProcessLimits) -> List[str]:
     return out
 
 
+def _polled_memory_cap(limits: ProcessLimits) -> Optional[int]:
+    """Cap on the summed memory of the tree on POSIX: the smaller of ``memory_bytes`` and ``job_memory_bytes``."""
+    if limits.memory_bytes is None or limits.job_memory_bytes is None:
+        return limits.memory_bytes
+    return min(limits.memory_bytes, limits.job_memory_bytes)
+
+
 def _posix_supported() -> bool:
     if _winapi.IS_WINDOWS:
         return False
@@ -106,7 +114,7 @@ def limits_supported() -> dict:
         procfs = _procfs.available()
         notes.append("cpu_time: RLIMIT_CPU per process + supervisor on the session's summed CPU")
         if procfs:
-            notes.append("memory: RLIMIT_DATA per process (Linux) + supervisor polling session RSS every 100 ms via "
+            notes.append("memory: RLIMIT_DATA per process (Linux) + supervisor summing the tree's memory every 100 ms via "
                          "/proc (can miss short spikes of the sum); RLIMIT_AS only when rlimit_as=True (breaks Chromium)")
         else:
             notes.append("memory: no /proc; enforceable only with rlimit_as=True")
@@ -154,7 +162,7 @@ class LimitedProcess:
 
     # ------------------------------------------------------------- supervisor
     def _supervise(self) -> None:
-        lim = self.limits
+        lim, polled_cap = self.limits, _polled_memory_cap(self.limits)
         try:
             while True:
                 if self.popen.poll() is not None:
@@ -164,8 +172,8 @@ class LimitedProcess:
                 elapsed = time.monotonic() - self._started
                 if lim.cpu_time_s is not None and self._cpu_s is not None and self._cpu_s >= lim.cpu_time_s:
                     self.kill("cpu_time")
-                elif self._backend.polls_memory and lim.memory_bytes is not None and \
-                        self._backend.last_rss is not None and self._backend.last_rss > lim.memory_bytes:
+                elif self._backend.polls_memory and polled_cap is not None and \
+                        self._backend.last_rss is not None and self._backend.last_rss > polled_cap:
                     self.kill("memory")
                 elif elapsed >= lim.wall_timeout_s:
                     self.kill("wall_timeout")
@@ -495,6 +503,8 @@ class _PosixBackend(_Backend):
             if not self.polls_memory and not self.rlimit_as:
                 raise LimitsUnavailable("memory limit requested but neither /proc nor rlimit_as is available")
             a["memory_bytes"] = int(limits.memory_bytes)
+            if limits.job_memory_bytes is not None and self.polls_memory:
+                a["job_memory_bytes"] = int(_polled_memory_cap(limits))
             a["memory_mode"] = ("RLIMIT_AS+" if self.rlimit_as else "") + \
                 ("RLIMIT_DATA(per-process)+" if self.kernel_cap else "") + \
                 ("supervisor-rss-poll-100ms" if self.polls_memory else "")
@@ -536,7 +546,7 @@ class _PosixBackend(_Backend):
         if full:
             g = _procfs.group_usage(self.pgid)
             self._group_cpu = float(g["cpu_s"])
-            self._group_rss = int(g["rss_bytes"])
+            self._group_rss = int(g["memory_bytes"])
             out["active"] = int(g["processes"])
             hwm = _procfs.proc_status(self.pgid).get("VmHWM")
             if hwm:
@@ -550,10 +560,16 @@ class _PosixBackend(_Backend):
     def kill_tree(self) -> None:
         if self.pgid is None:
             return
+        moved = [p for p in self.pids() if (_procfs.proc_stat(p) or {}).get("pgrp", self.pgid) != self.pgid]
         try:
             os.killpg(self.pgid, _SIGKILL)  # type: ignore[attr-defined]
         except (ProcessLookupError, PermissionError, OSError):
             pass
+        for pid in moved:                   # descendants in a session or group of their own
+            try:
+                os.kill(pid, _SIGKILL)
+            except OSError:
+                pass
 
     def attribute(self, rc: Optional[int], limits: ProcessLimits, *, cpu_s: Optional[float],
                   peak: Optional[int], memory_hits: int) -> Optional[str]:
@@ -566,7 +582,7 @@ class _PosixBackend(_Backend):
             if rc == -_SIGKILL and cpu_s is not None and cpu_s >= limits.cpu_time_s * 0.99:
                 return "cpu_time"
         if limits.memory_bytes is not None and rc != 0 and (self.rlimit_as or self.kernel_cap) and peak is not None \
-                and peak >= 0.9 * limits.memory_bytes:
+                and peak >= 0.9 * _polled_memory_cap(limits):
             return "memory"
         return None
 

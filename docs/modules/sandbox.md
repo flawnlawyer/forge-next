@@ -68,6 +68,42 @@ PlaywrightSandbox ──spawn_limited──►    Job Object / POSIX session  �
   If the worker crashes, the result carries `SandboxError` (exit code, stderr tail) and the worker restarts.
 * Blocked requests are streamed to the host while a request runs, so they still show up in a timeout result.
 
+## Linux
+
+The launcher `_netns.py` puts Chromium in user, network, mount, process, IPC and host-name namespaces of its own. Design, checks and
+limits: ADR 0004. Tested on Ubuntu 22.04 and 26.04 (x86-64) and 24.04 (ARM64), on GitHub's computers only.
+
+| Needed | Otherwise |
+|---|---|
+| Linux 5.9 or later, x86-64 or ARM64, not root | the sandbox is unavailable, with the reason |
+| Unprivileged user namespaces | the same. `python -I src/forge/sandbox/_netns.py --check` tries them: no output means that it works |
+| The bundled headless Chromium and its system libraries (`playwright install --with-deps chromium`) | the same |
+
+**Ubuntu 23.10 and later** let only programs with an AppArmor profile use user namespaces, because these give programs access to more
+kernel code. FORGE does not change that setting. An administrator can choose:
+
+| Option | Cost |
+|---|---|
+| A profile for a Python used only for FORGE (below) | Any program that you run can start this Python and get user namespaces through it. Other programs stay restricted |
+| The same profile for the system's Python | As above, for every Python program |
+| `kernel.apparmor_restrict_unprivileged_userns=0` | Removes the protection for every program and user. Not recommended |
+| Run FORGE elsewhere, or not | None |
+
+```bash
+python3 -m venv --copies ~/forge-venv        # --copies: a profile belongs to a file, and a link would lead to the system's Python
+sudo tee /etc/apparmor.d/forge-venv <<END
+abi <abi/4.0>,
+profile forge-venv $HOME/forge-venv/bin/python* flags=(unconfined) {
+  userns,
+}
+END
+sudo apparmor_parser -r /etc/apparmor.d/forge-venv
+```
+
+Both kinds of profile were tried in CI: the check passed with this one while the system's Python was still refused, and CI runs the tests with one for its own Python.
+
+**macOS** stays unavailable: Chromium's native sandbox cannot start inside another Seatbelt sandbox (ADR 0004, `evidence/posix/macos-seatbelt.json`).
+
 ## Harness page contract (v1.3)
 
 `<canvas id="forge-canvas" width=W height=H>`; body margin 0, background `#ffffff`.
@@ -239,7 +275,7 @@ filesystem, exhaust host CPU/RAM, hang the pipeline, fake its own score, or cras
 | 1 | Python never evaluates model output; code is passed only as a JSON string to Chromium | no host code execution |
 | 2 | Separate worker process inside a Job Object (Windows) / session + rlimits (POSIX) | memory per process, job-wide CPU time, tree kill on close |
 | 3 | Host deadline + tree kill + lazy restart | hangs (`while(true)`), dead/wedged worker |
-| 4 | Windows AppContainer without network capabilities around every Chromium process (`_isolation`, `_appcontainer`), with Chromium's native sandbox on inside it (`_session`, ADR 0003). Both verified at start and after each request; required, no fallback | no network; no access to the user's files; restricted renderer |
+| 4 | A container without a network around every Chromium process (`_isolation`), with Chromium's native sandbox on inside it. Windows: AppContainer without network capabilities (`_appcontainer`, `_session`, ADR 0003). Linux: namespaces (`_netns`, ADR 0004). Verified at start and after each request; required, no fallback | no network; no access to the user's files; restricted renderer |
 | 5 | Fresh offline `BrowserContext` per request: `service_workers="block"`, `accept_downloads=False`, no permissions, `route("**/*")` aborts ordinary requests (not speculative loads or WebRTC), `route_web_socket` closes sockets | reporting, no state carried between candidates |
 | 6 | CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:` plus `connect-src/frame-src/worker-src/object-src/base-uri/form-action 'none'` | subresources, eval, workers, frames |
 | 7 | API stubs, dialog auto-dismiss, popups closed, main-frame navigation detected → `SandboxViolation` | convenience and recording |
@@ -267,8 +303,8 @@ They also verify:
 
 ### Not guaranteed / known limits
 
-* **Network isolation** works only on Windows with the bundled headless Chromium. Edge, Chrome, headed mode and other platforms are
-  refused. Status is in `resource_usage.limits_applied["network"]`; meaning, evidence and limits are in `F1_NETWORK_AUDIT.md`.
+* **Network isolation** works on Windows and Linux with the bundled headless Chromium. Edge, Chrome, headed mode, macOS and other platforms
+  are refused. Status is in `resource_usage.limits_applied["network"]`; meaning, evidence and limits are in `F1_NETWORK_AUDIT.md`.
 * A blocked WebSocket is closed with code 1008 and never opens. (Until S1 was fixed it hung the request until the host timeout.)
 
 * **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
@@ -284,8 +320,11 @@ They also verify:
   `limits_applied` has no job-memory entry. Until it does, total tree memory is bounded only by
   `memory_bytes` × process count (`max_processes` 64) and the V8 heap flag.
 * Without `forge.resources` (fallback mode) there is no memory or CPU cap; only the host deadline applies.
-* POSIX: memory enforcement is polled (100 ms) by A2's supervisor and can miss spikes. Not tested here
-  (Windows-only machine).
+* Linux: `memory_bytes` caps the whole tree by polling (100 ms), which can miss spikes. The kernel also caps each process, at `memory_bytes`
+  but never below 1 GiB: it counts memory that is only reserved, and Playwright's driver reserves 714 MiB on x86-64 while using 77 MiB
+  (`evidence/posix/memory-*.json`). So with a cap below 1 GiB one process can pass it for up to about 100 ms. Over the limit, the whole worker is stopped and the
+  request fails with `resource_exhausted`; on Windows an allocation fails instead. Files in the container's temporary memory (at most
+  576 MB) are not counted. `max_processes` is not enforced.
 * CSP-blocked attempts are recorded by parsing Chromium's console text ("Content Security Policy").
   A Chromium wording change would lose the *record*, not the *block*.
 * `pixel`/`colorFraction` read WebGL canvases via `drawImage`; without `preserveDrawingBuffer` they

@@ -1,0 +1,17 @@
+Test totals on GitHub's computers, 2026-12-28, copied from the job logs. https://github.com/flawnlawyer/forge-next/actions/runs/<run>
+A = tests/security/test_sec_linux_namespaces.py + test_sec_network_isolation.py
+B = tests/sandbox tests/integration tests/resources tests/security/test_sec_sandbox_corpus.py, without the live model tests
+
+Run 52273810889, commit eb2d552
+  Ubuntu 22.04 x86-64  A 100 passed, 16 skipped    B 322 passed, 27 skipped
+  Ubuntu 26.04 x86-64  A 100 passed, 16 skipped    B 322 passed, 27 skipped
+  Ubuntu 24.04 ARM64   A 1 failed ("it has rights over the container"), 99 passed    B 322 passed
+Run 52276568604, commit ef2c634 (with main's RLIMIT_DATA cap)
+  Ubuntu 24.04 ARM64   A 100 passed, 16 skipped    B 372 passed, 27 skipped, 1 xfailed
+  Ubuntu 26.04 x86-64  A 100 passed, 16 skipped    B failed: no browser started in the tests with a cap of 512 MiB
+Run 52279537507, commit df98798 (after both corrections)
+  Ubuntu 22.04 x86-64  A 101 passed, 19 skipped in 90.02s    B 379 passed, 27 skipped, 1 xfailed in 275.65s
+  Ubuntu 26.04 x86-64  A 101 passed, 19 skipped in 90.67s    B 379 passed, 27 skipped, 1 xfailed in 276.82s
+  Ubuntu 24.04 ARM64   A 101 passed, 19 skipped in 89.78s    B 379 passed, 27 skipped, 1 xfailed in 274.08s
+
+Skipped in A: tests of Windows AppContainers and logon sessions. The expected failure is tests/sandbox/test_hidden_crash.py, on all systems.

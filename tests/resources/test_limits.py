@@ -117,6 +117,21 @@ def test_posix_real_cpu_and_wall_limits():
 
 
 @pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
+def test_linux_children_in_other_sessions_are_counted_and_killed():
+    """Regression: Playwright starts Chromium like this, so its memory was not counted and the kill did not reach it."""
+    child = "import time; b = bytearray(90 << 20); time.sleep(30)"
+    parent = ("import subprocess, sys, time; ps = [subprocess.Popen([sys.executable, '-c', %r], start_new_session=True) for _ in 'ab'];"
+              "print(*[p.pid for p in ps], flush=True); time.sleep(30)" % child)      # each fits in the cap, both together do not
+    r = default_limiter().run([PY, "-c", parent], ProcessLimits(memory_bytes=128 * MiB, wall_timeout_s=10))
+    pids = [int(x) for x in r.stdout.split()]
+    until = time.monotonic() + 3
+    while any(map(limmod._procfs.proc_stat, pids)) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert r.killed_by == "memory" and len(pids) == 2 and not any(map(limmod._procfs.proc_stat, pids))
+
+
+@pytest.mark.linux
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_DATA covers mappings only on Linux")
 @pytest.mark.parametrize("size_mib", [1, 16])
 def test_linux_memory_cap_does_not_depend_on_polling(size_mib):
@@ -130,6 +145,16 @@ def test_linux_memory_cap_does_not_depend_on_polling(size_mib):
     r = default_limiter().run([PY, "-c", "import mmap; m=mmap.mmap(-1, 2**32, prot=0, flags=mmap.MAP_PRIVATE|mmap.MAP_ANONYMOUS); print('reserved')"],
                               ProcessLimits(memory_bytes=256 * MiB, wall_timeout_s=20))
     assert "reserved" in r.stdout, r.stderr[-300:]          # reserving address space, as Chromium does, stays possible
+
+
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="POSIX supervisor")
+def test_linux_tree_cap_is_enforced_below_the_per_process_cap():
+    code = "import time; b=bytearray(b'x')*(200*1024*1024); time.sleep(20)"
+    r = default_limiter().run([PY, "-c", code], ProcessLimits(memory_bytes=1024 * MiB, job_memory_bytes=100 * MiB, wall_timeout_s=10))
+    assert r.killed_by == "memory" and r.limits_applied["job_memory_bytes"] == 100 * MiB
+    r = default_limiter().run([PY, "-c", "print('ok')"], ProcessLimits(memory_bytes=100 * MiB, job_memory_bytes=1024 * MiB, wall_timeout_s=10))
+    assert r.exit_code == 0 and r.limits_applied["job_memory_bytes"] == 100 * MiB       # never above memory_bytes
 
 
 # ------------------------------------------------------- Windows (real)

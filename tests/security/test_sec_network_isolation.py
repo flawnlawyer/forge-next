@@ -2,10 +2,12 @@
 
 The listeners are on loopback only. ``test_control_*`` run the same code in a browser WITHOUT the boundary: they must
 record connections, otherwise the zero counts of the other tests would mean nothing.
+Tests without a platform mark run on Windows and Linux. What only Linux has is in ``test_sec_linux_namespaces.py``.
 """
 from __future__ import annotations
 
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -23,8 +25,15 @@ from forge.sandbox import _isolation
 sys.path.insert(0, os.path.dirname(__file__))
 from net_vectors import DRAW, VECTORS, Listeners  # noqa: E402
 
-pytestmark = [pytest.mark.browser, pytest.mark.windows,
-              pytest.mark.skipif(sys.platform != "win32", reason="AppContainer isolation is Windows-only")]
+WINDOWS = sys.platform == "win32"
+# Only the kind of system decides: on Linux a sandbox that does not start must fail these tests, not skip them.
+pytestmark = [pytest.mark.browser, pytest.mark.skipif(not (WINDOWS or _isolation.LINUX), reason="no network isolation on this platform")]
+
+
+def windows_only(test):
+    return pytest.mark.windows(pytest.mark.skipif(not WINDOWS, reason="AppContainer and logon sessions are Windows-only")(test))
+
+
 # Reached a listener, unreported and with ok=True, at commit 823cf8e.
 _PROBE = ac.NAME_PREFIX + "1.test"                     # no process has id 1: removed by the next worker as a leftover
 ESCAPED = ["speculation_prerender", "speculation_prefetch", "webrtc_frame_turn_tcp", "webrtc_frame_turns_tls",
@@ -84,8 +93,9 @@ def sandbox(open_page_hits, tmp_path_factory):          # after the control brow
     from forge.artifacts import FileArtifactStore
     from forge.sandbox import PlaywrightSandbox
     sb = PlaywrightSandbox(SandboxConfig(), artifacts=FileArtifactStore(str(tmp_path_factory.mktemp("net"))))
-    if not sb.available():
+    if WINDOWS and not sb.available():
         pytest.skip("Playwright/Chromium not available")
+    assert sb.available(), sb._unavailable_reason
     yield sb
     sb.close()
 
@@ -143,8 +153,18 @@ def test_quiet_program_is_not_observed_rather_than_clean(sandbox):
     assert _network(r)["attempts"] == "not_observed" and _network(r)["observed_attempts"] == 0
 
 
+def _kill(pid):
+    if WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15)
+    else:
+        os.kill(pid, signal.SIGKILL)
+
+
 def _browser_tokens(sandbox):
     """Tokens of the browser processes in the job. One that ends while it is read is left out; a live one never is."""
+    if not WINDOWS:
+        from test_sec_linux_namespaces import contained
+        return contained(sandbox.worker_job_pids())[1]
     procs, tokens = _isolation._processes(), {}
     for pid in sandbox.worker_job_pids():
         if "chrome" not in procs.get(pid, (0, ""))[1].lower():
@@ -160,6 +180,7 @@ def _browser_tokens(sandbox):
     return tokens
 
 
+@windows_only
 @pytest.mark.parametrize("ends", [True, False])
 def test_token_helper_leaves_out_only_processes_that_ended(monkeypatch, ends):
     class Job:
@@ -191,6 +212,7 @@ def test_a_reused_parent_number_does_not_make_other_programs_our_children():
     assert parents == {4: 0, 700: 0, 900: 700, 100: 4, 500: 100, 501: 500, 502: 500, 503: 77}
 
 
+@windows_only
 def test_the_process_table_agrees_with_an_independent_reader():
     psutil = pytest.importorskip("psutil")
     child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
@@ -204,6 +226,7 @@ def test_the_process_table_agrees_with_an_independent_reader():
         child.communicate()
 
 
+@windows_only
 @pytest.mark.parametrize("ends", [True, False])
 def test_verification_forgives_only_a_process_that_is_ending(monkeypatch, ends):
     me, sid = os.getpid(), _isolation.own_identity()
@@ -225,6 +248,7 @@ def test_verification_forgives_only_a_process_that_is_ending(monkeypatch, ends):
             _isolation.verify_browser("chrome.exe")
 
 
+@windows_only
 def test_every_browser_process_has_a_token_without_network_rights(sandbox):
     assert sandbox.execute(_request("")).ok
     tokens = _browser_tokens(sandbox)
@@ -233,6 +257,7 @@ def test_every_browser_process_has_a_token_without_network_rights(sandbox):
         assert info["app_container"] and info["capabilities"] == 0 and info["sid"] == sandbox._holder[0].ready["network"]["container"]
 
 
+@windows_only
 def test_native_sandbox_is_on_inside_the_container(sandbox):
     """Same per-process restrictions as Chromium applies outside a container (evidence/f1/protections-*.json)."""
     assert sandbox.execute(_request("")).ok
@@ -249,6 +274,7 @@ def test_native_sandbox_is_on_inside_the_container(sandbox):
     assert all(i["restricted"] for i in kinds["gpu-process"])
 
 
+@windows_only
 def test_everything_runs_in_the_job(sandbox):
     """A new logon session must not be a way out of the Job Object: the job holds the worker, driver and browser, and kills them."""
     assert sandbox.execute(_request("")).ok
@@ -274,7 +300,7 @@ def test_isolation_survives_browser_and_worker_restart(sandbox, net):
     worker, old = sandbox.worker_pid, set(_browser_tokens(sandbox))
     procs = _isolation._processes()
     root = next(p for p in old if procs[p][0] not in old)
-    subprocess.run(["taskkill", "/PID", str(root), "/F"], capture_output=True, timeout=15)
+    _kill(root)
     for _ in range(3):                                  # the request that meets the dead browser may fail
         r = sandbox.execute(leak)
         if r.ok:
@@ -291,6 +317,7 @@ def test_isolation_survives_browser_and_worker_restart(sandbox, net):
 _CURL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "curl.exe")
 
 
+@windows_only
 @pytest.mark.parametrize("host", ["127.0.0.1", "[::1]"])
 def test_container_blocks_a_native_program(net, host):
     if not os.path.isfile(_CURL):
@@ -304,6 +331,7 @@ def test_container_blocks_a_native_program(net, host):
     assert net.take() == []
 
 
+@windows_only
 def test_launcher_fails_closed(tmp_path):
     out = subprocess.run([sys.executable, "-I", ac.__file__, "--launch", _PROBE, str(tmp_path / "missing.exe")],
                          capture_output=True, text=True, timeout=15)
@@ -319,6 +347,7 @@ def _env():
     return _child_env()
 
 
+@windows_only
 def test_job_memory_limit_holds_in_the_new_session():
     from forge.contracts.types import ProcessLimits
     from forge.resources.limits import spawn_limited
@@ -332,6 +361,7 @@ def test_job_memory_limit_holds_in_the_new_session():
     assert seen == ["got it", "refused"]
 
 
+@windows_only
 def test_new_session_passes_exit_code_and_streams_and_keeps_the_user():
     from forge.sandbox import _session
     code = "import sys; from forge.sandbox import _session as s; print(s.entered(), s.logon_id(), s._user_sid(), sys.stdin.read()); sys.exit(7)"
@@ -341,6 +371,7 @@ def test_new_session_passes_exit_code_and_streams_and_keeps_the_user():
     assert logon != _session.logon_id() and user == _session._user_sid()
 
 
+@windows_only
 def test_shared_window_station_is_never_touched(monkeypatch):
     from forge.sandbox import _session
     for marker in (None, "1", _session.logon_id()):
@@ -351,6 +382,7 @@ def test_shared_window_station_is_never_touched(monkeypatch):
             _session.create_window_station()
 
 
+@windows_only
 def test_worker_reports_when_no_session_can_be_created():
     """Without a private session there is no fallback."""
     code = ("from forge.sandbox import _session, _worker\n"
@@ -367,6 +399,7 @@ _ATTACK = ("try{[IO.File]::ReadAllText('%s')}catch{'no read'};try{[IO.File]::Wri
            "OpenProcess(uint a,bool i,int p);';foreach($a in 0x1000,0x10,0x20,1){$k::OpenProcess($a,$false,%d) -ne 0}")
 
 
+@windows_only
 def test_one_sandbox_cannot_touch_another(sandbox, tmp_path):
     """The attacker is a native program in a container of its own, the position of browser code after a renderer exploit."""
     assert sandbox.execute(_request("")).ok
@@ -390,6 +423,7 @@ def test_one_sandbox_cannot_touch_another(sandbox, tmp_path):
     assert not (profile / "planted.txt").exists() and ac.container_folder(other) is None
 
 
+@windows_only
 def test_containers_are_removed(sandbox):
     """At normal shutdown by the worker itself; after a kill by the next worker."""
     def mine(pid):
@@ -408,6 +442,7 @@ def test_containers_are_removed(sandbox):
     assert not mine(second)
 
 
+@windows_only
 def test_every_new_process_is_contained_when_browser_processes_die(sandbox):
     """Tokens are read from outside all the time, while renderer, GPU and network process and the browser itself are killed."""
     seen, stop = {}, threading.Event()
@@ -447,6 +482,7 @@ def test_every_new_process_is_contained_when_browser_processes_die(sandbox):
     assert all(i["restricted"] for i in seen.values() if i["type"] in ("renderer", "gpu-process"))
 
 
+@windows_only
 @pytest.mark.slow
 def test_windows_drops_udp_from_the_container():
     """The program is told that sending worked; the network adapters' own counters show that nothing left. No answer is awaited."""
@@ -479,7 +515,7 @@ def test_windows_drops_udp_from_the_container():
 def session_cases(sandbox):
     sandbox._drop_worker(sandbox._holder[0], kill=False)            # one browser at a time
     cases = os.path.join(os.path.dirname(__file__), "net_session_cases.py")
-    out = subprocess.run([sys.executable, "-c", _ENTER, "-m", "pytest", cases, "-q", "-rA", "-p", "no:cacheprovider"],
+    out = subprocess.run([sys.executable] + (["-c", _ENTER] if WINDOWS else []) + ["-m", "pytest", cases, "-q", "-rA", "-p", "no:cacheprovider"],
                          capture_output=True, text=True, timeout=150, env=_env())
     return out.stdout + out.stderr
 
@@ -487,10 +523,12 @@ def session_cases(sandbox):
 @pytest.mark.parametrize("case", [
     "test_probe_detects_a_browser_outside_the_container", "test_token_check_detects_a_browser_outside_the_container",
     "test_start_fails_without_the_native_sandbox", "test_token_check_detects_a_missing_native_sandbox",
-    *["test_failing_windows_service_means_no_sandbox[%s]" % x for x in (
+    *(["test_failing_windows_service_means_no_sandbox[%s]" % x for x in (
         "_appcontainer-register", "_appcontainer-container_sid", "_appcontainer-inspect_process", "_isolation-container_browser",
-        "_isolation-new_user_data_dir", "_isolation-_processes")],
-    "test_browser_does_not_start_without_the_station", "test_station_is_created_only_once",
+        "_isolation-new_user_data_dir", "_isolation-_processes")] +
+      ["test_browser_does_not_start_without_the_station", "test_station_is_created_only_once"] if WINDOWS else
+      ["test_failing_check_means_no_sandbox[%s]" % x for x in ("inspect_process", "processes", "require_contained", "native_problem")] +
+      ["test_container_with_the_hosts_network_is_noticed[%s]" % x for x in ("probe", "check")]),
     "test_traffic_at_the_tripwire_fails_the_request", "test_tripwire_catches_webrtc_from_an_open_browser"])
 def test_broken_boundary_is_noticed(session_cases, case):
     assert any(line.startswith("PASSED") and line.split("::")[-1].strip() == case for line in session_cases.splitlines()), session_cases[-3000:]

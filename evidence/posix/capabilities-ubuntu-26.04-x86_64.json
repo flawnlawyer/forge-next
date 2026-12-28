@@ -1,0 +1,74 @@
+{
+ "system": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+ "rounds": 60,
+ "watched_to_the_end": true,
+ "processes_seen": 463,
+ "snapshots": {
+  "first processes found: 1": 16218,
+  "the two ways agree": 55150,
+  "first processes found: 4": 2,
+  "first processes found: 0": 1125,
+  "first processes found: 2": 5
+ },
+ "capability_holders": {
+  "zygote, capabilities 0x200000 over a namespace inside the container, first processes found: 1": 1743,
+  "browser, capabilities 0x200000 over a namespace inside the container, first processes found: 4": 1
+ },
+ "examples": {
+  "zygote, capabilities 0x200000 over a namespace inside the container, first processes found: 1": {
+   "net": "net:[4026532372]",
+   "user": "user:[4026532368]",
+   "pid": "pid:[4026532371]",
+   "mnt": "mnt:[4026532309]",
+   "net_owners": [
+    "user:[4026532370]",
+    "user:[4026532308]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "zygote"
+  },
+  "browser, capabilities 0x200000 over a namespace inside the container, first processes found: 4": {
+   "net": "net:[4026532373]",
+   "user": "user:[4026532309]",
+   "pid": "pid:[4026532372]",
+   "mnt": "mnt:[4026532310]",
+   "net_owners": [
+    "user:[4026532371]",
+    "user:[4026532308]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "browser"
+  }
+ },
+ "holders_whose_container_has_no_single_first_process": [
+  {
+   "net": "net:[4026532373]",
+   "user": "user:[4026532309]",
+   "pid": "pid:[4026532372]",
+   "mnt": "mnt:[4026532310]",
+   "net_owners": [
+    "user:[4026532371]",
+    "user:[4026532308]",
+    "user:[4026531837]"
+   ],
+   "ways_out": 0,
+   "capabilities": 2097152,
+   "no_new_privs": 1,
+   "seccomp": 2,
+   "seccomp_filters": 1,
+   "type": "browser",
+   "first_processes": 4,
+   "old_test_would_object": true
+  }
+ ]
+}

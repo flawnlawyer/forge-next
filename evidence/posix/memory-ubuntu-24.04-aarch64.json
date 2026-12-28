@@ -1,0 +1,367 @@
+{
+ "system": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+ "python": "3.13.18",
+ "cpus": 4,
+ "runs": [
+  {
+   "cap_mib": 1536,
+   "rlimit_data": false,
+   "peak_sum_used_mib": 193.3,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 396.9,
+     "used": 14.5
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.2
+    },
+    "chrome-headless renderer": {
+     "VmData": 434.4,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 166.5,
+     "used": 8.3
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.1,
+     "used": 7.3
+    },
+    "exe utility": {
+     "VmData": 9.1,
+     "used": 1.0
+    },
+    "node-MainThread": {
+     "VmData": 457.4,
+     "used": 74.5
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 512,
+   "rlimit_data": false,
+   "peak_sum_used_mib": 192.6,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 428.9,
+     "used": 14.4
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.2
+    },
+    "chrome-headless renderer": {
+     "VmData": 434.3,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 150.5,
+     "used": 8.3
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.1,
+     "used": 7.3
+    },
+    "node-MainThread": {
+     "VmData": 459.3,
+     "used": 75.9
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 512,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 186.6,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 396.7,
+     "used": 14.3
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.2
+    },
+    "chrome-headless renderer": {
+     "VmData": 242.1,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 166.6,
+     "used": 8.4
+    },
+    "chrome-headless zygote": {
+     "VmData": 4.8,
+     "used": 7.3
+    },
+    "exe utility": {
+     "VmData": 9.1,
+     "used": 2.5
+    },
+    "node-MainThread": {
+     "VmData": 451.0,
+     "used": 68.5
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 512,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 185.8,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 412.9,
+     "used": 13.3
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.1
+    },
+    "chrome-headless renderer": {
+     "VmData": 242.1,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 150.5,
+     "used": 8.3
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.1,
+     "used": 7.3
+    },
+    "exe utility": {
+     "VmData": 3.9,
+     "used": 6.7
+    },
+    "node-MainThread": {
+     "VmData": 451.9,
+     "used": 69.2
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 640,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 194.6,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 444.9,
+     "used": 13.4
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.2
+    },
+    "chrome-headless renderer": {
+     "VmData": 258.0,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 166.6,
+     "used": 8.4
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.1,
+     "used": 7.3
+    },
+    "exe utility": {
+     "VmData": 4.1,
+     "used": 6.7
+    },
+    "node-MainThread": {
+     "VmData": 459.3,
+     "used": 75.4
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 768,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 193.4,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 460.8,
+     "used": 14.4
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.2
+    },
+    "chrome-headless renderer": {
+     "VmData": 274.1,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 150.5,
+     "used": 8.2
+    },
+    "chrome-headless zygote": {
+     "VmData": 4.8,
+     "used": 7.3
+    },
+    "exe utility": {
+     "VmData": 9.1,
+     "used": 0.7
+    },
+    "node-MainThread": {
+     "VmData": 460.8,
+     "used": 76.9
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 1024,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 192.6,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 428.9,
+     "used": 13.4
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.9,
+     "used": 16.3
+    },
+    "chrome-headless renderer": {
+     "VmData": 306.1,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 166.5,
+     "used": 8.3
+    },
+    "chrome-headless zygote": {
+     "VmData": 4.8,
+     "used": 7.3
+    },
+    "node-MainThread": {
+     "VmData": 458.4,
+     "used": 75.9
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  },
+  {
+   "cap_mib": 1536,
+   "rlimit_data": true,
+   "peak_sum_used_mib": 194.3,
+   "ok": [
+    true,
+    true,
+    true
+   ],
+   "errors": [],
+   "stderr": "",
+   "peak_mib": {
+    "chrome-headless": {
+     "VmData": 428.7,
+     "used": 13.3
+    },
+    "chrome-headless gpu-process": {
+     "VmData": 253.3,
+     "used": 16.2
+    },
+    "chrome-headless renderer": {
+     "VmData": 370.0,
+     "used": 18.4
+    },
+    "chrome-headless utility": {
+     "VmData": 150.5,
+     "used": 8.3
+    },
+    "chrome-headless zygote": {
+     "VmData": 9.1,
+     "used": 7.3
+    },
+    "exe utility": {
+     "VmData": 9.1,
+     "used": 6.3
+    },
+    "node-MainThread": {
+     "VmData": 457.8,
+     "used": 74.8
+    },
+    "python": {
+     "VmData": 41.0,
+     "used": 23.7
+    }
+   }
+  }
+ ]
+}

@@ -255,7 +255,8 @@ def test_spawn_limited_integration(arts, fake_limits_module):
     lp = _FakeLP.instances[0]
     assert lp.argv[1:3] == ["-m", "forge.sandbox._worker"]
     assert lp.kw["text"] is False
-    assert lp.limits.memory_bytes == 512 * 2**20 and lp.limits.cpu_time_s == 60.0
+    assert lp.limits.job_memory_bytes == 512 * 2**20 and lp.limits.cpu_time_s == 60.0
+    assert lp.limits.memory_bytes == (2**30 if sys.platform.startswith("linux") else 512 * 2**20)
     assert lp.limits.wall_timeout_s == 60.0  # the configured lifetime, not raised (it used to become 6 h)
     assert r.blocked_requests == ["http://x/"] or r.blocked_requests == []
     assert r.resource_usage.limits_applied["mode"] == "spawn_limited"
@@ -425,11 +426,23 @@ def test_recycle_on_cpu_budget(arts, fake_limits_module):
     sb.close()
 
 
+@pytest.mark.parametrize("platform, memory, job, want", [
+    ("linux", 512, None, (1024, 512)), ("linux", 1536, None, (1536, 1536)), ("linux", 512, 2048, (1024, 512)),
+    ("linux", 1536, 700, (1536, 700)), ("win32", 512, None, (512, 512)), ("win32", 512, 2048, (512, 2048))])
+def test_per_process_floor_never_raises_the_cap_of_the_tree(arts, monkeypatch, platform, memory, job, want):
+    """Playwright's driver reserves 714 MiB on Linux x86-64: with RLIMIT_DATA at 512 MiB no browser started."""
+    monkeypatch.setattr(pwmod.sys, "platform", platform)
+    sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)
+    got = sb._worker_limits(ProcessLimits(memory_bytes=memory * 2**20, job_memory_bytes=job and job * 2**20))
+    assert (got.memory_bytes >> 20, got.job_memory_bytes >> 20) == want
+
+
 def test_request_limits_override_restarts_worker(arts, fake_limits_module):
     sb = PlaywrightSandbox(SandboxConfig(), artifacts=arts)
     assert sb.execute(SandboxRequest(code="ok")).ok
     assert sb.execute(SandboxRequest(code="ok", limits=ProcessLimits(memory_bytes=256 * 2**20))).ok
-    assert _FakeLP.instances[-1].limits.memory_bytes == 256 * 2**20
+    assert _FakeLP.instances[-1].limits.job_memory_bytes == 256 * 2**20
+    assert _FakeLP.instances[-1].limits.memory_bytes == (2**30 if sys.platform.startswith("linux") else 256 * 2**20)
     assert len(_FakeLP.instances) == 2
     sb.close()
 
