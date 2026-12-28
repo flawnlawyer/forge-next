@@ -1,6 +1,6 @@
 # F1 — Sandbox network isolation
 
-2026-12-28 · worktree `f1`, based on `3247f6e`, **not committed** · evidence in `evidence/f1/`
+2026-12-28 · worktree `f1`, based on `3247f6e`, committed locally on `fix/f1-network-isolation`, not merged · evidence in `evidence/f1/`
 
 ## 1. Verdict
 
