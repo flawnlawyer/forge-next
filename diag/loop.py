@@ -61,7 +61,7 @@ while time.monotonic() < end:
             iso.verify_browser(k.exe)
     except Exception as exc:
         errors += 1
-        print("ERROR %s %s" % (type(exc).__name__, str(exc)[:300]), flush=True)
+        print("ERROR %s %s" % (type(exc).__name__, str(exc)[:300], ) + " " + str((getattr(exc, "details", None) or {}).get("error")), flush=True)
     finally:
         k.stop()
         if k.station is not None:
