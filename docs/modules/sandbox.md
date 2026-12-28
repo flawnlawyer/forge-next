@@ -229,7 +229,7 @@ They also verify:
 
 * **Network isolation** works only on Windows with the bundled headless Chromium. Edge, Chrome, headed mode and other platforms are
   refused. Status is in `resource_usage.limits_applied["network"]`; meaning, evidence and limits are in `F1_NETWORK_AUDIT.md`.
-* A blocked WebSocket hangs the request until the host timeout (known defect S1).
+* A blocked WebSocket is closed with code 1008 and never opens. (Until S1 was fixed it hung the request until the host timeout.)
 
 * **What a passing check proves:** the expression was true of the pixels copied from the harness canvas at
   one moment after settling. It says nothing about what is visible: an element can cover the canvas, or the

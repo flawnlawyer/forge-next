@@ -166,6 +166,8 @@ A recycled worker pays the cold start again. All 72 screenshots were byte-identi
 
 ## 9. S1, the WebSocket hang: a separate defect
 
+**Fixed later, on branch `fix/s1-websocket-hang`:** the handler now returns the close to Playwright instead of waiting for it. The text below describes F1's own state.
+
 **CONFIRMED, not F1, not fixed.** `on_ws` in `_worker.py` calls Playwright's blocking `ws.close()` inside an event handler, and the call
 never returns. It hangs identically on both versions. With that call disabled the request finishes in about 0.6 s and nothing connects. The host timeout
 contains it, at the price of a worker restart. Likely fix: do not call `close()`; an unanswered route never connects.

@@ -21,7 +21,7 @@ from forge.sandbox import _appcontainer as ac
 from forge.sandbox import _isolation
 
 sys.path.insert(0, os.path.dirname(__file__))
-from net_vectors import DRAW, VECTORS, WEBSOCKET, Listeners  # noqa: E402
+from net_vectors import DRAW, VECTORS, Listeners  # noqa: E402
 
 pytestmark = [pytest.mark.browser, pytest.mark.windows,
               pytest.mark.skipif(sys.platform != "win32", reason="AppContainer isolation is Windows-only")]
@@ -102,11 +102,35 @@ def test_vector_reaches_nothing(sandbox, net, name):
         assert info["attempts"] == "blocked", "the attempt was not reported"
 
 
-def test_websocket_reaches_nothing(sandbox, net):
-    """Whether the request finishes is a separate defect (S1); here only the network matters."""
+def _socket_code(net, body):
+    return net.fill("{F}const log=e=>console.log('WS '+e);" + body)
+
+
+@pytest.mark.parametrize("delay", [0, 100])
+def test_blocked_websocket_does_not_hang_the_request(sandbox, net, delay):
+    """S1: closing the socket inside Playwright's handler never returned, so each one cost the host timeout and the worker."""
+    assert sandbox.execute(_request("")).ok
+    worker = sandbox.worker_pid
     net.take(0)
-    r = sandbox.execute(_request(net.fill(WEBSOCKET), timeout_s=3))
+    code = _socket_code(net, "setTimeout(()=>{const s=new w.WebSocket('ws://{T4}/w');s.onopen=()=>log('open');s.onerror=()=>log('error');"
+                             "s.onclose=e=>log('close '+e.code)},%d);" % delay)
+    r = sandbox.execute(_request(code))
     assert net.take() == [] and _network(r)["isolation"] == "enforced" and _network(r)["attempts"] == "blocked"
+    assert r.ok and r.checks[0].passed and r.duration_s < 4, r.error
+    assert sandbox.worker_pid == worker, "the worker was restarted"
+    assert any(b.startswith("websocket:ws://127.0.0.1") for b in r.blocked_requests)
+    events = [c for c in r.console if "WS " in c]
+    assert len(events) == 1 and "WS close 1008" in events[0], events     # the program never believes that it is connected
+
+
+def test_many_websockets_do_not_hang_the_request(sandbox, net):
+    assert sandbox.execute(_request("")).ok
+    worker = sandbox.worker_pid
+    net.take(0)
+    r = sandbox.execute(_request(_socket_code(net, "for(let i=0;i<300;i++)new w.WebSocket('ws://{T4}/'+i).onclose=()=>{window.n=(window.n||0)+1;if(n===300)log('all')};"),
+                                 settle_ms=2000))
+    assert r.ok and net.take() == [] and sandbox.worker_pid == worker, r.error
+    assert any("WS all" in c for c in r.console)
 
 
 def test_quiet_program_is_not_observed_rather_than_clean(sandbox):
