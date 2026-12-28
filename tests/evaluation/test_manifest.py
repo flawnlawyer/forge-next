@@ -21,6 +21,7 @@ from forge.models.ollama import _model_file_parameters
 from forge.optimize import BestOfN, IterativeRefinement, PromptBandit, SingleShot
 from forge.pipeline import GenerationPipeline
 from forge.sandbox import FakeSandbox, PlaywrightSandbox
+from forge.sandbox._playwright import LINUX_MIN_PROCESS_MEMORY
 
 from eval_fakes import FakeGenerator, FakeOptimizer, MemArtifacts, MemStore
 
@@ -176,7 +177,10 @@ def test_changing_a_setting_changes_the_manifest(case):
     (dict(timeout_s=5.0), "timeout_s", 5.0),
     (dict(reuse_browser=False), "reuse_browser", False), (dict(max_code_bytes=5), "max_code_bytes", 5),
     (dict(worker_limits=ProcessLimits(wall_timeout_s=90.0)), "worker_limits.wall_timeout_s", 90.0),
-    (dict(worker_limits=ProcessLimits(memory_bytes=1, cpu_time_s=2.0)), "worker_limits.memory_bytes", 1)])
+    (dict(worker_limits=ProcessLimits(memory_bytes=1, cpu_time_s=2.0)), "worker_limits.job_memory_bytes", 1),
+    # what the worker really gets: on Linux the cap per process has a floor (docs/modules/sandbox.md), the cap of the tree has none
+    (dict(worker_limits=ProcessLimits(memory_bytes=1, cpu_time_s=2.0)), "worker_limits.memory_bytes",
+     LINUX_MIN_PROCESS_MEMORY if sys.platform.startswith("linux") else 1)])
 def test_browser_sandbox_settings_are_described_without_starting_a_browser(change, path, value):
     box = PlaywrightSandbox(SandboxConfig(**change), artifacts=None)
     got = _manifest.describe(box)
