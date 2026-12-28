@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as d, PlaywrightSandbox(SandboxConfig(), arti
     t.join()
     warm = [sb.execute(SandboxRequest(**REQ, settle_ms=0)) for _ in range(20)]
     res["warm_request_s"] = [round(x.duration_s, 4) for x in warm]
-    res["peak_rss_sum_bytes"] = warm[-1].resource_usage.peak_memory_bytes
+    res["peak_memory_bytes"] = warm[-1].resource_usage.peak_memory_bytes
     for _ in range(5):
         sb._drop_worker(sb._holder[0], kill=False)
         res["cold_start_s"].append(round(sb.warm(), 3))
