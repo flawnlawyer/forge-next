@@ -30,6 +30,10 @@ Extras beyond the `Store` protocol (all optional for other modules):
 - Non-JSON-serialisable values raise `ValidationError`; SQLite failures raise `StorageError`;
   missing records raise `NotFound`.
 
+- Schema version 2 adds `experiments.job_id` (from `config.execution.job_id`, NULL for older records) and
+  `list_experiments(status=, job_id=)`. A migration checks its version again under the write lock, so processes that
+  open an old database at the same time apply it once. An older FORGE refuses to open a migrated database.
+
 ## Limitations
 - Single-writer-at-a-time (SQLite). Fine for FORGE's write rate; not a server database.
 - `prune` is explicit; the `Forge` facade calls it periodically for telemetry retention

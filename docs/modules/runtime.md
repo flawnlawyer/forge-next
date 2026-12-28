@@ -9,6 +9,7 @@ cancellation and timeouts, retries, checkpoints, events, crash recovery.
 from forge.runtime import Runtime, JobContextImpl
 Runtime(store, *, admission=None, config: RuntimeConfig | None = None, sink=None, registry=None)
   register_handler(kind, handler); handler_kinds()
+  add_recovery_hook(hook)                          # called in recover(), lock held, before jobs are queued again
   start(); stop(*, wait=True, timeout=30.0)
   submit(spec, *, job_id=None) -> JobRecord
   submit_many({job_id: spec}) -> list[JobRecord]   # batch with intra-batch deps; cycle detection

@@ -73,6 +73,9 @@ class SQLiteStore:
                     continue
                 c.execute("BEGIN IMMEDIATE")
                 try:
+                    if c.execute("SELECT 1 FROM schema_version WHERE version=?", (version,)).fetchone():
+                        c.execute("COMMIT")       # another process migrated while this one waited for the lock
+                        continue
                     for sql in statements:
                         c.execute(sql)
                     c.execute("INSERT INTO schema_version(version, description, applied_at) VALUES (?,?,?)",
@@ -252,10 +255,13 @@ class SQLiteStore:
 
     # ----------------------------------------------------------- experiments
     def put_experiment(self, exp: ExperimentRecord) -> None:
+        execution = exp.config.get("execution")
+        job_id = execution.get("job_id") if isinstance(execution, dict) else None
         with self._lock:
-            self._exec("INSERT OR REPLACE INTO experiments(id, name, kind, status, created_at, data) "
-                       "VALUES (?,?,?,?,?,?)",
-                       (exp.id, exp.name, exp.kind, exp.status, float(exp.created_at), _dumps(exp.to_dict())))
+            self._exec("INSERT OR REPLACE INTO experiments(id, name, kind, status, created_at, data, job_id) "
+                       "VALUES (?,?,?,?,?,?,?)",
+                       (exp.id, exp.name, exp.kind, exp.status, float(exp.created_at), _dumps(exp.to_dict()),
+                        job_id if isinstance(job_id, str) else None))
 
     def get_experiment(self, exp_id: str) -> ExperimentRecord:
         rows = self._query("SELECT data FROM experiments WHERE id=?", (exp_id,))
@@ -263,9 +269,12 @@ class SQLiteStore:
             raise NotFound("experiment %r not found" % exp_id)
         return ExperimentRecord.from_dict(_loads(rows[0]["data"]))
 
-    def list_experiments(self, limit: int = 100) -> List[ExperimentRecord]:
-        rows = self._query("SELECT data FROM experiments ORDER BY created_at DESC, id DESC LIMIT ?",
-                           (int(limit),))
+    def list_experiments(self, limit: int = 100, *, status: Optional[str] = None,
+                         job_id: Optional[str] = None) -> List[ExperimentRecord]:
+        where = [(c, v) for c, v in (("status=?", status), ("job_id=?", job_id)) if v is not None]
+        rows = self._query("SELECT data FROM experiments%s ORDER BY created_at DESC, id DESC LIMIT ?"
+                           % (" WHERE " + " AND ".join(c for c, _ in where) if where else ""),
+                           [v for _, v in where] + [int(limit)])
         return [ExperimentRecord.from_dict(_loads(r["data"])) for r in rows]
 
     def add_trial(self, trial: TrialRecord) -> int:

@@ -490,6 +490,12 @@ def run_suite(generator: Generator, suite: BenchmarkSuite, *, store: Optional[St
     if replication is not None and seed_attr == "base_seed" and hasattr(optimizer, "seed"):
         limitations.append("Optimizer '%s' has a seed of its own (seed = %r) for its choices. The replication changes the "
                            "model seeds, not that one, so replications share it." % (opt_name, plain(optimizer.seed)))
+    earlier = (cfg.get("execution") or {}).get("earlier_experiments")
+    if earlier:
+        limitations.append("Attempt %s of job %s. It started again from the first trial, with the same seeds as the earlier "
+                           "experiment(s) %s, and uses none of their rows." % (
+                               cfg["execution"].get("attempt"), cfg["execution"].get("job_id"),
+                               ", ".join("%s (%s)" % (x["id"], x["status"]) for x in earlier)))
     if any("fallback hardware profile" in n for n in (hw.notes or [])):
         limitations.append("Hardware profile is a platform-module fallback (memory/tier not "
                            "measured).")

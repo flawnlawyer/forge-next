@@ -11,6 +11,10 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   `<home>/unsaved-jobs/` for the next start. Behaviour change: `wait()` raises `StorageError` when a result cannot be
   stored for 30 s. Jobs still run at least once, not exactly once, after a hard kill; see `docs/modules/runtime.md`.
   Also fixed: a refused write while indexing jobs ended a worker thread, and a failed recovery was not repeated.
+- **Benchmarks: a killed run no longer looks active for ever** (audit F5). The next runtime start sets its experiment to
+  `interrupted` and keeps its rows and journal. `config.execution` records job, attempt and the earlier experiments of the
+  same job, and a repeated run says so in its limitations. Benchmarks of other live processes are left alone. The database
+  moves to schema version 2, which older versions of FORGE cannot open.
 
 ### Changed
 - **Security notice: Playwright versions added.** The six connections of `v0.1.0rc1` were measured with Playwright 1.62.0. With

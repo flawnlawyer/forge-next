@@ -99,6 +99,11 @@ MIGRATIONS: List[Tuple[int, str, List[str]]] = [
         )""",
         "CREATE INDEX IF NOT EXISTS ix_samples_ts ON resource_samples(timestamp)",
     ]),
+    (2, "experiments: job id", [
+        "ALTER TABLE experiments ADD COLUMN job_id TEXT",      # from config.execution.job_id; NULL for older records
+        "CREATE INDEX IF NOT EXISTS ix_exp_job ON experiments(job_id)",
+        "CREATE INDEX IF NOT EXISTS ix_exp_status ON experiments(status)",
+    ]),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

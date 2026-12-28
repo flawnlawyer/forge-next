@@ -150,6 +150,7 @@ class Runtime:
         self._started = False
         self._stopping = False
         self._recovered = False
+        self._recovery_hooks: List[Callable[[], Any]] = []
         self._last_scan = 0.0
 
     # =========================================================== public API
@@ -162,6 +163,10 @@ class Runtime:
             raise ValidationError("register_handler needs a kind and a callable")
         with self._cond:
             self._handlers[kind] = handler
+
+    def add_recovery_hook(self, hook: Callable[[], Any]) -> None:
+        """Call ``hook()`` in ``recover()``, with the runtime lock held and before any job is queued again."""
+        self._recovery_hooks.append(hook)
 
     def handler_kinds(self) -> List[str]:
         with self._cond:
@@ -366,6 +371,8 @@ class Runtime:
         """
         requeued: List[str] = []
         self._acquire_lock()
+        for hook in self._recovery_hooks:
+            hook()
         with self._cond:
             self._store_leftovers()
             active = self._store.list_jobs(states=[JobState.RUNNING, JobState.INTERRUPTED,
