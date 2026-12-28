@@ -29,8 +29,8 @@ from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavaila
 from forge.contracts.types import SandboxRequest
 from forge.sandbox import _appcontainer, _isolation, _session
 from forge.sandbox._timeout import check_timeout
-from forge.sandbox._harness import (BLOCKED_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
-                                    build_harness, build_trusted_world, check_js, split_check)
+from forge.sandbox._harness import (BLOCKED_MARKER, CRASH_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
+                                    build_harness, build_trusted_world, check_js, crash_guard_js, split_check)
 
 CHROMIUM_ARGS = [
     "--disable-extensions",
@@ -73,6 +73,19 @@ def _json_safe(v: Any, depth: int = 0) -> Any:
     if isinstance(v, dict):
         return {str(k)[:100]: _json_safe(x, depth + 1) for k, x in list(v.items())[:64]}
     return _trunc(repr(v), 200)
+
+
+def _suppressed(escaped: List[str], page_errors: List[str]) -> List[str]:
+    """Reports of the crash guard without a matching ``pageerror``: the page marked these exceptions as handled."""
+    seen = list(page_errors)
+    out = []
+    for text in escaped:
+        match = next((e for e in seen if e.split("\n")[0][:300] in text), None)
+        if match is None:
+            out.append(_trunc(text.split("\n")[0], 400) + " (marked as handled by the page)")
+        else:
+            seen.remove(match)
+    return out
 
 
 class _Out:
@@ -281,6 +294,7 @@ class Worker:
         blocked: List[str] = []
         console: List[str] = []
         page_errors: List[str] = []
+        escaped: List[str] = []                  # from the crash guard: also exceptions the page marked as handled
         state = {"console_dropped": 0, "crashed": False, "navigated": [], "popups": 0, "dialogs": 0,
                  "harness_loaded": False}
 
@@ -309,6 +323,10 @@ class Worker:
                 return
             if text.startswith(BLOCKED_MARKER):
                 add_blocked("api:" + text[len(BLOCKED_MARKER):].strip())
+                return
+            if text.startswith(CRASH_MARKER):
+                if len(escaped) < MAX_ERRORS:
+                    escaped.append(text[len(CRASH_MARKER):].strip())
                 return
             if "Content Security Policy" in text:
                 add_blocked("csp:" + text)
@@ -355,6 +373,7 @@ class Worker:
                 except Exception:
                     pass
             ctx.add_init_script(_isolation.FRAME_GUARD_JS.replace("__MARKER__", BLOCKED_MARKER))
+            ctx.add_init_script(crash_guard_js(frames_only=True))
             page = ctx.new_page()
             # speculative loading never passes request interception, so its rules are reported from here
             preload = ctx.new_cdp_session(page)
@@ -478,7 +497,7 @@ class Worker:
             if state["navigated"]:
                 result["error"] = SandboxViolation("generated code navigated the harness page away",
                                                    details={"urls": state["navigated"][:5]}).to_dict()
-            result["ok"] = not page_errors and not state["navigated"]
+            result["ok"] = not page_errors and not escaped and not state["navigated"]
         except PWTimeout as exc:
             result["timed_out"] = True
             result["error"] = SandboxTimeout("sandbox request exceeded %.1fs" % timeout_s,
@@ -518,6 +537,10 @@ class Worker:
         result["dom_stats"].update({"console_dropped": state["console_dropped"], "dialogs": state["dialogs"],
                                     "popups": state["popups"], "crashed": state["crashed"],
                                     "chromium_sandbox": self.chromium_sandbox})
+        hidden = _suppressed(escaped, page_errors)
+        if hidden:
+            result["dom_stats"]["suppressed_errors"] = len(hidden)
+            page_errors = (page_errors + hidden)[:MAX_ERRORS]
         result["duration_s"] = round(time.monotonic() - t0, 4)
         result["console"] = console
         result["page_errors"] = page_errors

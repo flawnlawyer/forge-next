@@ -23,6 +23,9 @@ from forge.evaluation import (
   `visual`, `safety`, `efficiency` (definitions in `evaluators.py` and BENCHMARKS.md). It
   never raises.
 - `CompositeEvaluator(evaluators_or_(evaluator, weight), *, reward=None)`.
+- `executed` counts every exception that escapes the program, also one the page marks as handled (see "What executed cleanly
+  means" in `sandbox.md`). The rule is recorded as `evaluator.executed` in the experiment manifest. Records without it used the
+  older rule, which missed suppressed errors; they are not recalculated, and comparing them with new ones is `unpaired`.
 - `WeightedReward(weights=None)`, `GatedReward(gate="executed", inner=None)`.
 - `load_suite(name_or_path)`, `list_suites()`. `BenchmarkSuite` has the contract fields
   plus `sha256` and `source` (both defaulted).

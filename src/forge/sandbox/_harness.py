@@ -25,6 +25,66 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline
 # Marker prefix the prelude uses (via the *original* console.error) to report blocked attempts;
 # the worker turns such console messages into ``blocked_requests`` entries.
 BLOCKED_MARKER = "[forge-blocked]"
+CRASH_MARKER = "[forge-crash]"            # the same channel, for exceptions that escaped the program
+
+# Reports every exception that escapes a program, also one the page then marks as handled. Chromium tells the outside
+# (Playwright's ``pageerror``, CDP ``Runtime.exceptionThrown``) only about the others. Installed in every window before any
+# generated code: a window calls its listeners in the order they were added, so the page can neither come first, nor stop
+# the event, nor remove a function it has no reference to. Only captured native functions are used, and the report leaves
+# at once through the native console, so replaced built-ins do not matter. Nothing here can run page code.
+_CRASH_GUARD = r"""(function () {
+  'use strict';
+  var W = window;
+  if (__FRAMES_ONLY__ && W === W.top) { return; }
+  var apply = Reflect.apply, own = Object.getOwnPropertyDescriptor, defineProperty = Object.defineProperty;
+  var con = console, send = con.error, add = EventTarget.prototype.addEventListener, slice = String.prototype.slice;
+  var DocProto = Document.prototype, viewOf = own(DocProto, 'defaultView').get;
+  var targetOf = own(Event.prototype, 'target').get, currentOf = own(Event.prototype, 'currentTarget').get;
+  var messageOf = own(ErrorEvent.prototype, 'message').get, reasonOf = own(PromiseRejectionEvent.prototype, 'reason').get;
+  var left = __MAX__;
+  function report(e, rejected) {
+    try {
+      // isTrusted cannot be redefined. An error event on an element is a resource that failed to load.
+      if (left <= 0 || !e.isTrusted || apply(targetOf, e, []) !== apply(currentOf, e, [])) { return; }
+      var what = rejected ? apply(reasonOf, e, []) : apply(slice, apply(messageOf, e, []), [0, 400]);
+      // Layout notices, not exceptions. The message of an exception starts with "Uncaught".
+      if (what === 'ResizeObserver loop completed with undelivered notifications.' ||
+          what === 'ResizeObserver loop limit exceeded') { if (!rejected) { return; } }
+      left--;
+      apply(send, con, rejected ? ['__CRASH_MARKER__ Unhandled rejection:', what] : ['__CRASH_MARKER__ ' + what]);
+    } catch (err) {}
+  }
+  var onError = function (e) { report(e, false); }, onRejection = function (e) { report(e, true); };
+  function watch() {
+    apply(add, W, ['error', onError, true]);
+    apply(add, W, ['unhandledrejection', onRejection, true]);
+  }
+  watch();
+  // document.open(), also when write() implies it, removes every listener of the window: put these back first. A frame can
+  // reopen another window's document and be gone afterwards, and a listener from a dead frame never runs. So each window
+  // offers its own ``watch``. Calling it is harmless: adding a listener twice changes nothing.
+  defineProperty(W, '__forgeWatch', {value: Object.freeze(watch), writable: false, configurable: false, enumerable: false});
+  function wrap(name, implied) {
+    var orig = DocProto[name];
+    var f = {f(...args) {
+      var r = apply(orig, this, implied ? [''] : args), w = apply(viewOf, this, []);
+      if (w) { apply(w.__forgeWatch, w, []); }
+      return implied ? apply(orig, this, args) : r;
+    }}.f;
+    defineProperty(f, 'name', {value: name, configurable: true});
+    defineProperty(DocProto, name, {value: f, writable: true, enumerable: true, configurable: true});
+  }
+  wrap('open', false); wrap('write', true); wrap('writeln', true);
+})();
+"""
+
+
+def crash_guard_js(*, frames_only: bool, limit: int = 50) -> str:
+    """``frames_only``: for the init script. The harness page installs its own copy, because loading it calls
+    ``document.open``, which would remove one that was there before."""
+    return (_CRASH_GUARD.replace("__FRAMES_ONLY__", "true" if frames_only else "false")
+            .replace("__MAX__", str(int(limit))).replace("__CRASH_MARKER__", CRASH_MARKER))
+
 
 # Shared by the page prelude and the trusted world, so both measure the canvas identically.
 _INTRINSICS = r"""  var W = window, D = document;
@@ -383,7 +443,7 @@ def build_harness(request: SandboxRequest) -> str:
     """Return the harness HTML for ``request``. The user code is NOT part of it."""
     cfg = harness_config(request)
     cfg_json = json.dumps(cfg, allow_nan=False)  # numbers/null only
-    prelude = _fill(_PRELUDE, cfg_json).replace("__MARKER__", BLOCKED_MARKER)
+    prelude = crash_guard_js(frames_only=False) + _fill(_PRELUDE, cfg_json).replace("__MARKER__", BLOCKED_MARKER)
     return (
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n"
         "<meta http-equiv=\"Content-Security-Policy\" content=\"%s\">\n"
