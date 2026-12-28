@@ -422,7 +422,11 @@ def test_windows_drops_udp_from_the_container():
         pytest.skip("the control does not leave the computer: no network route")
     name = ac.NAME_PREFIX + "1.%s" % os.urandom(8).hex()
     try:
-        assert sent([sys.executable, "-I", ac.__file__, "--launch", name]) < 500
+        # The counters include all other programs, which can only add packets. A leak adds about 1000 in every round.
+        rounds = []
+        while not rounds or (rounds[-1] >= 500 and len(rounds) < 3):
+            rounds.append(sent([sys.executable, "-I", ac.__file__, "--launch", name]))
+        assert min(rounds) < 500, rounds
     finally:
         ac.unregister(name)
 
