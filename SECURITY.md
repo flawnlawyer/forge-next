@@ -38,8 +38,10 @@ GitHub's Windows Server 2025 computers with Playwright 1.66.1
 
 - **Windows:** stop using `v0.1.0rc1` and update to 0.1.0rc2. Edge, Chrome and visible-window mode no longer work there;
   use the bundled headless Chromium.
-- **Linux and macOS:** there is no fix yet. The sandbox does not start in 0.1.0rc2. Do not go back to `v0.1.0rc1` to get
-  around this.
+- **Linux:** update to 0.1.0rc3. It runs Chromium in namespaces without a network and refuses to run if it cannot confirm this.
+  In the same test, 0 of 37 attempts connected on three Ubuntu systems (`evidence/posix/`). Ubuntu 23.10 and later also need an
+  AppArmor profile, see [docs/modules/sandbox.md](docs/modules/sandbox.md#linux). The sandbox does not start in 0.1.0rc2.
+- **macOS:** there is no fix yet. The sandbox does not start since 0.1.0rc2. Do not go back to `v0.1.0rc1` to get around this.
 - **If you must run the old release:** use a virtual machine with no network access and no sensitive data.
 
 **If you already used it.** An empty `blocked_requests` list does not show that no connection was made. We do not know

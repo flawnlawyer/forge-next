@@ -4,6 +4,11 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+## [0.1.0rc3] — 2026-12-28
+
+**Before you update:** the database moves to schema version 3. A FORGE home that this version has opened cannot be opened by
+0.1.0rc2 or older. Copy the folder first if you may need to go back.
+
 ### Added
 - **Sandbox on Linux.** Chromium runs in namespaces without a network, with its native sandbox on. Both are checked in the kernel at start and
   after each request, and without them the sandbox stays unavailable. Ubuntu 23.10 and later need an AppArmor profile. macOS stays refused, because
