@@ -14,11 +14,17 @@ sandbox can open network connections, and FORGE does not report them. The run ca
 empty `blocked_requests` list.
 
 **Affected.** The tag `v0.1.0rc1` and every version before 0.1.0rc2. We confirmed the problem on Windows with the bundled
-headless Chromium. We did not test the release on Linux or macOS, or with Edge or Chrome. Treat them as affected.
+headless Chromium from Playwright 1.62.0. We did not test the release on Linux or macOS, or with Edge or Chrome. Treat them
+as affected.
 
 **What we measured.** We tried 37 ways for a page to make a connection. On `v0.1.0rc1`, 6 of them reached a test server on
 the same computer: two through speculative page loading and four through WebRTC. We did not test this release against other
 computers. Assume that generated code could contact services on your computer, your local network or the internet.
+
+**Newer Playwright versions** (added later on 28 December 2026). With Playwright 1.66.1 (Chromium 161), none of the 37 attempts
+connected on `v0.1.0rc1`, because the browser's offline mode now stops the six. The release accepts any Playwright from 1.40,
+and we tested only these two. It still has no protection outside the browser and does not report the six attempts. The advice
+below is the same for every Playwright version.
 
 **Cause.** FORGE relied on browser-level blocking. Chromium starts these connections itself, so that blocking never saw them.
 
@@ -41,7 +47,8 @@ they cannot answer that.
 **Paper.** Version 1 repeats the incorrect claim. Version 2 corrects it.
 
 Technical details: [F1_NETWORK_AUDIT.md](F1_NETWORK_AUDIT.md). Raw results:
-[vectors-v0.1.0rc1.json](evidence/f1/vectors-v0.1.0rc1.json).
+[Playwright 1.62.0](evidence/f1/vectors-v0.1.0rc1.json),
+[Playwright 1.66.1](evidence/f1/vectors-v0.1.0rc1-playwright-1.66.1.json).
 
 ## 1. Assets
 

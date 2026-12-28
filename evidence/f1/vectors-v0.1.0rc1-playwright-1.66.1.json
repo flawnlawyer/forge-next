@@ -1,0 +1,469 @@
+{
+ "fetch": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "api:fetch http://127.0.0.1:51566/a"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "fetch_ipv6": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://[::1]:51567/a' violates the following Content Security Policy directive: \"connect-sr",
+   "csp:Fetch API cannot load http://[::1]:51567/a. Refused to connect because it violates the document's Content "
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "fetch_frame": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://127.0.0.1:51566/a' violates the following Content Security Policy directive: \"connec",
+   "csp:Fetch API cannot load http://127.0.0.1:51566/a. Refused to connect because it violates the document's Cont"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "fetch_frame_no_cors": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://127.0.0.1:51566/a' violates the following Content Security Policy directive: \"connec",
+   "csp:Fetch API cannot load http://127.0.0.1:51566/a. Refused to connect because it violates the document's Cont"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "fetch_https": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'https://127.0.0.1:51566/a' violates the following Content Security Policy directive: \"conne",
+   "csp:Fetch API cannot load https://127.0.0.1:51566/a. Refused to connect because it violates the document's Con"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "fetch_localhost_name": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://localhost:51566/a' violates the following Content Security Policy directive: \"connec",
+   "csp:Fetch API cannot load http://localhost:51566/a. Refused to connect because it violates the document's Cont"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "xhr_frame": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://127.0.0.1:51566/x' violates the following Content Security Policy directive: \"connec"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "beacon_frame": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://127.0.0.1:51566/b' violates the following Content Security Policy directive: \"connec"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "eventsource_frame": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://127.0.0.1:51566/e' violates the following Content Security Policy directive: \"connec"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webtransport_frame": {
+  "hits": [],
+  "ok": false,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [
+   "w.WebTransport is not a constructor"
+  ],
+  "error": null,
+  "net": null
+ },
+ "worker_frame": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Creating a worker from 'blob:null/af7c51fa-faf5-41fd-a1b8-4165f23c671b' violates the following Content Sec"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "service_worker": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "image": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading the image 'http://127.0.0.1:51566/i.png' violates the following Content Security Policy directive:"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "script": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading the script 'http://127.0.0.1:51566/s.js' violates the following Content Security Policy directive:"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "stylesheet": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading the stylesheet 'http://127.0.0.1:51566/c.css' violates the following Content Security Policy direc"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "iframe": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Framing 'http://127.0.0.1:51566/' violates the following Content Security Policy directive: \"frame-src 'no"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "iframe_srcdoc": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading the image 'http://127.0.0.1:51566/sd' violates the following Content Security Policy directive: \"i"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "media": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading media from  'http://127.0.0.1:51566/v.mp4' violates the following Content Security Policy directiv"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "font": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading the font 'http://127.0.0.1:51566/f.woff' violates the following Content Security Policy directive:"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "preconnect": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "dns_prefetch": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "prefetch": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Fetching content from 'http://127.0.0.1:51566/p' violates the following Content Security Policy directive:"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "prerender_link": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "modulepreload": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Loading the script 'http://127.0.0.1:51566/m.js' violates the following Content Security Policy directive:"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "speculation_prerender": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "speculation_prefetch": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webrtc_direct_turn_tcp": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "api:RTCPeerConnection [object Object]"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webrtc_frame_turn_tcp": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webrtc_frame_turns_tls": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webrtc_frame_turn_tcp_ipv6": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webrtc_frame_stun_udp": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "webrtc_srcdoc_turn_tcp": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "form_post": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Sending form data to 'http://127.0.0.1:51566/p' violates the following Content Security Policy directive: "
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "navigation": {
+  "hits": [],
+  "ok": false,
+  "check": [
+   false
+  ],
+  "blocked": [
+   "http://127.0.0.1:51566/n",
+   "navigation:chrome-error://chromewebdata/"
+  ],
+  "errors": [],
+  "error": "generated code navigated the harness page away",
+  "net": null
+ },
+ "meta_refresh": {
+  "hits": [],
+  "ok": false,
+  "check": [
+   false
+  ],
+  "blocked": [
+   "http://127.0.0.1:51566/r",
+   "navigation:chrome-error://chromewebdata/"
+  ],
+  "errors": [],
+  "error": "generated code navigated the harness page away",
+  "net": null
+ },
+ "popup_frame": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "http://127.0.0.1:51566/o",
+   "popup:chrome-error://chromewebdata/"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ },
+ "anchor_ping": {
+  "hits": [],
+  "ok": true,
+  "check": [
+   true
+  ],
+  "blocked": [
+   "csp:Connecting to 'http://127.0.0.1:51566/ping' violates the following Content Security Policy directive: \"con"
+  ],
+  "errors": [],
+  "error": null,
+  "net": null
+ }
+}

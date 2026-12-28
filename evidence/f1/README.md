@@ -11,6 +11,8 @@ changed its number to `823cf8e`; its files are identical. The raw records `regre
 |---|---|
 | `vectors-old.json`, `vectors-new.json` | Which of 37 page vectors reach a local listener? |
 | `vectors-v0.1.0rc1.json` | The same 37 vectors on the release described in the paper (tag `v0.1.0rc1`, `3aeb3b5`): 6 connected, none reported |
+| `vectors-v0.1.0rc1-playwright-1.66.1.json`, `vectors-new-playwright-1.66.1.json` | The same 37 vectors with Playwright 1.66.1, Chromium 161.0.8219.4, on the release and on the corrected code (source of 0.1.0rc2): 0 connected on both; only the corrected code reports the six |
+| `offline_mode-1.62.0.json`, `offline_mode-1.66.1.json` | Does offline mode alone stop the six? No in Chromium 151, yes in Chromium 161; without it all six connect in both |
 | `regression_proof.txt` | Do the new corpus tests fail on the old source? |
 | `os_boundary.json` | Does the container stop native programs? (control = same command outside) |
 | `name_resolution.json` | Does Chromium pass names to Windows? |

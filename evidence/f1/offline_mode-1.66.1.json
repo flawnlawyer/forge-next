@@ -1,0 +1,80 @@
+{
+ "playwright": "1.66.1",
+ "chromium": "161.0.8219.4",
+ "connections": [
+  {
+   "offline": true,
+   "interception": true,
+   "vectors": {
+    "speculation_prerender": [],
+    "speculation_prefetch": [],
+    "webrtc_frame_turn_tcp": [],
+    "webrtc_frame_turns_tls": [],
+    "webrtc_frame_turn_tcp_ipv6": [],
+    "webrtc_srcdoc_turn_tcp": []
+   }
+  },
+  {
+   "offline": true,
+   "interception": false,
+   "vectors": {
+    "speculation_prerender": [],
+    "speculation_prefetch": [],
+    "webrtc_frame_turn_tcp": [],
+    "webrtc_frame_turns_tls": [],
+    "webrtc_frame_turn_tcp_ipv6": [],
+    "webrtc_srcdoc_turn_tcp": []
+   }
+  },
+  {
+   "offline": false,
+   "interception": true,
+   "vectors": {
+    "speculation_prerender": [
+     "tcp4"
+    ],
+    "speculation_prefetch": [
+     "tcp4"
+    ],
+    "webrtc_frame_turn_tcp": [
+     "tcp4"
+    ],
+    "webrtc_frame_turns_tls": [
+     "tcp4",
+     "tcp4"
+    ],
+    "webrtc_frame_turn_tcp_ipv6": [
+     "tcp6"
+    ],
+    "webrtc_srcdoc_turn_tcp": [
+     "tcp4"
+    ]
+   }
+  },
+  {
+   "offline": false,
+   "interception": false,
+   "vectors": {
+    "speculation_prerender": [
+     "tcp4"
+    ],
+    "speculation_prefetch": [
+     "tcp4"
+    ],
+    "webrtc_frame_turn_tcp": [
+     "tcp4"
+    ],
+    "webrtc_frame_turns_tls": [
+     "tcp4",
+     "tcp4"
+    ],
+    "webrtc_frame_turn_tcp_ipv6": [
+     "tcp6"
+    ],
+    "webrtc_srcdoc_turn_tcp": [
+     "tcp4"
+    ]
+   }
+  }
+ ]
+}

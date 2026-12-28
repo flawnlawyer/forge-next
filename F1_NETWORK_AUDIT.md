@@ -132,6 +132,11 @@ After a host-side timeout `verified` stays `at_start`, because the browser is ki
 - Without the prepared window station, Chromium does not start.
 - The tripwire catches WebRTC, and the target gets nothing.
 
+**Newer browser** (added later on 2026-12-28; `offline_mode-*.json`, `vectors-*-playwright-1.66.1.json`). Everything above was measured with
+Playwright 1.62.0 and Chromium 151. In Chromium 161 (Playwright 1.66.1) offline mode itself stops the six vectors, so `v0.1.0rc1` let 0 of 37 through
+there; the corrected code also 0 of 37, and it reports the six. With offline mode off, all six connect in both versions. The control tests used offline
+mode and therefore reached nothing in CI, which installs the newest Playwright. They now run without it.
+
 ## 7. Cost
 
 Medians, on mains power, three alternating blocks per version:
