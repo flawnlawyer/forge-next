@@ -509,6 +509,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     work = KIT / "work"
     work.mkdir(exist_ok=True)
     if a.combine:
+        empty = [s for s in a.combine if next(s.rglob("report.json"), None) is None]
+        if empty:                                       # a mistyped folder must not look like a finished collection
+            print("  Nothing was combined. No reports found in: %s" % ", ".join(str(s) for s in empty))
+            return 2
         print("  %d reports added to %s" % (combine(a.combine, a.out.resolve()), a.out.resolve()))
         return 0
     if a.basic:

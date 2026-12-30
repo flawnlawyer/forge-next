@@ -150,3 +150,8 @@ def test_combine_collects_separate_copies_and_never_replaces_a_report(tmp_path, 
     kept = (target / "a" / "report.json").read_bytes()
     assert runner.combine([tmp_path / "collected"], target) == 0 and (target / "a" / "report.json").read_bytes() == kept
     assert "Reports: 2." in (target / "all-computers.html").read_text(encoding="utf-8")
+
+
+def test_combine_refuses_a_folder_without_reports(tmp_path, capsys):
+    assert runner.main(["--combine", str(tmp_path / "typo"), "--out", str(tmp_path / "all")]) == 2
+    assert "No reports found" in capsys.readouterr().out and not (tmp_path / "all").exists()

@@ -5,7 +5,7 @@ Tests whether FORGE works and is safe on this computer.
 
   1. Copy this whole folder to the computer, or leave it on the USB stick.
   2. Double-click RUN-FORGE-TEST.cmd
-  3. Wait. The report opens by itself and is saved in the "results" folder, also as a PDF.
+  3. Wait (11 minutes on the laptop it was made on). The report opens by itself and is saved in the "results" folder, also as a PDF.
 
 You need 64-bit Windows 10 (1803 or newer) or Windows 11 on Intel or AMD, 4 GB of memory and 1.5 GB of free space.
 You do not need Python, an internet connection, administrator rights or an AI model.
