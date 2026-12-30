@@ -538,6 +538,9 @@ class Forge:
                                    "telemetry": self._sampler is not None}
         if self.admission is not None and hasattr(self.admission, "pressure"):
             details["pressure"] = self.admission.pressure()
+            if details["pressure"] == "critical":
+                details["warning"] = ("not enough free memory: %.1f GiB available, FORGE keeps %.1f GiB free; close other programs"
+                                      % (snap.mem_available / 2**30, self.admission.budget.min_free_memory_bytes / 2**30))
         if "telemetry" in self._init_errors:
             details["telemetry_error"] = self._init_errors["telemetry"]
         return _status(err is None, err, **details)

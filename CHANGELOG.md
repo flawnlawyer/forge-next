@@ -15,6 +15,10 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
   Playwright needs. The sandbox stayed unavailable, as it should, but gave the wrong reason. It now gives the reason of Windows.
 - **Sandbox: works without the compiled `greenlet` module.** Playwright needs it, it is not signed, and Smart App Control refused it on a
   tested computer. If it cannot be loaded, FORGE uses the few functions Playwright needs from a plain Python version of its own.
+- **Low memory looked like a hang.** FORGE waits up to two minutes for free memory. It now says so at once, with how much is there, how much is
+  needed and what to do. `forge doctor` warns too. The waiting time is unchanged.
+- **A CPU-rate cap that has no effect is now noticed.** The result has `limits_applied["cpu_rate_exceeded"]` with the cores really used, and a warning is logged.
+- **Portable kit:** a part that ran out of time lost its results and showed 0 failed tests. They are now read from its log.
 
 ### Known problems
 - **Smart App Control may still block the browser on Windows 11.** Playwright's Chromium is not signed. Microsoft Edge is, but it cannot

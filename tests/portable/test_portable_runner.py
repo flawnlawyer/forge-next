@@ -198,3 +198,39 @@ def test_a_browser_that_may_not_run_is_replaced_for_the_pdf(monkeypatch, tmp_pat
         Path(next(c for c in cmd if c.startswith("--print-to-pdf=")).split("=", 1)[1]).write_bytes(b"%PDF-1")
     monkeypatch.setattr(runner.subprocess, "run", run)
     assert runner.write_pdf(tmp_path / "a.html", tmp_path / "a.pdf") and (tmp_path / "a.pdf").read_bytes() == b"%PDF-1"
+
+
+def test_results_of_a_stopped_part_are_read_from_its_log(tmp_path):
+    log = tmp_path / "x.log"
+    log.write_text("collected 9 items\n"
+                   "tests/a/test_b.py::test_ok PASSED                    [ 11%]\n"
+                   "tests/a/test_b.py::test_param[a b-1] PASSED [ 22%]\n"
+                   "tests/a/test_b.py::test_bad FAILED                   [ 33%]\n"
+                   "tests/a/test_b.py::test_setup ERROR                  [ 44%]\n"
+                   "tests/a/test_b.py::test_skip SKIPPED (no (real) node) [ 55%]\n"
+                   "tests/a/test_b.py::test_gap XFAIL (known)            [ 66%]\n"
+                   "tests/a/test_b.py::TestC::test_in_class PASSED       [ 77%]\n"
+                   "tests/a/test_b.py::test_was_running ", encoding="utf-8")
+    r = runner.read_log(log)
+    assert (r["passed"], r["xfailed"], [f["test"] for f in r["failed"]]) == (3, 1, ["tests.a.test_b::test_bad", "tests.a.test_b::test_setup"])
+    assert r["skipped"] == [{"test": "tests.a.test_b::test_skip", "reason": "no (real) node"}]
+    assert runner.read_log(tmp_path / "missing.log")["passed"] == 0
+
+
+def test_a_part_that_runs_out_of_time_keeps_its_failures(monkeypatch, tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text(
+        "import time\ndef test_ok(): pass\ndef test_bad(): assert 0\ndef test_hangs(): time.sleep(60)\n", encoding="utf-8")
+    monkeypatch.setattr(runner, "APP", tmp_path)
+    r = runner.pytest_run("x", ["-p", "no:cacheprovider", "tests/test_x.py"], 8, tmp_path, dict(os.environ), "x", "c")
+    assert not r["complete"] and "stopped after" in r["reason"]
+    assert r["passed"] == 1 and [f["test"] for f in r["failed"]] == ["tests.test_x::test_bad"]
+    assert runner.verdict(OK, [r], 1, False) == "FAILED"
+
+
+def test_low_memory_is_recognised_before_the_long_wait(monkeypatch):
+    from forge.contracts.types import ResourceSnapshot
+    import forge.resources as resources
+    for available, missing in ((638 * 2**20, True), (8 * 2**30, False)):
+        monkeypatch.setattr(resources.SystemMonitor, "snapshot", lambda self: ResourceSnapshot(mem_total=16 * 2**30, mem_available=available, mem_load_pct=50.0))
+        assert ("memory" in runner.memory_missing()) is missing

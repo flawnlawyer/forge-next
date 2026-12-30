@@ -37,6 +37,7 @@ PARTS = [
     ("Whole system", ["tests/api", "tests/cli", "tests/config", "tests/contracts", "tests/dashboard", "tests/integration", "tests/portable"], 1800),
 ]
 NO_BROWSER_NEEDED = "Limits and jobs"                   # the part that still says something when Windows refuses the browser
+WHOLE_TASKS = "tests/integration"                       # runs whole tasks, for which FORGE wants free memory
 # Everything else in the environment (tokens, database addresses) stays out of the tests and the report.
 KEEP_ENV = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
             "USERNAME", "USERDOMAIN", "COMPUTERNAME", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
@@ -293,6 +294,43 @@ def read_junit(path: Path) -> Dict[str, Any]:
     return out
 
 
+def read_log(path: Path) -> Dict[str, Any]:
+    """Results of a part that was stopped: pytest writes its report only at the end, but its log names every finished test."""
+    out: Dict[str, Any] = {"passed": 0, "failed": [], "skipped": [], "xfailed": 0}
+    if not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        found = re.match(r"(tests/\S+?\.py::.+?) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b(?: \((.*)\))?\s*(?:\[ *\d+%\])?\s*$", line)
+        if not found:
+            continue
+        file, name = found.group(1).split("::", 1)
+        test, state, why = file[:-3].replace("/", ".") + "::" + name.replace("::", "."), found.group(2), found.group(3) or ""
+        if state in ("FAILED", "ERROR"):
+            out["failed"].append({"test": test, "message": "failed; the part was stopped before pytest wrote the reason", "text": ""})
+        elif state == "SKIPPED":
+            out["skipped"].append({"test": test, "reason": why[:300]})
+        elif state == "XFAIL":
+            out["xfailed"] += 1
+        else:
+            out["passed"] += 1
+    return out
+
+
+def memory_missing() -> str:
+    """Why FORGE would refuse to run a program on this computer now, or "". Asked before the part whose tests run whole tasks."""
+    try:
+        from forge.contracts.types import ResourceRequest
+        from forge.pipeline._pipeline import _BROWSER_MEMORY_BYTES
+        from forge.resources import Governor, SystemMonitor, derive_budget
+        monitor = SystemMonitor()
+        answer = Governor(monitor, derive_budget(monitor.hardware())).admit(
+            ResourceRequest(memory_bytes=_BROWSER_MEMORY_BYTES, cpu_cores=1.0, tag="browser"))
+    except Exception as exc:                            # then the tests run and speak for themselves
+        print("  The free memory could not be checked (%s)" % type(exc).__name__)
+        return ""
+    return "" if answer.admitted or "memory" not in answer.reason else answer.reason
+
+
 def pytest_run(label: str, args: List[str], limit_s: float, work: Path, env: Dict[str, str], tag: str, cache: str) -> Dict[str, Any]:
     xml, log = work / (tag + ".xml"), work / (tag + ".log")
     cmd = [sys.executable, "-m", "pytest", "-m", "not live", "-v", "--tb=short", "--junitxml=%s" % xml,
@@ -322,7 +360,7 @@ def pytest_run(label: str, args: List[str], limit_s: float, work: Path, env: Dic
         finally:
             timer.cancel()
     print()
-    res = read_junit(xml) if xml.is_file() else {"passed": 0, "failed": [], "skipped": [], "xfailed": 0}
+    res = read_junit(xml) if xml.is_file() else read_log(log)
     # pytest: 0 all passed, 1 some failed. Anything else means that tests are missing from the count.
     res.update(name=label, seconds=round(time.monotonic() - t0, 1), complete=code in (0, 1) and xml.is_file() and not late.is_set())
     if not res["complete"]:
@@ -621,7 +659,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         print()
         for name, paths, limit_s in PARTS:
             if (not a.part or name in a.part) and (not report["refused"] or name == NO_BROWSER_NEEDED):
-                report["parts"].append(run_part(name, paths, limit_s, work, env))
+                low = memory_missing() if WHOLE_TASKS in paths else ""
+                if low:                                 # each of these tests would wait two minutes and then fail
+                    print("  LOW MEMORY: %s" % low)
+                    paths = [p for p in paths if p != WHOLE_TASKS]
+                result = run_part(name, paths, limit_s, work, env)
+                if low:
+                    result.update(complete=False, reason="%s was left out. %s" % (WHOLE_TASKS, low))
+                report["parts"].append(result)
     except KeyboardInterrupt:
         interrupted = True
         print("\n  Stopped by you.")

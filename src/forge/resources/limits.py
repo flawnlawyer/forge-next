@@ -32,6 +32,7 @@ A child that catches the allocation failure and exits 0 is reported with killed_
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import signal
@@ -54,6 +55,8 @@ POSIX_GROUP_SCAN_EVERY = 5     # full /proc scan every 5 polls (100 ms)
 KILL_EXIT_CODE = 137           # exit code FORGE uses when it terminates a job (128 + SIGKILL)
 STOP_GRACE_S = 10.0            # extra time a wait() allows beyond wall_timeout_s
 MAX_CAPTURE_CHARS = 8 * 1024 * 1024
+
+log = logging.getLogger(__name__)
 
 KILL_REASONS = ("wall_timeout", "cpu_time", "memory", "cancel")
 _SIGKILL = int(getattr(signal, "SIGKILL", 9))
@@ -106,7 +109,7 @@ def limits_supported() -> dict:
         if ok:
             notes += ["memory: Job Object per-process commit limit (allocation fails at the cap)",
                       "cpu_time: job-wide CPU-time limit set before the child runs + 20 ms supervisor",
-                      "cpu_rate: Job Object CPU-rate hard cap (holds on average)",
+                      "cpu_rate: Job Object CPU-rate hard cap (holds on average; a run that exceeds it reports cpu_rate_exceeded)",
                       "children inherit the job; the whole tree is killed together"]
         return {"memory": ok, "cpu_time": ok, "cpu_rate": ok, "max_processes": ok, "wall_timeout": True,
                 "platform": "windows-job-object", "notes": notes}
@@ -225,8 +228,21 @@ class LimitedProcess:
             if self.limits.kill_on_close:
                 self._backend.kill_tree()   # stragglers (grandchildren) die with the main child
             self._attribute()
+            self._check_cpu_rate()
         finally:
             self._done.set()
+
+    def _check_cpu_rate(self) -> None:
+        """Say so if the CPU-rate cap did not hold. Windows accepted it without an error on a computer where it had no effect."""
+        cap = self._backend.applied.get("cpu_rate_cores")
+        if cap is None or self._cpu_s is None or self._ended is None:
+            return
+        wall = self._ended - self._started
+        # Generous: the cap holds on average, and short runs and the 15.6 ms steps of the CPU clock must not raise a false alarm.
+        if self._cpu_s > 1.5 * cap * wall + 0.25:
+            used = round(self._cpu_s / wall, 3)
+            self._backend.applied["cpu_rate_exceeded"] = used
+            log.warning("the CPU-rate cap had no effect: %.2f cores allowed, %.2f used on average", cap, used)
 
     def _attribute(self) -> None:
         with self._lock:
