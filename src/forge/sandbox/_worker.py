@@ -166,7 +166,10 @@ class Worker:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:
-            raise SandboxUnavailable("playwright is not installed (pip install forge-next[browser])") from exc
+            if isinstance(exc, ModuleNotFoundError) and (exc.name or "").split(".")[0] == "playwright":
+                raise SandboxUnavailable("playwright is not installed (pip install forge-next[browser])") from exc
+            # Installed, but Windows refused one of its files (Smart App Control, a policy) or a part of it is missing.
+            raise SandboxUnavailable("playwright is installed but cannot be loaded: %s" % exc) from exc
         self.pw = sync_playwright().start()
         self._launch()
         return time.monotonic() - t0

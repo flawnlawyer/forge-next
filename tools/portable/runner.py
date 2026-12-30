@@ -36,6 +36,7 @@ PARTS = [
     ("Evaluation", ["tests/evaluation", "tests/optimize", "tests/pipeline", "tests/models"], 1800),
     ("Whole system", ["tests/api", "tests/cli", "tests/config", "tests/contracts", "tests/dashboard", "tests/integration", "tests/portable"], 1800),
 ]
+NO_BROWSER_NEEDED = "Limits and jobs"                   # the part that still says something when Windows refuses the browser
 # Everything else in the environment (tokens, database addresses) stays out of the tests and the report.
 KEEP_ENV = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
             "USERNAME", "USERDOMAIN", "COMPUTERNAME", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
@@ -148,6 +149,65 @@ def kill_tree(proc: "subprocess.Popen[str]") -> None:
         except psutil.Error:
             pass
     proc.kill()
+
+
+# ------------------------------------------------------------------ what Windows allows, and what a processor limit does here
+# Windows errors for a file refused by Smart App Control or a company policy (4550, 4551, 1260) or by an antivirus (225, 226).
+REFUSED = (4550, 4551, 1260, 225, 226)
+LOAD = "import ctypes,json,sys\nout=[]\nfor f in sys.argv[1:]:\n    try: ctypes.WinDLL(f)\n    except OSError as e: out.append([f,e.winerror,str(e)])\nprint(json.dumps(out))"
+
+
+def refused_files(work: Path, env: Dict[str, str]) -> List[Dict[str, str]]:
+    """Program files of the kit that Windows does not let run. Nothing is done about it except to report it."""
+    if sys.platform != "win32":
+        return []
+    out: List[Dict[str, str]] = []
+    libraries = [str(f) for f in sorted((KIT / "site").rglob("*.pyd")) if "tests" not in f.parts]
+    try:
+        res = subprocess.run([sys.executable, "-c", LOAD] + libraries, env=env, cwd=str(work), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=180)
+        out += [{"file": Path(f).relative_to(KIT).as_posix(), "reason": why} for f, code, why in json.loads(res.stdout) if code in REFUSED]
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("  The program libraries could not be checked (%s)" % type(exc).__name__)
+    programs = [(KIT / "site/playwright/driver/node.exe", ["--version"])]
+    programs += [(f, ["--headless", "--disable-gpu", "--user-data-dir=%s" % (work / "start-profile"), "--dump-dom", "about:blank"])
+                 for f in sorted((KIT / "browsers").glob("*/*/chrome-headless-shell.exe"))]
+    for exe, args in programs:
+        try:
+            subprocess.run([str(exe)] + args, env=env, cwd=str(work), stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        except OSError as exc:
+            if exc.winerror in REFUSED:                 # type: ignore[attr-defined]
+                out.append({"file": exe.relative_to(KIT).as_posix(), "reason": str(exc)})
+        except subprocess.SubprocessError:
+            pass                                        # it started; whether it works is for the tests to say
+    return out
+
+
+def cpu_cap() -> List[Dict[str, Any]]:
+    """What the processor limit does here: the same busy program without a limit and with limits, 3 seconds each."""
+    from forge.contracts.types import ProcessLimits
+    from forge.resources.limits import default_limiter
+    spin = "import time\nend=time.perf_counter()+3\nwhile time.perf_counter()<end: pass"
+    rows: List[Dict[str, Any]] = []
+    for cap in (None, 0.25, 0.5, 0.25):
+        row: Dict[str, Any] = {"cap_cores": cap}
+        try:
+            r = default_limiter().run([sys.executable, "-c", spin], ProcessLimits(cpu_rate_cores=cap, wall_timeout_s=30))
+            row.update(cpu_s=r.cpu_s, wall_s=round(r.wall_s, 3), used_cores=None if r.cpu_s is None else round(r.cpu_s / r.wall_s, 3),
+                       applied=r.limits_applied)
+        except Exception as exc:                        # a measurement must not stop the test
+            row["error"] = "%s: %s" % (type(exc).__name__, str(exc)[:300])
+        rows.append(row)
+    return rows
+
+
+def surroundings() -> Dict[str, Any]:
+    """Whether this program already runs inside a job of Windows; limits of an outer job can change what an inner one does."""
+    try:
+        from forge.resources._winapi import is_process_in_job
+        return {"already_in_job": is_process_in_job()}
+    except Exception as exc:
+        return {"already_in_job": "unknown: %s" % type(exc).__name__}
 
 
 # ------------------------------------------------------------------ basic checks, in their own process
@@ -286,9 +346,11 @@ def run_part(name: str, paths: List[str], limit_s: float, work: Path, env: Dict[
     return first
 
 
-def verdict(basic: List[Dict[str, Any]], parts: List[Dict[str, Any]], planned: int, interrupted: bool) -> str:
+def verdict(basic: List[Dict[str, Any]], parts: List[Dict[str, Any]], planned: int, interrupted: bool, refused: bool = False) -> str:
     if any(not b["ok"] for b in basic) or any(p["failed"] for p in parts):
-        return "FAILED"
+        return "FAILED"                                 # also with refused files: a real failure is never hidden behind them
+    if refused:
+        return "BLOCKED"
     if interrupted or not basic or len(parts) < planned or any(not p["complete"] or not p["passed"] for p in parts):
         return "INCOMPLETE"
     return "UNSTABLE" if any(p["unstable"] for p in parts) else "PASSED"
@@ -299,12 +361,13 @@ STYLE = """body{font:16px/1.5 'Segoe UI',sans-serif;margin:0 auto;max-width:900p
 h1{font-size:28px;margin:0}h2{font-size:19px;margin:32px 0 8px}table{border-collapse:collapse;width:100%}
 td,th{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid #dfe3ea;vertical-align:top}td.n{white-space:nowrap}
 .v{display:inline-block;margin:14px 0 4px;padding:4px 14px;border-radius:4px;color:#fff;font-weight:600}
-.PASSED{background:#1b7f4b}.FAILED{background:#b42318}.UNSTABLE,.INCOMPLETE{background:#9a5b00}
+.PASSED{background:#1b7f4b}.FAILED{background:#b42318}.UNSTABLE,.INCOMPLETE,.BLOCKED{background:#9a5b00}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f9;padding:10px;font-size:13px}img{border:1px solid #dfe3ea;max-width:100%}
 p.s{color:#596275}@page{margin:14mm}@media print{body{padding:0;max-width:none;font-size:12px;print-color-adjust:exact}h2{break-after:avoid}tr,img{break-inside:avoid}}"""
 MEANING = {"PASSED": "Every test that can run on this computer ran and passed.",
            "UNSTABLE": "Some tests failed at first and passed when they were repeated. See below.",
            "FAILED": "At least one check failed. See below.",
+           "BLOCKED": "Windows refused to run some of the kit's program files. The sandbox was not tested, so this is not a pass.",
            "INCOMPLETE": "Not every part finished, so this is not a pass."}
 
 
@@ -350,7 +413,13 @@ def render(r: Dict[str, Any]) -> str:
     o = ["<h1>FORGE on %s</h1>" % e(computer_name(m)), "<div class='v %s'>%s</div><p>%s</p>" % (r["verdict"], r["verdict"], MEANING[r["verdict"]]),
          "<p class=s>%s<br>FORGE %s, commit %s. Report %s, %s, %d min.</p>" % (
              e(m["cpu"]), e(k["forge"]), e(k["commit"][:7]), e(r["id"]), e(r["started_utc"]), r["seconds"] // 60),
-         "<h2>Basic checks</h2><table>"]
+         ]
+    if r.get("refused"):
+        o.append("<h2>Refused by Windows</h2><p>Smart App Control, a company policy or an antivirus did not let these files run. "
+                 "The parts that need the browser were left out. Do not switch protection off for this test.</p><table>")
+        o += ["<tr><td>%s<td>%s" % (e(f["file"]), e(f["reason"])) for f in r["refused"]]
+        o.append("</table>")
+    o.append("<h2>Basic checks</h2><table>" if r["basic"] else "<h2>Basic checks</h2><p>Not run.</p><table>")
     for b in r["basic"]:
         o.append("<tr><td>%s<td>%s<td>%s<td class=n>%s s" % ("OK" if b["ok"] else "<b>FAILED</b>", e(b["name"]), e(b["detail"]), b["seconds"]))
     o.append("</table>")
@@ -363,6 +432,11 @@ def render(r: Dict[str, Any]) -> str:
         o.append("<tr><td>%s%s<td>%d<td>%d<td>%d<td>%d<td>%d<td class=n>%d s" % (e(p["name"]), "" if p["complete"] else "<br><b>not finished:</b> " + e(p["reason"]),
                  p["passed"], len(p["failed"]), len(p["unstable"]), len(p["skipped"]), p["xfailed"], p["seconds"]))
     o.append("</table>")
+    if r.get("cpu_cap"):
+        o.append("<h2>Processor limit</h2><table><tr><th>Limit in cores<th>Used cores<th>Processor time<th>Time")
+        o += ["<tr><td>%s<td>%s<td>%s s<td>%s s" % tuple(e(x) for x in (c["cap_cores"] or "none", c.get("used_cores", c.get("error")), c.get("cpu_s"), c.get("wall_s")))
+              for c in r["cpu_cap"]]
+        o.append("</table>")
     for title, key in (("Failed twice, or not repeated", "failed"), ("Unstable: failed first, passed when repeated", "unstable")):
         rows = [f for p in r["parts"] for f in p[key]]
         if rows:
@@ -440,21 +514,26 @@ def combine(sources: List[Path], target: Path) -> int:
 
 
 def write_pdf(source: Path, target: Path) -> bool:
-    """Print one of our own report pages with the kit's browser. The report does not depend on it."""
-    exe = next(iter(sorted((KIT / "browsers").glob("*/*/chrome-headless-shell.exe"))), None)
-    if exe is None:
-        return False
-    made = KIT / "work" / ("%s.pdf" % uuid.uuid4().hex)
-    try:
-        subprocess.run([str(exe), "--headless", "--disable-gpu", "--no-pdf-header-footer", "--user-data-dir=%s" % (KIT / "work" / "pdf-profile"),
-                        "--print-to-pdf=%s" % made, source.resolve().as_uri()], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-        if made.is_file() and made.read_bytes()[:5] == b"%PDF-":
-            target.write_bytes(made.read_bytes())
-            return True
-    except (OSError, subprocess.SubprocessError) as exc:
-        print("  %s was not written (%s)" % (target.name, type(exc).__name__))
-        return False
-    print("  %s was not written" % target.name)
+    """Print one of our own report pages with the kit's browser, or with the Edge of Windows if that one may not run.
+    Edge gets an empty profile of its own. The report does not depend on the PDF."""
+    browsers = sorted((KIT / "browsers").glob("*/*/chrome-headless-shell.exe"))
+    browsers += [p for v in ("PROGRAMFILES(X86)", "PROGRAMFILES") if os.environ.get(v)
+                 for p in [Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe"] if p.is_file()]
+    why = "no browser"
+    for exe in browsers:
+        made = KIT / "work" / ("%s.pdf" % uuid.uuid4().hex)
+        made.parent.mkdir(exist_ok=True)
+        try:
+            subprocess.run([str(exe), "--headless", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer",
+                            "--user-data-dir=%s" % (KIT / "work" / ("pdf-profile-" + exe.stem)),
+                            "--print-to-pdf=%s" % made, source.resolve().as_uri()], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            if made.is_file() and made.read_bytes()[:5] == b"%PDF-":
+                target.write_bytes(made.read_bytes())
+                return True
+            why = "%s made no PDF" % exe.name
+        except (OSError, subprocess.SubprocessError) as exc:
+            why = "%s: %s" % (exe.name, type(exc).__name__)
+    print("  %s was not written (%s)" % (target.name, why))
     return False
 
 
@@ -532,18 +611,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("  %s (%s)\n  %s, %s GB, Windows %s, %s\n" % (computer_name(m), m["code"], m["cpu"], m["memory_gb"], m["windows"], m["power"]))
     interrupted = False
     try:
-        report["basic"] = run_basic(work, env)
+        report["refused"] = refused_files(work, env)
+        for f in report["refused"]:
+            print("  BLOCKED by Windows: %s" % f["file"])
+        report["surroundings"], report["cpu_cap"] = surroundings(), cpu_cap()
+        report["basic"] = [] if report["refused"] else run_basic(work, env)
         for b in report["basic"]:
             print("  %-6s %s: %s" % ("OK" if b["ok"] else "FAILED", b["name"], scrub(b["detail"])[:200]))
         print()
         for name, paths, limit_s in PARTS:
-            if not a.part or name in a.part:
+            if (not a.part or name in a.part) and (not report["refused"] or name == NO_BROWSER_NEEDED):
                 report["parts"].append(run_part(name, paths, limit_s, work, env))
     except KeyboardInterrupt:
         interrupted = True
         print("\n  Stopped by you.")
     report["seconds"] = round(time.monotonic() - t0)
-    report["verdict"] = verdict(report["basic"], report["parts"], len(PARTS), interrupted)
+    report["verdict"] = verdict(report["basic"], report["parts"], len(PARTS), interrupted, bool(report.get("refused")))
     where = save(report, a.out.resolve(), scrub)
     # Remove only copies that appeared during this run and came from this kit's browser revision.
     for copy in set() if a.part else browser_copies() - before:

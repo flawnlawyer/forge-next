@@ -1,7 +1,10 @@
 """The portable kit's runner: a report must never say PASSED without the tests behind it, and must not name the user."""
 import importlib.util
 import json
+import os
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -155,3 +158,43 @@ def test_combine_collects_separate_copies_and_never_replaces_a_report(tmp_path, 
 def test_combine_refuses_a_folder_without_reports(tmp_path, capsys):
     assert runner.main(["--combine", str(tmp_path / "typo"), "--out", str(tmp_path / "all")]) == 2
     assert "No reports found" in capsys.readouterr().out and not (tmp_path / "all").exists()
+
+
+def test_refused_files_are_blocked_and_never_hide_a_failure():
+    assert runner.verdict([], [part()], 5, False, True) == "BLOCKED"
+    assert runner.verdict([], [part(failed=[FAIL])], 5, False, True) == "FAILED"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_only_refusals_of_windows_count_as_refused(monkeypatch, tmp_path):
+    (runner.KIT / "site" / "pkg").mkdir(parents=True)
+    broken = runner.KIT / "site" / "pkg" / "broken.pyd"
+    broken.write_bytes(b"not a library")                       # does not load either, but nobody refused it
+    assert runner.refused_files(tmp_path, dict(os.environ)) == []
+    answer = [[str(broken), 4551, "An Application Control policy has blocked this file"]]
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=json.dumps(answer)))
+    assert [f["file"] for f in runner.refused_files(tmp_path, {})] == ["site/pkg/broken.pyd"]
+
+
+def test_report_names_refused_files_and_the_processor_limit():
+    r = dict(_report("x"), verdict="BLOCKED", basic=[], refused=[{"file": "site/a<b.pyd", "reason": "policy"}],
+             cpu_cap=[{"cap_cores": 0.25, "cpu_s": 3.0, "wall_s": 3.1, "used_cores": 0.968}, {"cap_cores": None, "error": "OSError: x"}])
+    page = runner.render(r)
+    assert "site/a&lt;b.pyd" in page and "0.968" in page and "OSError: x" in page and "Not run." in page
+
+
+def test_a_browser_that_may_not_run_is_replaced_for_the_pdf(monkeypatch, tmp_path):
+    own = runner.KIT / "browsers" / "c" / "w" / "chrome-headless-shell.exe"
+    edge = tmp_path / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+    for f in (own, edge):
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"")
+    monkeypatch.setenv("PROGRAMFILES(X86)", str(tmp_path))
+    monkeypatch.delenv("PROGRAMFILES", raising=False)
+
+    def run(cmd, **kw):
+        if cmd[0] == str(own):
+            raise OSError("blocked")
+        Path(next(c for c in cmd if c.startswith("--print-to-pdf=")).split("=", 1)[1]).write_bytes(b"%PDF-1")
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    assert runner.write_pdf(tmp_path / "a.html", tmp_path / "a.pdf") and (tmp_path / "a.pdf").read_bytes() == b"%PDF-1"

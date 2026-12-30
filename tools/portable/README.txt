@@ -14,6 +14,7 @@ Results
   PASSED      every test that can run here ran and passed
   UNSTABLE    some tests failed first and passed when repeated
   FAILED      at least one test failed twice, or a basic check failed
+  BLOCKED     Windows refused to run files of the kit, so the sandbox could not be tested
   INCOMPLETE  the test was stopped, or a part of it did not finish
 
 What it does to the computer
@@ -38,4 +39,5 @@ What the report contains
 
 If Windows blocks it
   The kit is not signed. If you downloaded it, Windows can ask before it starts. Smart App Control, a company policy or an
-  antivirus can block it completely. Do not switch protection off; test on another computer.
+  antivirus can block it completely, or only some of its files. The report then says BLOCKED and names the files.
+  Do not switch protection off; test on another computer. A BLOCKED report is useful too, so keep it.

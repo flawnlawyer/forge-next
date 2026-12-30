@@ -8,6 +8,16 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Portable test kit for Windows** (`tools/portable`). A folder with Python, the browser, FORGE and its tests that runs with one
   double-click on a computer where nothing is installed. It reports as PDF, HTML and JSON, with the computer's hardware and settings, and
   lists several computers in one table. `py -3.13 tools/portable/build.py --out FOLDER` builds it from the committed state.
+  It names the files that Windows refuses to run (result BLOCKED), and measures what a processor limit does on that computer.
+
+### Fixed
+- **Sandbox: a blocked file was reported as "playwright is not installed".** On a computer with Smart App Control, Windows refused a file that
+  Playwright needs. The sandbox stayed unavailable, as it should, but gave the wrong reason. It now gives the reason of Windows.
+
+### Known problems
+- **Smart App Control can block the sandbox on Windows 11.** Some files of Playwright are not signed.
+- **The CPU-rate cap (`cpu_rate_cores`) did not hold on one computer** (Intel i5-8350U, Windows 11 build 26300, High performance power plan): a program
+  limited to 0.25 cores used about 1. The cause is not known. Nothing in FORGE uses this cap by default. The CPU-time and wall-time limits passed there.
 
 ## [0.1.0rc3] — 2026-12-28
 
