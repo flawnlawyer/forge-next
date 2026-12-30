@@ -64,6 +64,9 @@ def build(out: Path, cache: Path) -> Path:
                        check=True, timeout=900)
         with tarfile.open(fileobj=io.BytesIO(git("archive", "HEAD"))) as t:
             t.extractall(kit / "app", filter="data")
+        # Not signed, and refused by Smart App Control on a tested computer. FORGE's plain Python version takes its place.
+        shutil.copyfile(kit / "app/src/forge/sandbox/_fibers.py", kit / "site" / "greenlet.py")
+        shutil.rmtree(kit / "site" / "bin", ignore_errors=True)         # unsigned start programs that nothing here uses
         listed = json.loads((kit / "site/playwright/driver/package/browsers.json").read_text(encoding="utf-8"))["browsers"]
         shell = next(b for b in listed if b["name"] == "chromium-headless-shell")
         folder = "chromium_headless_shell-" + shell["revision"]

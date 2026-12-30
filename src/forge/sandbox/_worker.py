@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
-from forge.sandbox import _isolation, _session
+from forge.sandbox import _fibers, _isolation, _session
 from forge.sandbox._timeout import check_timeout
 from forge.sandbox._harness import (BLOCKED_MARKER, CRASH_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
                                     build_harness, build_trusted_world, check_js, crash_guard_js, split_check)
@@ -163,6 +163,7 @@ class Worker:
     # ------------------------------------------------------------ lifecycle
     def start(self) -> float:
         t0 = time.monotonic()
+        _fibers.install_if_needed()
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:

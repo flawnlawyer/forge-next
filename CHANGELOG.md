@@ -13,9 +13,12 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 ### Fixed
 - **Sandbox: a blocked file was reported as "playwright is not installed".** On a computer with Smart App Control, Windows refused a file that
   Playwright needs. The sandbox stayed unavailable, as it should, but gave the wrong reason. It now gives the reason of Windows.
+- **Sandbox: works without the compiled `greenlet` module.** Playwright needs it, it is not signed, and Smart App Control refused it on a
+  tested computer. If it cannot be loaded, FORGE uses the few functions Playwright needs from a plain Python version of its own.
 
 ### Known problems
-- **Smart App Control can block the sandbox on Windows 11.** Some files of Playwright are not signed.
+- **Smart App Control may still block the browser on Windows 11.** Playwright's Chromium is not signed. Microsoft Edge is, but it cannot
+  replace it: inside a container without network it does not open the channel that controls it.
 - **The CPU-rate cap (`cpu_rate_cores`) did not hold on one computer** (Intel i5-8350U, Windows 11 build 26300, High performance power plan): a program
   limited to 0.25 cores used about 1. The cause is not known. Nothing in FORGE uses this cap by default. The CPU-time and wall-time limits passed there.
 

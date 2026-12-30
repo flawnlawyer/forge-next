@@ -76,6 +76,8 @@ an administrator who exempts the container or disables filtering; CPU side chann
 establish that it works on other Windows configurations, with endpoint security products, or after browser upgrades.
 
 - Within the F1 branch it is the only mode, because the alternative is a sandbox with a known network escape.
+- Edge was tried again on 2026-12-30 (159.0.4402.78), because it is signed and Chromium is not. It runs in the container, but there it never answers on
+  `--remote-debugging-pipe`; with the same switches outside the container it does. A debugging port works, but generated code in the same container could reach it.
 - Edge, Chrome, headed mode, Linux and macOS stay refused.
 - Before a release calls it the supported default: a second Windows computer, ideally with endpoint security software.
 - Do not claim complete network isolation or resistance to browser exploits. No exploit was tested.
