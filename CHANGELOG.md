@@ -4,6 +4,11 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+### Added
+- **Portable test kit for Windows** (`tools/portable`). A folder with Python, the browser, FORGE and its tests that runs with one
+  double-click on a computer where nothing is installed. It reports as PDF, HTML and JSON, with the computer's hardware and settings, and
+  lists several computers in one table. `py -3.13 tools/portable/build.py --out FOLDER` builds it from the committed state.
+
 ## [0.1.0rc3] — 2026-12-28
 
 **Before you update:** the database moves to schema version 3. A FORGE home that this version has opened cannot be opened by

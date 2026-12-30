@@ -5,7 +5,7 @@ Tests whether FORGE works and is safe on this computer.
 
   1. Copy this whole folder to the computer, or leave it on the USB stick.
   2. Double-click RUN-FORGE-TEST.cmd
-  3. Wait. The report opens by itself and is saved in the "results" folder.
+  3. Wait. The report opens by itself and is saved in the "results" folder, also as a PDF.
 
 You need 64-bit Windows 10 (1803 or newer) or Windows 11 on Intel or AMD, 4 GB of memory and 1.5 GB of free space.
 You do not need Python, an internet connection, administrator rights or an AI model.
@@ -22,9 +22,19 @@ What it does to the computer
   reserved for documentation and belongs to nobody. Use it only on computers you own or are allowed to test.
   If the window is closed early, a folder named forge-portable-... can stay in %LOCALAPPDATA%\Temp. You can delete it.
 
+Results of several computers
+  Use the same folder (or stick) on every computer. In "results" you find:
+    all-computers.pdf / .html   overview of every test
+    all-computers.csv           the same as a table for Excel
+    PC-xxxxxx-...               one folder per test with report.pdf, report.html and report.json
+  The code PC-xxxxxx stays the same for one computer, so two laptops of the same model can be told apart.
+  Tested with separate copies? Collect the "results" folders in one place. This makes one overview of all of them:
+    RUN-FORGE-TEST.cmd --combine "D:\collected" --out "D:\all-results"
+
 What the report contains
-  Processor, memory and Windows version, test results, one test picture. The user name, computer name and home folder are removed.
-  Nothing is sent anywhere. results\index.html lists all computers tested from this folder.
+  Maker and model, processor, memory, graphics, disks, BIOS and Windows version, power plan, antivirus and security settings,
+  test results and one test picture. No serial numbers or network addresses. The user name, computer name and home folder are
+  removed. Nothing is sent anywhere.
 
 If Windows blocks it
   The kit is not signed. If you downloaded it, Windows can ask before it starts. Smart App Control, a company policy or an

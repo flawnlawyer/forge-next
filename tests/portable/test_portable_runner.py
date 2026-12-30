@@ -13,6 +13,11 @@ _spec.loader.exec_module(runner)
 OK = [{"name": "Draws a picture", "ok": True, "detail": "", "seconds": 1}]
 
 
+@pytest.fixture(autouse=True)
+def _own_folder(monkeypatch, tmp_path_factory):
+    monkeypatch.setattr(runner, "KIT", tmp_path_factory.mktemp("kit"))      # the runner writes its temporary files there
+
+
 def part(**kw):
     return dict({"name": "Sandbox", "passed": 5, "failed": [], "unstable": [], "skipped": [], "xfailed": 0, "seconds": 1, "complete": True}, **kw)
 
@@ -63,7 +68,7 @@ def test_junit_outcomes_are_kept_apart(tmp_path):
 
 def _report(text):
     return {"id": "r1", "started_utc": "2026-01-01 00:00 UTC", "seconds": 60, "verdict": "FAILED", "kit": {"forge": "0", "commit": "abcdef012"},
-            "machine": {"cpu": "CPU", "cores": 1, "threads": 2, "memory_gb": 4, "windows": "11", "power": "on battery", "administrator": False},
+            "machine": {"code": "PC-000000", "details": {"maker": "Acme", "model": "One", "type": 2, "vbs": 2, "disks": ["d"]}, "cpu": "CPU", "cores": 1, "threads": 2, "memory_gb": 4, "memory_free_gb_at_start": 2, "windows": "11", "power": "on battery", "administrator": False},
             "basic": [dict(OK[0], detail=text, png="alicepng")], "parts": [part(failed=[{"test": "t", "message": text, "text": text}])]}
 
 
@@ -78,7 +83,7 @@ def test_report_removes_names_and_escapes_html(monkeypatch, tmp_path):
     assert data["basic"][0]["png"] == "alicepng"               # the picture is not text
     page = where.read_text(encoding="utf-8")
     assert "<script>" not in page and "&lt;script&gt;" in page
-    assert "r1/report.html" in (tmp_path / "results" / "index.html").read_text(encoding="utf-8")
+    assert "r1/report.html" in (tmp_path / "results" / "all-computers.html").read_text(encoding="utf-8")
 
 
 def test_read_only_stick_falls_back_to_the_profile(monkeypatch, tmp_path):
@@ -99,3 +104,49 @@ def test_every_test_folder_belongs_to_exactly_one_part():
     listed = [p for _, paths, _ in runner.PARTS for p in paths]
     folders = {"tests/" + d.name for d in (ROOT / "tests").iterdir() if d.is_dir() and any(d.glob("test_*.py"))}
     assert len(listed) == len(set(listed)) and set(listed) == folders
+
+
+def test_all_computers_are_listed_and_a_broken_report_does_not_stop_the_others(tmp_path):
+    for i, code in enumerate(("PC-A", "PC-A", "PC-B")):
+        rep = _report("x")
+        rep["id"], rep["machine"]["code"] = "r%d" % i, code
+        if code == "PC-B":
+            rep["machine"]["details"] = {"error": "Windows did not answer: TimeoutExpired"}
+        runner.save(rep, tmp_path, lambda s: s)
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "report.json").write_text("{")
+    runner.write_index(tmp_path)
+    page = (tmp_path / "all-computers.html").read_text(encoding="utf-8")
+    assert "Reports: 3. Computers: 2." in page and "bad could not be read" in page
+    with (tmp_path / "all-computers.csv").open(encoding="utf-8-sig", newline="") as f:
+        rows = list(runner.csv.DictReader(f))
+    assert [x["code"] for x in rows] == ["PC-B", "PC-A", "PC-A"] and rows[0]["computer"] == "CPU" and rows[1]["computer"] == "Acme One"
+
+
+def test_missing_system_details_are_shown_as_unknown():
+    m = dict(_report("x")["machine"], details={"error": "Windows did not answer: OSError"})
+    rows = dict(runner.system_rows(m))
+    assert rows["Graphics"] == rows["Antivirus"] == "unknown" and "did not answer" in rows["Not complete"]
+
+
+def test_machine_code_is_stable_and_does_not_show_the_number():
+    guid = "01234567-89ab-cdef-0123-456789abcdef"
+    code = runner.machine_code(guid)
+    assert code == runner.machine_code(guid) != runner.machine_code(guid + "0") and len(code) == 9 and code[3:].lower() not in guid
+
+
+def test_the_query_asks_for_no_serial_number_or_address():
+    q = runner.SYSTEM_QUERY.lower()
+    assert not any(w in q for w in ("serial", "macaddress", "ipaddress", "username", "win32_networkadapter", "uuid"))
+
+
+def test_combine_collects_separate_copies_and_never_replaces_a_report(tmp_path, capsys):
+    for stick, name, text in (("one", "a", "x"), ("two", "b", "x"), ("three", "a", "different")):
+        rep = _report(text)
+        rep["id"] = name
+        runner.save(rep, tmp_path / "collected" / stick / "results", lambda s: s)
+    target = tmp_path / "all"
+    assert runner.combine([tmp_path / "collected"], target) == 2 and "same name" in capsys.readouterr().out
+    kept = (target / "a" / "report.json").read_bytes()
+    assert runner.combine([tmp_path / "collected"], target) == 0 and (target / "a" / "report.json").read_bytes() == kept
+    assert "Reports: 2." in (target / "all-computers.html").read_text(encoding="utf-8")
