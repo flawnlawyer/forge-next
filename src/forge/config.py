@@ -33,6 +33,7 @@ _SECRET_KEY = re.compile(r"(token|secret|password|passwd|api_?key|credential|aut
 # whole-segment match, used for NON-string values so e.g. ``max_tokens = 1024`` stays visible (E5)
 _SECRET_SEGMENT = re.compile(r"(?:^|[_\-.])(token|secret|password|passwd|api_?key|apikey|credentials?|auth|"
                              r"pat|cookie|private_?key)(?:$|[_\-.])", re.I)
+_SECRET_WORD = re.compile(r"(?:^|[_\-.])(bearer|passphrase)(?:$|[_\-.])", re.I)
 _URL_USERINFO = re.compile(r"(?P<scheme>[a-z][a-z0-9+.-]*://)(?P<info>[^/@\s]+)@", re.I)
 
 
@@ -397,14 +398,15 @@ def redact(config: Any) -> Any:
     data = config.to_dict() if hasattr(config, "to_dict") else config
 
     def walk(v: Any, key: str = "") -> Any:
-        if key and v not in (None, "", [], {}) and not isinstance(v, (str, bool)) and _SECRET_SEGMENT.search(key):
+        secret = bool(_SECRET_SEGMENT.search(key) or _SECRET_WORD.search(key))
+        if key and v not in (None, "", [], {}) and not isinstance(v, (str, bool)) and secret:
             return "***"    # E5: numbers, lists and nested objects under a secret key are masked whole
         if isinstance(v, Mapping):
             return {k: walk(x, str(k)) for k, x in v.items() if not str(k).startswith("_")}
         if isinstance(v, list):
             return [walk(x, key) for x in v]
         if isinstance(v, str):
-            if key and _SECRET_KEY.search(key) and v:
+            if key and v and (secret or _SECRET_KEY.search(key)):
                 return "***"
             return _strip_home(_URL_USERINFO.sub(r"\g<scheme>***@", v))
         return v

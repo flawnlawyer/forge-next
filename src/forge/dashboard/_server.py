@@ -57,6 +57,7 @@ def _jsonable(v: Any) -> Any:
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+    max_connections = 32
 
     def __init__(self, forge: Any, host: str = "127.0.0.1", port: int = 0, *, token: Optional[str] = None,
                  allowed_hosts: Optional[Any] = None) -> None:
@@ -74,7 +75,24 @@ class DashboardServer(ThreadingHTTPServer):
             except OSError:
                 pass
         self.allowed_hosts = frozenset(names)
+        self._slots = threading.BoundedSemaphore(self.max_connections)
         super().__init__((host, port), _Handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):     # full: drop it instead of starting another thread
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
     @property
     def port(self) -> int:
@@ -109,6 +127,7 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "forge-dashboard"
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    timeout = 15        # seconds a client may leave the connection silent
 
     def log_message(self, fmt: str, *args: Any) -> None:  # quiet; never print request data to stderr
         log.debug("%s %s", self.address_string(), fmt % args)
@@ -118,6 +137,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(length))
+        # One request per connection: a body that was not read must never be taken for the next request.
+        self.send_header("Connection", "close")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
