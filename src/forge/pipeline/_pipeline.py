@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import threading
 import time
@@ -15,6 +16,8 @@ from forge.contracts.types import (Candidate, EvalResult, Event, GenerationReque
 from forge.pipeline._extract import extract_code
 from forge.pipeline._prompt import DEFAULT_VARIANT, PROMPT_VARIANTS, build_prompt
 from forge.sandbox import is_page_check, resolve_timeout
+
+log = logging.getLogger(__name__)
 
 STAGES = ("prompt", "generate", "extract", "sandbox", "evaluate", "reward")
 
@@ -117,6 +120,9 @@ class GenerationPipeline:
                                                "retry_after_s": decision.retry_after_s,
                                                "waited_s": round(waited, 3)})
             pause = max(0.05, min(float(decision.retry_after_s), remaining))
+            if not waited and pause >= 1.0 and "memory" in decision.reason:
+                # Said at once: without it a computer that is short of memory looks as if FORGE hangs.
+                log.warning("waiting up to %.0f s before the %s step: %s", remaining, request.tag or "next", decision.reason)
             self._emit("admission.wait", request.tag or "admission",
                        {"tag": request.tag, "reason": decision.reason, "pause_s": pause}, level="warning")
             end = time.monotonic() + pause

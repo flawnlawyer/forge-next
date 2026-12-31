@@ -361,3 +361,20 @@ def test_stage_output_does_not_count_page_checks_as_passed(arts):
     cand = make(arts).generate_candidate(task, seed=1)
     out = next(s for s in cand.stages if s.name == "sandbox").output
     assert (out["checks_passed"], out["checks_total"], out["checks_not_authoritative"]) == (1, 2, 1)
+
+
+@pytest.mark.parametrize("reason,said", [("critical memory pressure: 0.6 GiB of memory is available", True), ("browser limit 1 reached", False)])
+def test_waiting_for_memory_is_said_at_once_and_only_once(arts, caplog, monkeypatch, reason, said):
+    from forge.pipeline import _pipeline
+    clock = {"t": 0.0}
+    monkeypatch.setattr(_pipeline.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(_pipeline.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+
+    class Low(FlakyAdmission):
+        def admit(self, request):
+            d = super().admit(request)
+            return d if d.admitted else AdmissionDecision(admitted=False, reason=reason, retry_after_s=5.0)
+    p = make(arts, admission=Low(3))
+    p._admit(_pipeline.ResourceRequest(memory_bytes=1, cpu_cores=1.0, tag="browser"))
+    lines = [r.getMessage() for r in caplog.records if "waiting up to" in r.getMessage()]
+    assert len(lines) == int(said) and all("120 s" in x and "0.6 GiB" in x for x in lines)

@@ -169,8 +169,8 @@ The world is addressed by its unique context id, so a new document cannot take i
 
 ### What "executed cleanly" means
 
-A program executed cleanly (`ok=True`) if it finished inside its time limit, the harness page was not replaced, and **no
-exception escaped the program's own code**.
+A program executed cleanly (`ok=True`) if it finished inside its time limit, the harness page was not replaced, it opened no
+other window, and **the browser reported no uncaught exception**.
 
 | Counts as a crash | Does not count |
 |---|---|
@@ -203,9 +203,22 @@ still only diagnostic.
 | Listeners in an isolated world | receive no page errors, only ResizeObserver notices |
 | `Debugger.setPauseOnExceptions`, state `uncaught` | misses syntax errors and a handler that throws inside `try { dispatchEvent() }`; reports caught ones (`.catch()` in the next statement, `Promise.allSettled`); stops the page at every exception until the worker answers |
 
-**Remaining route.** Code that runs inside a frame, removes that frame and then throws is not reported by the browser at all,
-with or without error handlers. Such a program can still count as clean. A bug in the browser's event dispatch would also
-defeat the guard.
+**Remaining routes.** The browser says nothing at all in these cases, so such a program still counts as clean:
+
+- Code of a frame that removes the frame and then throws, also when the exception comes from a function of the main page that it
+  called, or from an `async` function of a frame that is already gone.
+- Platform features that take an exception for themselves: a throw after `resolve()` in `new Promise(...)`, or in the `pull` or
+  async `start` of a `ReadableStream`.
+
+This gives a program little: `try { ... } catch {}` around everything is allowed too, and the checks and the picture are measured
+the same either way. A bug in the browser's event dispatch would also defeat the guard.
+
+A real second window (`window.open` is only a stub) makes `ok` false, because exceptions in it are not reported.
+
+### What is seeded
+
+`Math.random`, `crypto.getRandomValues` and `crypto.randomUUID`, in the page and in every frame it creates. This makes honest
+programs repeatable. It is not a barrier: timing and other browser features still differ from run to run.
 
 ### Two separate measurements
 

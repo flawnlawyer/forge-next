@@ -70,12 +70,17 @@ Per-process values: `evidence/f1/startup/protections-*.json`. The last two rows 
 Windows kernel or AppContainer flaws; an exploit chain through both sandboxes; another local process that relays traffic for the container;
 an administrator who exempts the container or disables filtering; CPU side channels; sandboxes competing for CPU and memory.
 
+Other programs' named pipes and ALPC ports are not network connections, so this container does not block them as such. One whose access
+list admits all app containers could in principle be opened by a browser process that is already compromised. Not tested.
+
 ## Recommendation
 
 **Promising candidate for the default on Windows 11 with the bundled headless Chromium.** It works on the one computer tested. That does not
 establish that it works on other Windows configurations, with endpoint security products, or after browser upgrades.
 
 - Within the F1 branch it is the only mode, because the alternative is a sandbox with a known network escape.
+- Edge was tried again on 2026-12-30 (159.0.4402.78), because it is signed and Chromium is not. It runs in the container, but there it never answers on
+  `--remote-debugging-pipe`; with the same switches outside the container it does. A debugging port works, but generated code in the same container could reach it.
 - Edge, Chrome, headed mode, Linux and macOS stay refused.
 - Before a release calls it the supported default: a second Windows computer, ideally with endpoint security software.
 - Do not claim complete network isolation or resistance to browser exploits. No exploit was tested.

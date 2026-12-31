@@ -129,7 +129,7 @@ def export_grpo_dataset(runs: Sequence[PipelineRun], path: str, *, min_group_siz
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    with tmp.open("w", encoding="utf-8", newline="\n") as f:
+    with tmp.open("w", encoding="utf-8", errors="replace", newline="\n") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n")
         f.flush()

@@ -228,7 +228,7 @@ class Cli:
             d = Path(a.out)
             d.mkdir(parents=True, exist_ok=True)
             code_path = d / ("%s.js" % run.id)
-            code_path.write_text(best.code or "", encoding="utf-8")
+            code_path.write_text(best.code or "", encoding="utf-8", errors="replace")
             out["code_path"] = str(code_path)
             if shot is not None:
                 try:
@@ -428,10 +428,15 @@ def _bytes(n: Optional[int]) -> str:
     return str(n)  # pragma: no cover
 
 
+def _printable(text: str) -> str:
+    """Control characters as visible text: names and prompts from outside must not steer the terminal."""
+    return "".join("\\x%02x" % ord(c) if ord(c) < 32 or 127 <= ord(c) < 160 else c for c in text)
+
+
 def _table(rows: List[Dict[str, Any]], cols: Sequence[str]) -> str:
     if not rows:
         return "(none)"
-    cells = [[("" if r.get(c) is None else str(r.get(c))) for c in cols] for r in rows]
+    cells = [[("" if r.get(c) is None else _printable(str(r.get(c)))) for c in cols] for r in rows]
     widths = [max(len(c), *(len(row[i]) for row in cells)) for i, c in enumerate(cols)]
     lines = ["  ".join(c.upper().ljust(w) for c, w in zip(cols, widths))]
     lines += ["  ".join(v.ljust(w) for v, w in zip(row, widths)) for row in cells]
@@ -587,13 +592,13 @@ def main(argv: Optional[Sequence[str]] = None, *, forge_factory: Optional[Callab
     except ForgeError as exc:
         if args.json:
             out.write(json.dumps({"error": exc.to_dict()}, default=str) + "\n")
-        err.write("forge: %s: %s\n" % (exc.code, exc.message))
+        err.write("forge: %s: %s\n" % (exc.code, "\n".join(map(_printable, exc.message.splitlines()))))
         return exit_code_for(exc)
     except KeyboardInterrupt:
         err.write("forge: interrupted\n")
         return EXIT_INTERRUPTED
     except Exception as exc:
-        err.write("forge: internal error: %s: %s\n" % (type(exc).__name__, exc))
+        err.write("forge: internal error: %s: %s\n" % (type(exc).__name__, "\n".join(map(_printable, str(exc).splitlines()))))
         if os.environ.get("FORGE_DEBUG"):
             import traceback
             traceback.print_exc(file=err)

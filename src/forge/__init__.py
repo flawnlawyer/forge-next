@@ -1,5 +1,5 @@
 """FORGE — Framework for Optimized Resource-Constrained Generative Execution."""
-__version__ = "0.1.0rc3"
+__version__ = "0.1.0rc4"
 
 from .contracts import CONTRACT_VERSION  # noqa: E402
 

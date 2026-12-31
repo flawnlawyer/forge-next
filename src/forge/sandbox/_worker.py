@@ -27,10 +27,10 @@ from typing import Any, Dict, List, Optional
 
 from forge.contracts.errors import SandboxError, SandboxTimeout, SandboxUnavailable, SandboxViolation, ValidationError
 from forge.contracts.types import SandboxRequest
-from forge.sandbox import _isolation, _session
+from forge.sandbox import _fibers, _isolation, _session
 from forge.sandbox._timeout import check_timeout
 from forge.sandbox._harness import (BLOCKED_MARKER, CRASH_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
-                                    build_harness, build_trusted_world, check_js, crash_guard_js, split_check)
+                                    build_harness, build_trusted_world, check_js, crash_guard_js, seed_js, split_check)
 
 CHROMIUM_ARGS = [
     "--disable-extensions",
@@ -163,10 +163,14 @@ class Worker:
     # ------------------------------------------------------------ lifecycle
     def start(self) -> float:
         t0 = time.monotonic()
+        _fibers.install_if_needed()
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:
-            raise SandboxUnavailable("playwright is not installed (pip install forge-next[browser])") from exc
+            if isinstance(exc, ModuleNotFoundError) and (exc.name or "").split(".")[0] == "playwright":
+                raise SandboxUnavailable("playwright is not installed (pip install forge-next[browser])") from exc
+            # Installed, but Windows refused one of its files (Smart App Control, a policy) or a part of it is missing.
+            raise SandboxUnavailable("playwright is installed but cannot be loaded: %s" % exc) from exc
         self.pw = sync_playwright().start()
         self._launch()
         return time.monotonic() - t0
@@ -374,6 +378,7 @@ class Worker:
                     pass
             ctx.add_init_script(_isolation.FRAME_GUARD_JS.replace("__MARKER__", BLOCKED_MARKER))
             ctx.add_init_script(crash_guard_js(frames_only=True))
+            ctx.add_init_script(seed_js(req, frames_only=True))
             page = ctx.new_page()
             # speculative loading never passes request interception, so its rules are reported from here
             preload = ctx.new_cdp_session(page)
@@ -537,6 +542,9 @@ class Worker:
         result["dom_stats"].update({"console_dropped": state["console_dropped"], "dialogs": state["dialogs"],
                                     "popups": state["popups"], "crashed": state["crashed"],
                                     "chromium_sandbox": self.chromium_sandbox})
+        if state["popups"]:         # window.open is a stub, so the program went around it; what fails in there is not reported
+            page_errors.append("the program opened another window, where exceptions cannot be seen")
+            result["ok"] = False
         hidden = _suppressed(escaped, page_errors)
         if hidden:
             result["dom_stats"]["suppressed_errors"] = len(hidden)

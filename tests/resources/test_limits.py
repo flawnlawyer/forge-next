@@ -388,3 +388,14 @@ def test_wait_timeout_raises(ram_floor):
         with pytest.raises(subprocess.TimeoutExpired):
             lp.wait(0.2)
     assert not _winapi.process_alive(lp.pid)
+
+
+@pytest.mark.parametrize("cpu_s,wall_s,exceeded", [(3.0, 3.04, 0.987), (0.94, 3.4, None), (0.2, 0.2, None), (None, 3.0, None)])
+def test_a_cpu_rate_cap_without_effect_is_reported(cpu_s, wall_s, exceeded):
+    """Measured on a Dell Latitude 5490 (first row) and an Acer TravelMate (second): same cap of 0.25 cores, no error from Windows on either."""
+    from types import SimpleNamespace
+    run = limmod.LimitedProcess.__new__(limmod.LimitedProcess)
+    run._backend = SimpleNamespace(applied={"cpu_rate_cores": 0.25}, kill_tree=lambda: None)
+    run._cpu_s, run._started, run._ended, run._closed = cpu_s, 100.0, 100.0 + wall_s, True
+    run._check_cpu_rate()
+    assert run._backend.applied.get("cpu_rate_exceeded") == exceeded

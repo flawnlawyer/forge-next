@@ -62,7 +62,10 @@ def decode_png(data: bytes, *, max_pixels: int = 4096 * 4096) -> Image:
         raise ValueError("missing IHDR")
     bpp = 3 if color == 2 else 4
     stride = width * bpp
-    raw = zlib.decompress(b"".join(idat), bufsize=(stride + 1) * height)
+    size = (stride + 1) * height
+    raw = zlib.decompressobj().decompress(b"".join(idat), size + 1)     # never unpack more than the picture needs
+    if len(raw) != size:
+        raise ValueError("PNG data does not match its dimensions")
     out = bytearray(width * height * 4)
     prev = bytearray(stride)
     for y in range(height):

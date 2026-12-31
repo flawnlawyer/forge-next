@@ -4,6 +4,48 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+## [0.1.0rc4] — 2026-12-31
+
+### Added
+- **Portable test kit for Windows** (`tools/portable`). A folder with Python, the browser, FORGE and its tests that runs with one
+  double-click on a computer where nothing is installed. It reports as PDF, HTML and JSON, with the computer's hardware and settings, and
+  lists several computers in one table. `py -3.13 tools/portable/build.py --out FOLDER` builds it from the committed state.
+  It names the files that Windows refuses to run (result BLOCKED), and measures what a processor limit does on that computer.
+
+### Fixed
+- **Sandbox: a blocked file was reported as "playwright is not installed".** On a computer with Smart App Control, Windows refused a file that
+  Playwright needs. The sandbox stayed unavailable, as it should, but gave the wrong reason. It now gives the reason of Windows.
+- **Sandbox: works without the compiled `greenlet` module.** Playwright needs it, it is not signed, and Smart App Control refused it on a
+  tested computer. If it cannot be loaded, FORGE uses the few functions Playwright needs from a plain Python version of its own.
+- **Low memory looked like a hang.** FORGE waits up to two minutes for free memory. It now says so at once, with how much is there, how much is
+  needed and what to do. `forge doctor` warns too. The waiting time is unchanged.
+- **A CPU-rate cap that has no effect is now noticed.** The result has `limits_applied["cpu_rate_exceeded"]` with the cores really used, and a warning is logged.
+- **Portable kit:** a part that ran out of time lost its results and showed 0 failed tests. They are now read from its log.
+
+### Security
+Found by attacking FORGE on 2026-12-31. The first one can be triggered by a model's answer alone. The attacks on the network and
+process isolation on Windows found no way out; the known limits are in ADR 0003.
+- **A short model answer could freeze FORGE.** Reading the code out of an answer took time that grew much faster than its length: 3,000 backticks took
+  10 seconds, during which no timeout or cancel could act. It now grows with the length only; the worst 4 MB answer tried took 1.2 seconds.
+- **Dashboard: the check of the host name could be passed around** by a second request hidden in the body of a refused one. Each connection now
+  carries one request.
+- **Dashboard: silent connections were kept for ever.** They end after 15 seconds, and at most 32 are open at a time.
+- **Settings named `cookie`, `private_key`, `pat`, `bearer` or `passphrase`** were shown and stored in the clear when they were text. They are masked now.
+- **Terminal control characters** in names, prompts and error messages are shown as text by the CLI.
+- **A crash in a second window did not count.** `document.open` with three arguments opened a real window, and exceptions in it were not seen.
+  A program that opens one is no longer clean. *This changes what `executed` means:* the rule is recorded with each experiment, and a comparison
+  with older records is `unpaired`. The drawing itself was always measured correctly.
+- **Seeded randomness could be left** through a new frame or `Crypto.prototype`. Both are seeded now.
+- **The documentation named one way to hide a crash; there are more**, for example a throw after `resolve()`. They are listed in
+  `docs/modules/sandbox.md` and have tests that fail once a browser closes them.
+- Model text with half a Unicode pair no longer stops an export, and a PNG that unpacks to more than its size is refused.
+
+### Known problems
+- **Smart App Control may still block the browser on Windows 11.** Playwright's Chromium is not signed. Microsoft Edge is, but it cannot
+  replace it: inside a container without network it does not open the channel that controls it.
+- **The CPU-rate cap (`cpu_rate_cores`) did not hold on one computer** (Intel i5-8350U, Windows 11 build 26300, High performance power plan): a program
+  limited to 0.25 cores used about 1. The cause is not known. Nothing in FORGE uses this cap by default. The CPU-time and wall-time limits passed there.
+
 ## [0.1.0rc3] — 2026-12-28
 
 **Before you update:** the database moves to schema version 3. A FORGE home that this version has opened cannot be opened by

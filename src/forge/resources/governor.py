@@ -69,6 +69,14 @@ def pressure_level(snap: Optional[ResourceSnapshot], min_free: int) -> str:
     return NORMAL
 
 
+def memory_shortage(snap: Optional[ResourceSnapshot], reserved: int, wanted: int, min_free: int) -> str:
+    """What is missing, in words a user can act on."""
+    gib = float(1024 ** 3)
+    return ("%.1f GiB of memory is available, %.1f GiB is needed (%.1f to keep free, %.1f for this step, %.1f for running steps); "
+            "close other programs, or lower resources.budget.min_free_memory_bytes"
+            % ((snap.mem_available if snap else 0) / gib, (min_free + wanted + reserved) / gib, min_free / gib, wanted / gib, reserved / gib))
+
+
 class Governor:
     """Thread-safe admission controller over a ``ResourceMonitor`` and a ``ResourceBudget``."""
 
@@ -149,8 +157,9 @@ class Governor:
                 return self._deny("paused: running on battery (pause_on_battery)", RETRY_BATTERY_S)
             level = pressure_level(snap, int(b.min_free_memory_bytes))
             if level == CRITICAL:
-                return self._deny("critical memory pressure (available %s bytes)"
-                                  % (snap.mem_available if snap else "?"), RETRY_PRESSURE_S)
+                return self._deny("critical memory pressure: " + memory_shortage(
+                    snap, sum(r.request.memory_bytes for r in self._res.values()), request.memory_bytes, int(b.min_free_memory_bytes)),
+                    RETRY_PRESSURE_S)
             res = list(self._res.values())
             if any(r.request.exclusive for r in res):
                 return self._deny("an exclusive job is running", RETRY_BUSY_S)
@@ -191,10 +200,8 @@ class Governor:
                 headroom = snap.mem_available - mem_reserved - request.memory_bytes
                 if headroom < b.min_free_memory_bytes:
                     retry = RETRY_BUSY_S if res else RETRY_PRESSURE_S
-                    return self._deny("insufficient free memory: %d available - %d reserved - %d "
-                                      "requested < %d min free" % (snap.mem_available, mem_reserved,
-                                                                    request.memory_bytes,
-                                                                    b.min_free_memory_bytes), retry)
+                    return self._deny("insufficient free memory: " + memory_shortage(
+                        snap, mem_reserved, request.memory_bytes, int(b.min_free_memory_bytes)), retry)
             if level == ELEVATED:
                 # Degrade by deferral, never by changing thread counts (changing Ollama's
                 # num_thread restarts its runner: 1.4-2.3 s cold load measured by A3).

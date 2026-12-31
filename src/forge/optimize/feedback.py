@@ -193,7 +193,7 @@ class FeedbackLog:
             if self.path:
                 p = Path(self.path)
                 p.parent.mkdir(parents=True, exist_ok=True)
-                with p.open("a", encoding="utf-8") as f:
+                with p.open("a", encoding="utf-8", errors="replace") as f:
                     f.write(line + "\n")
         return row
 
@@ -209,7 +209,7 @@ class FeedbackLog:
         rows = self.rows()
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("w", encoding="utf-8") as f:
+        with p.open("w", encoding="utf-8", errors="replace") as f:
             for r in rows:
                 f.write(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n")
         return len(rows)

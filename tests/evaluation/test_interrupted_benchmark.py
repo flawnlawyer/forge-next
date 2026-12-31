@@ -46,8 +46,9 @@ f.close()
 
 
 def child(home, mode):
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(ROOT / "tests" / "api")]))
-    return subprocess.Popen([sys.executable, "-c", CHILD, str(home), mode], env=env, text=True,
+    # sys.path and not PYTHONPATH, which the Python of the portable kit ignores
+    paths = "import sys; sys.path[:0] = %r\n" % [str(ROOT / "src"), str(ROOT / "tests" / "api")]
+    return subprocess.Popen([sys.executable, "-c", paths + CHILD, str(home), mode], text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
