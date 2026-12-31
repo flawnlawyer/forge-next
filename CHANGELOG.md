@@ -4,6 +4,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 
 ## [Unreleased]
 
+## [0.1.0rc4] — 2026-12-31
+
 ### Added
 - **Portable test kit for Windows** (`tools/portable`). A folder with Python, the browser, FORGE and its tests that runs with one
   double-click on a computer where nothing is installed. It reports as PDF, HTML and JSON, with the computer's hardware and settings, and
@@ -21,7 +23,8 @@ All notable changes to FORGE (forge-next). Format: Keep a Changelog; versions fo
 - **Portable kit:** a part that ran out of time lost its results and showed 0 failed tests. They are now read from its log.
 
 ### Security
-Found by attacking FORGE's own Python side on 2026-12-31. The first one can be triggered by a model's answer alone.
+Found by attacking FORGE on 2026-12-31. The first one can be triggered by a model's answer alone. The attacks on the network and
+process isolation on Windows found no way out; the known limits are in ADR 0003.
 - **A short model answer could freeze FORGE.** Reading the code out of an answer took time that grew much faster than its length: 3,000 backticks took
   10 seconds, during which no timeout or cancel could act. It now grows with the length only; the worst 4 MB answer tried took 1.2 seconds.
 - **Dashboard: the check of the host name could be passed around** by a second request hidden in the body of a refused one. Each connection now

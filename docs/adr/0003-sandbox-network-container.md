@@ -70,6 +70,9 @@ Per-process values: `evidence/f1/startup/protections-*.json`. The last two rows 
 Windows kernel or AppContainer flaws; an exploit chain through both sandboxes; another local process that relays traffic for the container;
 an administrator who exempts the container or disables filtering; CPU side channels; sandboxes competing for CPU and memory.
 
+Other programs' named pipes and ALPC ports are not network connections, so this container does not block them as such. One whose access
+list admits all app containers could in principle be opened by a browser process that is already compromised. Not tested.
+
 ## Recommendation
 
 **Promising candidate for the default on Windows 11 with the bundled headless Chromium.** It works on the one computer tested. That does not

@@ -11,7 +11,7 @@ prompt → local model (Ollama) → code extraction → sandboxed Chromium (Job 
        → screenshot artifact → evaluation → reward → optimisation (best-of-N / refine / bandit)
 ```
 
-Status: **0.1.0rc3 — release candidate.** See [CHANGELOG.md](CHANGELOG.md) and
+Status: **0.1.0rc4 — release candidate.** See [CHANGELOG.md](CHANGELOG.md) and
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) for what is verified.
 
 > **Security notice: 0.1.0rc1 is affected.** Generated code can open network connections in the release tagged
