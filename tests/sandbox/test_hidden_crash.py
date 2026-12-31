@@ -148,6 +148,31 @@ def test_a_caught_exception_is_not_a_crash(browser_sandbox, session_artifacts, n
         assert res.ok and res.page_errors == [] and got.components["executed"] == 1.0 and got.passed, (res.page_errors, res.error)
 
 
+def test_a_second_window_is_never_clean(browser_sandbox):
+    code = ("function program() { null.x; } const p = document.open('about:blank', 'x', ''); const s = p.document.createElement('script');"
+            " s.text = 'setTimeout(() => opener.program(), 0)'; p.document.body.appendChild(s);")
+    r = run(browser_sandbox, DRAW + code)
+    assert not r.ok and r.checks[0].passed and any("another window" in e for e in r.page_errors)
+    assert run(browser_sandbox, DRAW + "if (window.open('about:blank') !== null) { throw 1; }").ok      # the stub stays harmless
+
+
+@pytest.mark.xfail(strict=True, reason="known gap: the platform takes the exception and raises no event")
+@pytest.mark.parametrize("code", ["new Promise(r => { r(); null.x; });", "new ReadableStream({pull() { null.x; }});",
+                                  "new ReadableStream({async start() { null.x; }});"])
+def test_known_gap_exceptions_the_platform_keeps(browser_sandbox, code):
+    assert not run(browser_sandbox, DRAW + code).ok
+
+
+def test_random_numbers_repeat_in_frames_and_through_the_prototype(browser_sandbox):
+    code = ("const f = document.createElement('iframe'); document.body.appendChild(f); const w = f.contentWindow;"
+            " const u = (c, C) => Array.from(C.prototype.getRandomValues.call(c, new Uint8Array(4))).join();"
+            " window.out = [Math.random(), w.Math.random(), u(crypto, Crypto), u(w.crypto, w.Crypto), crypto.randomUUID(),"
+            " w.crypto.randomUUID()].join(' ');")
+    got = [browser_sandbox.execute(SandboxRequest(code=code, width=50, height=50, timeout_s=5.0, seed=s,
+                                                  checks=["page:window.out"])).checks[0].value for s in (7, 7, 8)]
+    assert got[0] and got[0] == got[1] != got[2]
+
+
 @pytest.mark.xfail(strict=True, reason="known gap: the browser reports nothing for a window that no longer exists")
 def test_known_gap_a_frame_that_removes_itself_before_it_crashes(browser_sandbox):
     """Strict: if a browser or FORGE closes the gap, this fails and the documentation must change."""

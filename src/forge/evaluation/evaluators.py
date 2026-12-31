@@ -46,7 +46,8 @@ from .rewards import WeightedReward, clamp01
 MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
 COLOR_TOLERANCE = 24
 # Recorded with every experiment. Records without it counted only exceptions the page had not marked as handled.
-EXECUTED_RULE = "no exception escaped the program, whether or not the page marked it as handled"
+EXECUTED_RULE = ("the browser reported no uncaught exception, whether or not the page marked it as handled, "
+                 "and the program opened no other window")
 
 __all__ = ["DefaultEvaluator", "CompositeEvaluator", "visual_score"]
 

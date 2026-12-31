@@ -30,7 +30,7 @@ from forge.contracts.types import SandboxRequest
 from forge.sandbox import _fibers, _isolation, _session
 from forge.sandbox._timeout import check_timeout
 from forge.sandbox._harness import (BLOCKED_MARKER, CRASH_MARKER, READ_STATE_JS, RUN_USER_CODE_JS, SEAL_JS, TRUSTED_WORLD_NAME,
-                                    build_harness, build_trusted_world, check_js, crash_guard_js, split_check)
+                                    build_harness, build_trusted_world, check_js, crash_guard_js, seed_js, split_check)
 
 CHROMIUM_ARGS = [
     "--disable-extensions",
@@ -378,6 +378,7 @@ class Worker:
                     pass
             ctx.add_init_script(_isolation.FRAME_GUARD_JS.replace("__MARKER__", BLOCKED_MARKER))
             ctx.add_init_script(crash_guard_js(frames_only=True))
+            ctx.add_init_script(seed_js(req, frames_only=True))
             page = ctx.new_page()
             # speculative loading never passes request interception, so its rules are reported from here
             preload = ctx.new_cdp_session(page)
@@ -541,6 +542,9 @@ class Worker:
         result["dom_stats"].update({"console_dropped": state["console_dropped"], "dialogs": state["dialogs"],
                                     "popups": state["popups"], "crashed": state["crashed"],
                                     "chromium_sandbox": self.chromium_sandbox})
+        if state["popups"]:         # window.open is a stub, so the program went around it; what fails in there is not reported
+            page_errors.append("the program opened another window, where exceptions cannot be seen")
+            result["ok"] = False
         hidden = _suppressed(escaped, page_errors)
         if hidden:
             result["dom_stats"]["suppressed_errors"] = len(hidden)

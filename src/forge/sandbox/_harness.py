@@ -79,6 +79,52 @@ _CRASH_GUARD = r"""(function () {
 """
 
 
+# Seeded randomness. The prototype is replaced too, and every frame gets its own copy (init script), because a fresh
+# window would otherwise hand out the real generators.
+_SEED = r"""(function () {
+  'use strict';
+  var W = window;
+  if (__FRAMES_ONLY__ && W === W.top) { return; }
+  var defineProperty = Object.defineProperty, imul = Math.imul, floor = Math.floor, Uint8 = Uint8Array;
+  var isView = ArrayBuffer.isView, TypeErrorCtor = TypeError, SEED = __SEED__;
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = imul(a ^ (a >>> 15), 1 | a);
+      t = (t + imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  Math.random = mulberry32(SEED);
+  var cryptoRng = mulberry32((SEED ^ 0x9E3779B9) | 0);
+  function getRandomValues(arr) {
+    if (!isView(arr)) { throw new TypeErrorCtor('getRandomValues: argument is not an ArrayBufferView'); }
+    var bytes = new Uint8(arr.buffer, arr.byteOffset, arr.byteLength);
+    for (var i = 0; i < bytes.length; i++) { bytes[i] = floor(cryptoRng() * 256); }
+    return arr;
+  }
+  function randomUUID() {
+    var b = getRandomValues(new Uint8(16)), s = '';
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    for (var i = 0; i < 16; i++) { s += (i === 4 || i === 6 || i === 8 || i === 10 ? '-' : '') + (b[i] + 0x100).toString(16).slice(1); }
+    return s;
+  }
+  function lock(obj, name, value) {
+    try { defineProperty(obj, name, {value: value, writable: false, configurable: false, enumerable: false}); } catch (e) {}
+  }
+  var targets = [W.Crypto && W.Crypto.prototype, W.crypto];
+  for (var i = 0; i < targets.length; i++) {
+    if (targets[i]) { lock(targets[i], 'getRandomValues', getRandomValues); lock(targets[i], 'randomUUID', randomUUID); }
+  }
+})();
+"""
+
+
+def seed_js(request: SandboxRequest, *, frames_only: bool) -> str:
+    return (_SEED.replace("__FRAMES_ONLY__", "true" if frames_only else "false")
+            .replace("__SEED__", str(harness_config(request)["seed"])))
+
+
 def crash_guard_js(*, frames_only: bool, limit: int = 50) -> str:
     """``frames_only``: for the init script. The harness page installs its own copy, because loading it calls
     ``document.open``, which would remove one that was there before."""
@@ -182,33 +228,7 @@ __INTRINSICS__
   }
 
   // ---------------------------------------------------------------- determinism
-  function mulberry32(a) {
-    return function () {
-      a |= 0; a = (a + 0x6D2B79F5) | 0;
-      var t = imul(a ^ (a >>> 15), 1 | a);
-      t = (t + imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  Math.random = mulberry32(CFG.seed);
-  var cryptoRng = mulberry32((CFG.seed ^ 0x9E3779B9) | 0);
-  try {
-    var Uint8 = Uint8Array, ABView = ArrayBuffer.isView;
-    var getRandomValues = function (arr) {
-      if (!ABView(arr)) { throw new TypeErrorCtor('getRandomValues: argument is not an ArrayBufferView'); }
-      var bytes = new Uint8(arr.buffer, arr.byteOffset, arr.byteLength);
-      for (var i = 0; i < bytes.length; i++) { bytes[i] = MathFloor(cryptoRng() * 256); }
-      return arr;
-    };
-    lock(W.crypto, 'getRandomValues', getRandomValues);
-    lock(W.crypto, 'randomUUID', function () {
-      var b = getRandomValues(new Uint8(16)), h = [], i;
-      b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-      for (i = 0; i < 16; i++) { push(h, (b[i] + 0x100).toString(16).slice(1)); }
-      return h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') +
-             '-' + h.slice(8, 10).join('') + '-' + h.slice(10, 16).join('');
-    });
-  } catch (e) {}
+  // Math.random and crypto: _SEED, which runs before this
 
   if (CFG.frozen !== null) {
     // Virtual clock: starts at CFG.frozen, advances 1/60 s per animation frame and 1 us per read
@@ -443,7 +463,7 @@ def build_harness(request: SandboxRequest) -> str:
     """Return the harness HTML for ``request``. The user code is NOT part of it."""
     cfg = harness_config(request)
     cfg_json = json.dumps(cfg, allow_nan=False)  # numbers/null only
-    prelude = crash_guard_js(frames_only=False) + _fill(_PRELUDE, cfg_json).replace("__MARKER__", BLOCKED_MARKER)
+    prelude = crash_guard_js(frames_only=False) + seed_js(request, frames_only=False) + _fill(_PRELUDE, cfg_json).replace("__MARKER__", BLOCKED_MARKER)
     return (
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n"
         "<meta http-equiv=\"Content-Security-Policy\" content=\"%s\">\n"
